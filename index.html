@@ -7,62 +7,61 @@
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--panel:rgba(10,28,40,.42);--panel2:rgba(20,45,60,.55);--ink:#e6f3f7;--mut:#9bb8c4;--line:rgba(255,255,255,.35);--line2:rgba(255,255,255,.16);--ok:#6fd49a;--no:#ff8a7a;--glass-shadow:0 8px 32px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.18)}}
 :root[data-theme="dark"]{--panel:rgba(10,28,40,.42);--panel2:rgba(20,45,60,.55);--ink:#e6f3f7;--mut:#9bb8c4;--line:rgba(255,255,255,.35);--line2:rgba(255,255,255,.16);--ok:#6fd49a;--no:#ff8a7a;--glass-shadow:0 8px 32px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.18)}}
 *{box-sizing:border-box}
-html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);font:14px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);-webkit-user-select:none;user-select:none;overscroll-behavior:none}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);font:clamp(12px,1.1vw,14px)/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);-webkit-user-select:none;user-select:none;overscroll-behavior:none}
 canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
-/* GLASS: полупрозрачное стекло, сквозь него видно воду и плот */
-.p{position:fixed;background:linear-gradient(135deg,var(--panel2),var(--panel) 55%,rgba(255,255,255,.18));color:var(--ink);backdrop-filter:blur(18px) saturate(180%);-webkit-backdrop-filter:blur(18px) saturate(180%);border:1px solid var(--line);border-radius:16px;box-shadow:var(--glass-shadow)}
-.icon-btn{width:32px;height:32px;min-width:32px;border-radius:10px;border:1px solid var(--line2);background:rgba(255,255,255,.35);color:var(--ink);font-size:15px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.p{position:fixed;background:linear-gradient(135deg,var(--panel2),var(--panel) 55%,rgba(255,255,255,.18));color:var(--ink);backdrop-filter:blur(18px) saturate(180%);-webkit-backdrop-filter:blur(18px) saturate(180%);border:1px solid var(--line);border-radius:14px;box-shadow:var(--glass-shadow)}
+.icon-btn{width:30px;height:30px;min-width:30px;border-radius:9px;border:1px solid var(--line2);background:rgba(255,255,255,.35);color:var(--ink);font-size:14px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0}
 .icon-btn:active{transform:scale(.94)}
-#hint{top:calc(10px + env(safe-area-inset-top,0px));left:10px;padding:8px 10px;width:248px;max-width:calc(100vw - 20px);font-size:12.5px;color:var(--mut);z-index:5}
+/* ВЕБ: компактно. Подсказка узкая, мастерская узкая, инвентарь тонкий */
+#hint{top:calc(8px + env(safe-area-inset-top,0px));left:8px;padding:7px 9px;width:218px;max-width:calc(100vw - 64px);font-size:12px;color:var(--mut);z-index:5}
 #hintHead{display:flex;align-items:center;gap:6px}
-#hintHead b{color:var(--ink);font-size:14px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#hintBody{margin-top:6px}
+#hintHead b{color:var(--ink);font-size:13px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hintBody{margin-top:5px}
 #hint.collapsed #hintBody{display:none}
-#hint.collapsed{width:auto;padding:6px 8px}
-#hintDesc{margin:0 0 6px}
-#hintActions{display:flex;flex-wrap:wrap;gap:4px}
-#hintActions .up{width:auto;margin:0;padding:5px 8px;font-size:12px}
-#inv{bottom:calc(8px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);display:flex;flex-wrap:nowrap;justify-content:flex-start;gap:4px;padding:5px 6px;max-width:min(660px,calc(100vw - 16px));overflow-x:auto;overflow-y:hidden;scrollbar-width:none;z-index:4}
+#hint.collapsed{width:auto;padding:5px 7px}
+#hintDesc{margin:0 0 5px;font-size:11.5px}
+#hintActions{display:flex;flex-wrap:wrap;gap:3px}
+#hintActions .up{width:auto;margin:0;padding:4px 7px;font-size:11.5px}
+#inv{bottom:calc(6px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);display:flex;flex-wrap:nowrap;justify-content:flex-start;gap:3px;padding:4px 5px;max-width:min(600px,calc(100vw - 12px));overflow-x:auto;overflow-y:hidden;scrollbar-width:none;z-index:4}
 #inv::-webkit-scrollbar{display:none}
-.slot{width:50px;flex:0 0 50px;text-align:center;padding:3px 2px 2px;border-radius:10px;background:rgba(255,255,255,.32);border:1px solid var(--line2);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
-.slot canvas{position:static;width:30px;height:30px}
-.slot span{display:block;font-size:9.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2}
+.slot{width:46px;flex:0 0 46px;text-align:center;padding:2px 1px;border-radius:9px;background:rgba(255,255,255,.32);border:1px solid var(--line2)}
+.slot canvas{position:static;width:28px;height:28px}
+.slot span{display:block;font-size:9px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2}
 .slot b{font-size:11px;line-height:1.2}
 .slot.full b{color:var(--no)}
-/* SHOP FIX: мастерская теперь под кнопкой, а не под ней — кнопка всегда видна и всегда открывает обратно */
-#shop{top:calc(58px + env(safe-area-inset-top,0px));right:10px;width:246px;padding:10px;max-height:calc(100dvh - 110px);overflow:auto;z-index:5}
-#shopHead{display:flex;align-items:center;gap:6px;margin-bottom:8px}
-#shopHead h3{margin:0;font-size:14px;flex:1}
+#shop{top:calc(52px + env(safe-area-inset-top,0px));right:8px;width:228px;padding:8px;max-height:calc(100dvh - 100px);overflow:auto;z-index:5}
+#shopHead{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+#shopHead h3{margin:0;font-size:13px;flex:1}
 #shop.hide{display:none}
-.up{display:block;width:100%;text-align:left;margin:0 0 6px;padding:7px 9px;border-radius:11px;border:1px solid var(--line2);background:rgba(255,255,255,.38);color:var(--ink);font:inherit;cursor:pointer;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.up{display:block;width:100%;text-align:left;margin:0 0 5px;padding:6px 8px;border-radius:10px;border:1px solid var(--line2);background:rgba(255,255,255,.38);color:var(--ink);font:inherit;cursor:pointer}
 .up:disabled{opacity:.55;cursor:default}
 .up:not(:disabled):hover{border-color:var(--acc);background:rgba(255,255,255,.55)}
-.up b{font-size:13px}.up i{float:right;font-style:normal;color:var(--acc);font-weight:600;font-size:12px}
-.up small{display:block;color:var(--mut);margin:1px 0 3px;font-size:12px}
-.up em{font-style:normal;font-size:11px;margin-right:6px;white-space:nowrap}
+.up b{font-size:12.5px}.up i{float:right;font-style:normal;color:var(--acc);font-weight:600;font-size:11.5px}
+.up small{display:block;color:var(--mut);margin:1px 0 2px;font-size:11.5px}
+.up em{font-style:normal;font-size:10.5px;margin-right:5px;white-space:nowrap}
 .ok{color:var(--ok)}.no{color:var(--no)}
-/* Кнопка мастерской ВСЕГДА видна — и на ПК, и на мобильном. Это и есть фикс: закрыл ✕ -> жмёшь 🔧 -> открылась */
-#tg{position:fixed;top:calc(10px + env(safe-area-inset-top,0px));right:10px;z-index:6;display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:13px;font-size:18px;cursor:pointer;border:1px solid var(--line);background:linear-gradient(135deg,rgba(255,255,255,.65),rgba(255,255,255,.3));color:var(--ink);box-shadow:var(--glass-shadow);backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%)}
+#tg{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));right:8px;z-index:6;display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:12px;font-size:17px;cursor:pointer;border:1px solid var(--line);background:linear-gradient(135deg,rgba(255,255,255,.65),rgba(255,255,255,.3));color:var(--ink);box-shadow:var(--glass-shadow);backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%)}
 #tg:active{transform:scale(.94)}
-#toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);padding:8px 14px;border-radius:20px;background:linear-gradient(135deg,rgba(255,255,255,.6),rgba(255,255,255,.3));border:1px solid var(--line);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:var(--glass-shadow);opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap;font-size:13px;max-width:calc(100vw - 20px);overflow:hidden;text-overflow:ellipsis;z-index:10}
-@media (min-width:900px){#hint{width:232px}#shop{width:238px}#inv{max-width:620px}}
+#toast{position:fixed;left:50%;bottom:calc(86px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);padding:7px 12px;border-radius:18px;background:linear-gradient(135deg,rgba(255,255,255,.6),rgba(255,255,255,.3));border:1px solid var(--line);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:var(--glass-shadow);opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap;font-size:12.5px;max-width:calc(100vw - 16px);overflow:hidden;text-overflow:ellipsis;z-index:10}
+/* Узкое окно / предпросмотр в вебе: панели ещё компактнее, описание не занимает весь экран */
+@media (max-width:1100px){#hint{width:200px}#shop{width:210px}#inv{max-width:calc(100vw - 12px)}}
 @media (max-width:700px){
-  #hint{left:8px;right:58px;width:auto;top:calc(8px + env(safe-area-inset-top,0px));padding:7px 8px}
-  #hint.collapsed{right:58px;left:8px;width:auto}
+  #hint{left:8px;right:54px;width:auto;top:calc(8px + env(safe-area-inset-top,0px));padding:6px 7px}
+  #hint.collapsed{right:54px;left:8px;width:auto}
   #hintDesc{display:none}
-  #inv{left:8px;right:8px;transform:none;max-width:none;width:auto;bottom:calc(8px + env(safe-area-inset-bottom,0px));padding:5px;gap:3px}
-  .slot{width:44px;flex:0 0 44px}
-  .slot canvas{width:28px;height:28px}
-  #shop{top:auto;bottom:calc(72px + env(safe-area-inset-bottom,0px));left:8px;right:8px;width:auto;max-height:52dvh;padding:10px}
-  #toast{bottom:calc(150px + env(safe-area-inset-bottom,0px));font-size:12.5px}
-  #hintActions .up{padding:7px 10px;font-size:13px;min-height:36px}
-  .icon-btn{width:36px;height:36px;min-width:36px}
+  #inv{left:8px;right:8px;transform:none;max-width:none;width:auto;bottom:calc(6px + env(safe-area-inset-bottom,0px));padding:4px;gap:3px}
+  .slot{width:42px;flex:0 0 42px}
+  .slot canvas{width:26px;height:26px}
+  #shop{top:auto;bottom:calc(66px + env(safe-area-inset-bottom,0px));left:8px;right:8px;width:auto;max-height:50dvh;padding:8px}
+  #toast{bottom:calc(140px + env(safe-area-inset-bottom,0px));font-size:12px}
+  #hintActions .up{padding:6px 9px;font-size:12.5px;min-height:34px}
+  .icon-btn{width:34px;height:34px;min-width:34px}
 }
-@media (max-width:380px){.slot{width:40px;flex:0 0 40px}#hintHead b{font-size:13px}}
-@media (max-height:420px) and (max-width:900px){.slot{padding:2px}.slot span{display:none}#shop{max-height:62dvh}}
+@media (max-width:380px){.slot{width:38px;flex:0 0 38px}#hintHead b{font-size:12.5px}}
+@media (max-height:420px) and (max-width:900px){.slot{padding:2px}.slot span{display:none}#shop{max-height:60dvh}}
 </style></head><body>
 <canvas id="c"></canvas>
-<div id="hint" class="p"><div id="hintHead"><b>🌊 Плот</b><button class="icon-btn" id="hintToggle" aria-label="Свернуть">—</button></div><div id="hintBody"><p id="hintDesc">Бегай по плоту: WASD / стрелки или зажми палец/мышь. Шагни за край — нырнёшь, но воздух ограничен! Клик по мусору — бросить крюк.</p><div id="stat"></div><div id="hintActions"><button class="up" id="fs">⛶ Захват клавиш</button><button class="up" id="rst">Новая игра</button><button class="up" id="mu" title="Звук (M)">🔊</button></div></div></div>
+<div id="hint" class="p"><div id="hintHead"><b>🌊 Плот</b><button class="icon-btn" id="hintToggle" aria-label="Свернуть">—</button></div><div id="hintBody"><p id="hintDesc">Бегай по плоту: WASD / стрелки или зажми палец/мышь. Шагни за край — нырнёшь, но воздух ограничен! Клик по мусору — бросить крюк.</p><div id="stat"></div><div id="hintActions"><button class="up" id="fs">🔒 Захват клавиш</button><button class="up" id="rst">Новая игра</button><button class="up" id="mu" title="Звук (M)">🔊</button></div></div></div>
 <button id="tg" aria-label="Мастерская">🔧</button>
 <div id="shop" class="p"><div id="shopHead"><h3>🔧 Мастерская</h3><button class="icon-btn" id="shopClose" aria-label="Закрыть">✕</button></div><div id="ups"></div></div>
 <div id="inv" class="p"></div>
@@ -181,7 +180,7 @@ const _hint=document.getElementById('hint'),_ht=document.getElementById('hintTog
 function setHintCollapsed(c){_hint.classList.toggle('collapsed',c);_ht.textContent=c?'+':'—';try{localStorage.setItem('raft_hint_collapsed',c?'1':'0')}catch(e){}}
 _ht.onclick=(e)=>{e.stopPropagation();setHintCollapsed(!_hint.classList.contains('collapsed'))};
 try{if(localStorage.getItem('raft_hint_collapsed')==='1')setHintCollapsed(true)}catch(e){}
-if(innerWidth<=700&&!localStorage.getItem('raft_hint_collapsed'))setHintCollapsed(true);
+if(innerWidth<=900&&!localStorage.getItem('raft_hint_collapsed'))setHintCollapsed(true);
 if(innerWidth<=700)document.getElementById('shop').classList.add('hide');
 let tt;function toast(m){const t=document.getElementById('toast');t.textContent=m;t.style.opacity=1;clearTimeout(tt);tt=setTimeout(()=>t.style.opacity=0,1800)}
 const ZN=[
@@ -212,7 +211,13 @@ function collect(it){
  if(inv[it.k]>=cap()){if(it.hook){it.hook=false;it.x+=14}sfx('no');toast('Нет места: '+NAME[it.k]);return false}
  inv[it.k]++;S.got++;sfx('pick',it.k);if(NET.on&&NET.host)NET.send('ev',{k:it.k,x:Math.round(it.x),y:Math.round(it.y)});fx.push({x:it.x,y:it.y,t:0,txt:'+1 '+NAME[it.k]});splash(it.x,it.y);ui();return true}
 function splash(x,y){sfx('splash');fx.push({x,y,t:0,ring:1})}
-addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||e.target.tagName==='TEXTAREA'||e.target.tagName==='SELECT')return;keys[e.code]=1;if(e.code==='Escape')build=false;
+let keyLocked=false;
+const BLOCKED_CTRL=['KeyS','KeyW','KeyT','KeyN','KeyP','KeyQ','KeyR','KeyL','KeyF','KeyD','KeyA','Tab','F5'];
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||e.target.tagName==='TEXTAREA'||e.target.tagName==='SELECT')return;keys[e.code]=1;if(e.code==='Escape'&&!keyLocked)build=false;
+ // Всегда блокируем опасные сочетания, чтобы случайно не закрыть / не сохранить вкладку во время игры
+ if((e.ctrlKey||e.metaKey)&&BLOCKED_CTRL.includes(e.code))e.preventDefault();
+ if(e.code==='F5')e.preventDefault();
+ if(keyLocked&&(e.code==='Tab'||e.code.startsWith('Meta')||e.code.startsWith('Alt')))e.preventDefault();
  if(e.code.startsWith('Arrow')||e.code==='Space'||((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!['KeyR','KeyL'].includes(e.code)))e.preventDefault()},true);
 addEventListener('keyup',e=>keys[e.code]=0);
 addEventListener('blur',()=>{keys={};ptr=null});
@@ -487,11 +492,25 @@ setInterval(save,3000);
 addEventListener('pagehide',save);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)save()});
 addEventListener('beforeunload',e=>{save();if(!noPrompt){e.preventDefault();e.returnValue=''}});
-document.getElementById('fs').onclick=async()=>{
- try{await document.documentElement.requestFullscreen();
-  if(navigator.keyboard&&navigator.keyboard.lock){await navigator.keyboard.lock();toast('Полный экран: клавиши захвачены')}
-  else toast('Полный экран включён (захват клавиш не поддерживается)')}
- catch(e){toast('Браузер не разрешил полный экран. Откройте игру в отдельной вкладке')}};
+const fsBtn=document.getElementById('fs');
+function updateFsBtn(){fsBtn.textContent=keyLocked?'🔓 Разблокировать':'🔒 Захват клавиш'}
+async function toggleKeyLock(){
+ if(keyLocked){
+  try{if(navigator.keyboard&&navigator.keyboard.unlock)navigator.keyboard.unlock()}catch(e){}
+  keyLocked=false;updateFsBtn();
+  try{if(document.fullscreenElement)await document.exitFullscreen()}catch(e){}
+  toast('Клавиши разблокированы');return;
+ }
+ try{
+  if(!document.fullscreenElement)await document.documentElement.requestFullscreen();
+  if(navigator.keyboard&&navigator.keyboard.lock){
+   try{await navigator.keyboard.lock();}catch(e){await navigator.keyboard.lock(['Escape','KeyW','KeyA','KeyS','KeyD','KeyM','Tab','F5']);}
+   keyLocked=true;updateFsBtn();toast('🔒 Клавиши захвачены: Ctrl+S / Ctrl+W / Tab больше не закроют игру. Esc — выход');
+  } else {toast('Полный экран включён (захват клавиш не поддерживается этим браузером)')}
+ }catch(e){toast('Браузер не разрешил полный экран. Откройте игру в отдельной вкладке — там захват работает')}
+}
+fsBtn.onclick=toggleKeyLock;
+document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&keyLocked){keyLocked=false;try{if(navigator.keyboard&&navigator.keyboard.unlock)navigator.keyboard.unlock()}catch(e){}updateFsBtn();}});
 let rc=0;document.getElementById('rst').onclick=()=>{
  if(!rc){rc=1;toast('Нажмите «Новая игра» ещё раз, чтобы стереть прогресс');setTimeout(()=>rc=0,3000);return}
  noPrompt=true;try{localStorage.removeItem(SK)}catch(e){}location.reload()};
