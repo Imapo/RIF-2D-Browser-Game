@@ -497,8 +497,33 @@ let AC=null,MG,NB,BB,mvG,muted=false,lastS={};
 try{muted=localStorage.getItem('raft_mute')==='1'}catch(e){}
 const muBtn=document.getElementById('mu');muBtn.textContent=muted?'🔇':'🔊';
 function noise(brown){const b=AC.createBuffer(1,AC.sampleRate*3,AC.sampleRate),d=b.getChannelData(0);let l=0;for(let i=0;i<d.length;i++){const w=Math.random()*2-1;if(brown){l=(l+.02*w)/1.02;d[i]=l*3.5}else d[i]=w}return b}
-function tone(f,t0,dur,type,vol,f2){const o=AC.createOscillator(),q=AC.createGain();o.type=type;o.frequency.setValueAtTime(f,t0);if(typeof f2==='number'&&f2>0)o.frequency.exponentialRampToValueAtTime(f2,t0+dur);q.gain.setValueAtTime(.0001,t0);q.gain.exponentialRampToValueAtTime(vol,t0+.012);q.gain.exponentialRampToValueAtTime(.0001,t0+dur);o.connect(q);q.connect(MG);o.start(t0);o.stop(t0+dur+.05)}
-function burst(t0,dur,fq,qq,vol,type,f2){const s=AC.createBufferSource();s.buffer=NB;const f=AC.createBiquadFilter();f.type=type||'bandpass';f.frequency.setValueAtTime(fq,t0);if(typeof f2==='number'&&f2>0)f.frequency.exponentialRampToValueAtTime(f2,t0+dur);f.Q.value=qq;const q=AC.createGain();q.gain.setValueAtTime(vol,t0);q.gain.exponentialRampToValueAtTime(.0001,t0+dur);s.connect(f);f.connect(q);q.connect(MG);s.start(t0,Math.random()*2);s.stop(t0+dur+.05)}
+function tone(f,t0,dur,type,vol,f2){
+ try{
+  const v=Math.max(.0001,vol||.0001);
+  const o=AC.createOscillator(),q=AC.createGain();
+  o.type=type;o.frequency.setValueAtTime(f,t0);
+  if(typeof f2==='number'&&f2>0)o.frequency.exponentialRampToValueAtTime(f2,t0+dur);
+  q.gain.setValueAtTime(v,t0);
+  q.gain.exponentialRampToValueAtTime(v,t0+.012);
+  q.gain.exponentialRampToValueAtTime(.0001,t0+dur);
+  o.connect(q);q.connect(MG);o.start(t0);o.stop(t0+dur+.05);
+ }catch(e){}
+}
+function burst(t0,dur,fq,qq,vol,type,f2){
+ try{
+  const v=Math.max(.0001,vol||.0001);
+  const s=AC.createBufferSource();s.buffer=NB;
+  const f=AC.createBiquadFilter();f.type=type||'bandpass';
+  f.frequency.setValueAtTime(fq,t0);
+  if(typeof f2==='number'&&f2>0)f.frequency.exponentialRampToValueAtTime(f2,t0+dur);
+  f.Q.value=qq;
+  const q=AC.createGain();
+  q.gain.setValueAtTime(v,t0);
+  q.gain.exponentialRampToValueAtTime(.0001,t0+dur);
+  s.connect(f);f.connect(q);q.connect(MG);
+  s.start(t0,Math.random()*2);s.stop(t0+dur+.05);
+ }catch(e){}
+}
 function layer(buf,type,fq,q,base,lfoHz,lfoDepth){const s=AC.createBufferSource();s.buffer=buf;s.loop=true;const f=AC.createBiquadFilter();f.type=type;f.frequency.value=fq;f.Q.value=q;const gn=AC.createGain();gn.gain.value=base;const o=AC.createOscillator(),od=AC.createGain();o.frequency.value=lfoHz;od.gain.value=lfoDepth;o.connect(od);od.connect(gn.gain);s.connect(f);f.connect(gn);gn.connect(MG);s.start();o.start()}
 function initAudio(){
  if(AC){if(AC.state==='suspended')AC.resume();return}
