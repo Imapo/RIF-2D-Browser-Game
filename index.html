@@ -190,7 +190,7 @@ function collect(it){
 function splash(x,y){sfx('splash');fx.push({x,y,t:0,ring:1})}
 
 /* ---------- ввод ---------- */
-addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||e.target.tagName==='TEXTAREA'||e.target.tagName==='SELECT')return;keys[e.code]=1;if(e.code==='Escape')build=false;
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||e.target.tagName==='TEXTAREA')return;keys[e.code]=1;if(e.code==='Escape')build=false;
  if(e.code.startsWith('Arrow')||e.code==='Space'||((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!['KeyR','KeyL'].includes(e.code)))e.preventDefault()},true);
 addEventListener('keyup',e=>keys[e.code]=0);
 addEventListener('blur',()=>{keys={};ptr=null});
@@ -293,31 +293,11 @@ const ICE={iceServers:[
  {urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turn:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'},
  {urls:['turn:freeturn.net:3478','turn:freeturn.net:5349?transport=tcp'],username:'free',credential:'free'}
 ]};
-
-/* Сигнальные серверы (альтернативы 0.peerjs.com) */
-const SERVERS=[
- {name:'PeerJS (по умолчанию)',host:'0.peerjs.com',port:443,path:'/',secure:true},
- {name:'PeerJS Cloud',host:'peerjs-server.herokuapp.com',port:443,path:'/',secure:true},
- {name:'Свой сервер (укажите ниже)',host:'',port:443,path:'/',secure:true}
-];
-
 let dirty=false;
 const over=(x,y)=>S.tiles.has(Math.round(x/TS)+','+Math.round(y/TS)),allP=()=>[ME,...Object.values(NET.rp)],pById=id=>id===ME.id?ME:NET.rp[id];
-document.head.insertAdjacentHTML('beforeend','<style>.row{display:flex;align-items:center;gap:6px;font-size:12px;margin-top:4px}.bar{flex:1;height:8px;border-radius:5px;background:rgba(127,127,127,.28);overflow:hidden}.bar i{display:block;height:100%;width:100%}#hpb{background:#d64545}#airb{background:#4aa8e8}#mpf input,#mpf select,#mpf textarea{width:100%;padding:5px 7px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;-webkit-user-select:text;user-select:text;margin-top:4px}#mpf select{font-size:12px}#mps{font-size:12px;color:var(--mut);margin-top:4px}#sig{width:100%;margin-top:5px;font-size:10.5px;line-height:1.3;background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:5px;-webkit-user-select:text;user-select:text;resize:vertical}.server-info{font-size:11px;color:var(--mut);margin-top:4px;padding:6px;background:rgba(0,0,0,.1);border-radius:6px}</style>');
-document.getElementById('hint').insertAdjacentHTML('beforeend','<div class="row">❤<div class="bar"><i id="hpb"></i></div></div><div class="row">🫧<div class="bar"><i id="airb"></i></div></div><button class="up" id="mp" style="display:inline-block;width:auto;margin:8px 0 0;padding:5px 8px">👥 Играть вместе</button><div id="mpf" style="display:none;margin-top:6px"><label style="font-size:11.5px;color:var(--mut)">Сигнальный сервер:</label><select id="server-select"></select><div id="custom-server" style="display:none"><label style="font-size:11.5px;color:var(--mut);margin-top:6px;display:block">Host:</label><input id="custom-host" placeholder="ваш-сервер.com"><label style="font-size:11.5px;color:var(--mut);margin-top:6px;display:block">Port:</label><input id="custom-port" type="number" value="443"><div class="server-info">Поднимите свой сервер: <a href="https://render.com" target="_blank" style="color:var(--acc)">инструкция</a></div></div><div style="margin-top:8px"><input id="code" maxlength="20" placeholder="код комнаты"><button class="up" id="mph" style="display:inline-block;width:auto;margin:4px 4px 0 0;padding:5px 8px">Создать</button><button class="up" id="mpj" style="display:inline-block;width:auto;margin:4px 0 0 0;padding:5px 8px">Войти</button></div><div style="margin-top:8px;font-size:11.5px;color:var(--mut)">Если сервер не работает — прямой канал без сервера:</div><button class="up" id="dc1" style="display:inline-block;width:auto;margin:4px 4px 0 0;padding:5px 8px">1️⃣ Оффер</button><button class="up" id="dc2" style="display:inline-block;width:auto;margin:4px 4px 0 0;padding:5px 8px">2️⃣ Ответ</button><button class="up" id="dc3" style="display:inline-block;width:auto;margin:4px 0 0;padding:5px 8px">3️⃣ Подключить</button><textarea id="sig" rows="3" placeholder="сюда вставляется код от друга"></textarea></div><div id="mps"></div>');
+document.head.insertAdjacentHTML('beforeend','<style>.row{display:flex;align-items:center;gap:6px;font-size:12px;margin-top:4px}.bar{flex:1;height:8px;border-radius:5px;background:rgba(127,127,127,.28);overflow:hidden}.bar i{display:block;height:100%;width:100%}#hpb{background:#d64545}#airb{background:#4aa8e8}#mpf input{width:110px;padding:5px 7px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;-webkit-user-select:text;user-select:text}#mps{font-size:12px;color:var(--mut);margin-top:4px}#sig{width:100%;margin-top:5px;font-size:10.5px;line-height:1.3;background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:5px;-webkit-user-select:text;user-select:text;resize:vertical}</style>');
+document.getElementById('hint').insertAdjacentHTML('beforeend','<div class="row">❤<div class="bar"><i id="hpb"></i></div></div><div class="row">🫧<div class="bar"><i id="airb"></i></div></div><button class="up" id="mp" style="display:inline-block;width:auto;margin:8px 0 0;padding:5px 8px">👥 Играть вместе</button><div id="mpf" style="display:none;margin-top:6px"><input id="code" maxlength="20" placeholder="код комнаты"> <button class="up" id="mph" style="display:inline-block;width:auto;margin:0;padding:5px 8px">Создать</button> <button class="up" id="mpj" style="display:inline-block;width:auto;margin:0;padding:5px 8px">Войти</button><div style="margin-top:8px;font-size:11.5px;color:var(--mut)">Если код не подключается (file:// или облако недоступно) — прямой канал без сервера:</div><button class="up" id="dc1" style="display:inline-block;width:auto;margin:4px 4px 0 0;padding:5px 8px">1️⃣ Оффер</button><button class="up" id="dc2" style="display:inline-block;width:auto;margin:4px 4px 0 0;padding:5px 8px">2️⃣ Ответ</button><button class="up" id="dc3" style="display:inline-block;width:auto;margin:4px 0 0;padding:5px 8px">3️⃣ Подключить</button><textarea id="sig" rows="3" placeholder="сюда вставляется код от друга"></textarea></div><div id="mps"></div>');
 const hpb=document.getElementById('hpb'),airb=document.getElementById('airb'),mps=document.getElementById('mps'),codeEl=document.getElementById('code'),sigEl=document.getElementById('sig');
-const serverSelect=document.getElementById('server-select'),customServerDiv=document.getElementById('custom-server'),customHost=document.getElementById('custom-host'),customPort=document.getElementById('custom-port');
-
-/* Заполняем выпадающий список серверов */
-SERVERS.forEach((s,i)=>{
- const opt=document.createElement('option');
- opt.value=i;opt.textContent=s.name;
- serverSelect.appendChild(opt);
-});
-serverSelect.onchange=()=>{
- customServerDiv.style.display=serverSelect.value==='2'?'block':'none';
-};
-
 document.getElementById('mp').onclick=()=>{const f=document.getElementById('mpf');f.style.display=f.style.display==='none'?'block':'none'};
 document.getElementById('mph').onclick=()=>{if(!codeEl.value)codeEl.value=String(Math.random()*9000+1000|0);joinRoom(codeEl.value,true)};
 document.getElementById('mpj').onclick=()=>{if(!codeEl.value){mps.textContent='Введите код, который дал друг';return}joinRoom(codeEl.value,false)};
@@ -362,26 +342,11 @@ async function joinRoom(code,host){
  if(!code){mps.textContent='Введите код комнаты';return}
  if(location.protocol==='file:'){mps.textContent='Код комнаты не работает при открытии файла с диска (file://). Используйте прямой канал ниже или откройте игру через http(s).';return}
  if(typeof Peer==='undefined'){mps.textContent='Не загрузилась библиотека сети. Проверьте интернет (нужен CDN peerjs).';return}
- 
- /* Определяем сигнальный сервер */
- let serverConfig;
- const selIdx=parseInt(serverSelect.value);
- if(selIdx===2){
-  /* Свой сервер */
-  const h=customHost.value.trim(),p=parseInt(customPort.value)||443;
-  if(!h){mps.textContent='Укажите host своего сервера';return}
-  serverConfig={host:h,port:p,path:'/',secure:true,config:ICE};
- }else{
-  /* Стандартный сервер из списка */
-  const s=SERVERS[selIdx];
-  serverConfig={host:s.host,port:s.port,path:s.path,secure:s.secure,config:ICE};
- }
- 
- mps.textContent='Подключение к '+serverConfig.host+'…';
+ mps.textContent='Подключение…';
  NET.host=host;NET.conns=[];
  const ROOM=makeRoom();NET.room=ROOM;
  const pid=host?('raft2d-'+code):undefined;
- const peer=pid?new Peer(pid,serverConfig):new Peer(serverConfig);
+ const peer=pid?new Peer(pid,{config:ICE}):new Peer({config:ICE});
  NET.peer=peer;
  function wire(conn){
   conn.on('open',()=>{
@@ -401,7 +366,6 @@ async function joinRoom(code,host){
   const t=err&&err.type;
   if(t==='unavailable-id')mps.textContent='Код занят. Придумайте другой.';
   else if(t==='peer-unavailable')mps.textContent='Комната не найдена. Хозяин должен быть онлайн.';
-  else if(t==='socket-error'||t==='network')mps.textContent='Сервер '+serverConfig.host+' недоступен. Попробуйте другой из списка.';
   else mps.textContent='Ошибка сети: '+(t||err);
  });
  ROOM.on('st',m=>{if(m.isMe||NET.host)return;const a=m.data&&m.data.i;if(!Array.isArray(a))return;const old=new Map(items.map(i=>[i.id,i]));items=a.map(([id,k,x,y,rt,hb])=>{const o=old.get(id);if(o){o.tx=x;o.ty=y;o.hook=!!hb;o.hb=hb||null;return o}return{id,k,x,y,tx:x,ty:y,r:rt,w:(Math.random()-.5)*.8,ph:+id||0,hook:!!hb,hb:hb||null}})});
@@ -562,8 +526,8 @@ function sfx(n,k){
   else if(k==='rope'){burst(t,.14,600,3,.25);tone(260,t,.12,'sawtooth',.06,200)}
   else if(k==='scrap'){[520,810,1340].forEach(f=>tone(f,t,.35,'triangle',.1))}
   else if(k==='cloth'){burst(t,.25,1800,.5,.12,'bandpass',800)}
-  else if(k==='can'){tone(1500,t,.15,'square',.05,1100);tone(2300,t+.12,'triangle',.08)}
-  else if(k==='glass'){tone(2400,t,.4,'sine',.14);tone(3600,t+.3,'sine',.07)}
+  else if(k==='can'){tone(1500,t,.15,'square',.05,1100);tone(2300,t,.12,'triangle',.08)}
+  else if(k==='glass'){tone(2400,t,.4,'sine',.14);tone(3600,t,.3,'sine',.07)}
   else if(k==='net'){burst(t,.2,900,2,.2,'bandpass',500);burst(t+.08,.12,700,2,.15)}
   else if(k==='circuit'){tone(1200,t,.06,'square',.06);tone(1800,t+.07,.06,'square',.06);tone(2400,t+.14,.08,'square',.05)}}
  else if(n==='barrel'){tone(90,t,.25,'sine',.5,60);burst(t,.3,500,1,.3);[523,659,784].forEach((f,i)=>tone(f,t+.12+i*.07,.28,'triangle',.16))}
