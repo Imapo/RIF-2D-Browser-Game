@@ -287,6 +287,12 @@ function draw(){
 const HID=['speed','motor','lamp'],airMax=()=>15+6*S.lv.tank;
 const ME={id:'me',x:0,y:0,vx:0,vy:0,hp:100,air:15,sw:false,f:1,col:'#d9772b'};
 const NET={on:false,host:true,room:null,peer:null,conns:[],rp:{},t:0,s:0,pt:0,send(tp,d){if(this.room)this.room.emit(tp,d).catch(()=>{})}};
+/* STUN + бесплатные публичные TURN-релеи (обход CGNAT без регистрации и лимитов) */
+const ICE={iceServers:[
+ {urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']},
+ {urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turn:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'},
+ {urls:['turn:freeturn.net:3478','turn:freeturn.net:5349?transport=tcp'],username:'free',credential:'free'}
+]};
 let dirty=false;
 const over=(x,y)=>S.tiles.has(Math.round(x/TS)+','+Math.round(y/TS)),allP=()=>[ME,...Object.values(NET.rp)],pById=id=>id===ME.id?ME:NET.rp[id];
 document.head.insertAdjacentHTML('beforeend','<style>.row{display:flex;align-items:center;gap:6px;font-size:12px;margin-top:4px}.bar{flex:1;height:8px;border-radius:5px;background:rgba(127,127,127,.28);overflow:hidden}.bar i{display:block;height:100%;width:100%}#hpb{background:#d64545}#airb{background:#4aa8e8}#mpf input{width:110px;padding:5px 7px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;-webkit-user-select:text;user-select:text}#mps{font-size:12px;color:var(--mut);margin-top:4px}#sig{width:100%;margin-top:5px;font-size:10.5px;line-height:1.3;background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:5px;-webkit-user-select:text;user-select:text;resize:vertical}</style>');
@@ -340,7 +346,7 @@ async function joinRoom(code,host){
  NET.host=host;NET.conns=[];
  const ROOM=makeRoom();NET.room=ROOM;
  const pid=host?('raft2d-'+code):undefined;
- const peer=pid?new Peer(pid):new Peer();
+ const peer=pid?new Peer(pid,{config:ICE}):new Peer({config:ICE});
  NET.peer=peer;
  function wire(conn){
   conn.on('open',()=>{
@@ -372,7 +378,6 @@ async function joinRoom(code,host){
 
 /* ---------- режим 2: прямой канал WebRTC (работает даже из file://) ---------- */
 let PC=null;
-const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]};
 const encDesc=d=>btoa(JSON.stringify({t:d.type,s:d.sdp}));
 function decDesc(str){const o=JSON.parse(atob(str.trim()));return{type:o.t,sdp:o.s}}
 function gatherDone(pc){return new Promise(res=>{if(pc.iceGatheringState==='complete')return res();const t=setTimeout(res,2500);pc.addEventListener('icegatheringstatechange',()=>{if(pc.iceGatheringState==='complete'){clearTimeout(t);res()}})})}
@@ -427,11 +432,11 @@ function buyUp(k){const u=UP[k];if(!u||HID.includes(k)||k==='tile')return;const 
 function placeTile(tx,ty){if(Math.abs(tx)>30||Math.abs(ty)>30)return;const k=tx+','+ty;if(S.tiles.has(k)||![[1,0],[-1,0],[0,1],[0,-1]].some(d=>S.tiles.has((tx+d[0])+','+(ty+d[1]))))return;const c=UP.tile.cost(lvl('tile'));if(!afford(c))return;for(const r in c)inv[r]-=c[r];S.tiles.add(k);sfx('build');splash(tx*TS,ty*TS);ui()}
 function netTick(dt){
  if(!NET.on)return;const r=NET.room;
- NET.pt+=dt;if(NET.pt>.066){NET.pt=0;r.presence({x:Math.round(ME.x*10)/10,y:Math.round(ME.y*10)/10,sw:ME.sw?1:0,hp:Math.round(ME.hp),air:Math.round(ME.air*10)/10,f:ME.f,c:ME.col}).catch(()=>{})}
+ NET.pt+=dt;if(NET.pt>.1){NET.pt=0;r.presence({x:Math.round(ME.x*10)/10,y:Math.round(ME.y*10)/10,sw:ME.sw?1:0,hp:Math.round(ME.hp),air:Math.round(ME.air*10)/10,f:ME.f,c:ME.col}).catch(()=>{})}
  const seen={};
  for(const p of r.peers()){if(p.isMe)continue;const pr=p.presence;if(typeof pr.x!=='number'||typeof pr.y!=='number')continue;seen[p.peer]=1;let q=NET.rp[p.peer];if(!q)q=NET.rp[p.peer]={id:p.peer,x:pr.x,y:pr.y};q.tx=pr.x;q.ty=pr.y;q.sw=!!pr.sw;q.air=+pr.air||0;q.f=pr.f<0?-1:1;q.col=/^#[0-9a-f]{6}$/i.test(pr.c)?pr.c:'#3b82c4';const k=Math.min(1,dt*14);q.x+=(q.tx-q.x)*k;q.y+=(q.ty-q.y)*k}
  for(const id in NET.rp)if(!seen[id])delete NET.rp[id];
- if(NET.host){NET.t+=dt;if(NET.t>.1){NET.t=0;NET.send('st',{i:items.slice(0,60).map(it=>[it.id,it.k,Math.round(it.x),Math.round(it.y),+it.r.toFixed(2),it.hook?it.hb:0])})}
+ if(NET.host){NET.t+=dt;if(NET.t>.16){NET.t=0;NET.send('st',{i:items.slice(0,40).map(it=>[it.id,it.k,Math.round(it.x),Math.round(it.y),+it.r.toFixed(2),it.hook?it.hb:0])})}
   NET.s+=dt;if(dirty||NET.s>2){dirty=false;NET.s=0;NET.send('sy',{inv,tiles:[...S.tiles],lv:S.lv,got:S.got})}}}
 function simItems(dt){
  const pl=allP(),magR=S.lv.magnet?TS*.7+35+40*S.lv.magnet:0;
@@ -460,7 +465,7 @@ function update(dt){
  audioTick(sw?Math.min(1,Math.hypot(ME.vx,ME.vy)/85):0);
  cam.x+=(ME.x-cam.x)*Math.min(1,dt*5);cam.y+=(ME.y-cam.y)*Math.min(1,dt*5);
  netTick(dt);
- if(!NET.on||NET.host)simItems(dt);else{const k=Math.min(1,dt*12);for(const it of items){it.x+=(it.tx-it.x)*k;it.y+=(it.ty-it.y)*k;it.r+=it.w*dt}}
+ if(!NET.on||NET.host)simItems(dt);else{const k=Math.min(1,dt*10);for(const it of items){it.x+=(it.tx-it.x)*k;it.y+=(it.ty-it.y)*k;it.r+=it.w*dt}}
  for(let i=fx.length-1;i>=0;i--){fx[i].t+=dt;if(fx[i].t>1.2)fx.splice(i,1)}
  hpb.style.width=Math.max(0,ME.hp)+'%';airb.style.width=Math.max(0,100*ME.air/mx)+'%'}
 function drawHooks(){for(const it of items){if(!it.hook)continue;const h=pById(it.hb)||ME,x1=sx(h.x),y1=sy(h.y)-(h.sw?0:8),x2=sx(it.x),y2=sy(it.y);g.strokeStyle='#d8c69a';g.lineWidth=2;g.beginPath();g.moveTo(x1,y1);g.quadraticCurveTo((x1+x2)/2,(y1+y2)/2+14,x2,y2);g.stroke();g.strokeStyle='#555e66';g.lineWidth=2.5;g.beginPath();g.arc(x2,y2,5,0,4.5);g.stroke()}}
