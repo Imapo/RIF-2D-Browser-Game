@@ -295,8 +295,16 @@ async function joinRoomTrystero(code,hostMode){
   maxUsers:10,
   use:[hostMode?roles({selfAsAdmin:true}):roles()],
   relayConfig:{
-   urls:['wss://relay.damus.io','wss://nos.lol','wss://relay.snort.social','wss://relay.primal.net','wss://nostr.wine','wss://relay.nostr.net','wss://nostr.mom','wss://relay.nostr.info'],
-   redundancy:2,
+   // Список расширен специально под Россию: damus.io / nos.lol там часто режутся,
+   // поэтому держим много независимых релеев — хватит одного живого, чтобы пиры нашли друг друга.
+   urls:[
+    'wss://relay.damus.io','wss://nos.lol','wss://relay.snort.social','wss://relay.primal.net',
+    'wss://nostr.wine','wss://relay.nostr.net','wss://nostr.mom','wss://relay.nostr.info',
+    'wss://relay.orangepill.dev','wss://nostr-relay.nokafka.xyz','wss://relay.nostr.bg',
+    'wss://nostr-pub.semisol.dev','wss://relay.nostrplebs.com','wss://nostr-01.yakihonne.com',
+    'wss://relay.nostr.wine','wss://eden.nostr.land'
+   ],
+   redundancy:3,
    warnOnRelayFailure:false
   }
  },roomId);
