@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Плот — выживание на воде</title>
+<title>Плот — выживание на воде 2</title>
 <style>
 :root{--panel:rgba(255,255,255,.80);--ink:#12303f;--mut:#4d6a78;--line:rgba(18,48,63,.18);--acc:#e0922f;--ok:#1d7a46;--no:#b3382c;--bg:#0f5578}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--panel:rgba(8,24,34,.74);--ink:#e6f3f7;--mut:#9bb8c4;--line:rgba(230,243,247,.2);--ok:#6fd49a;--no:#ff8a7a}}
@@ -73,7 +73,7 @@ function icon(c,k,r){
   c.fillStyle=d;c.beginPath();c.moveTo(-r*1.4,0);c.quadraticCurveTo(0,-r*1.2,r*1.4,0);c.quadraticCurveTo(0,r*1.2,-r*1.4,0);c.fill();
   c.strokeStyle='rgba(20,60,20,.7)';c.lineWidth=1.2;c.beginPath();c.moveTo(-r*1.4,0);c.lineTo(r*1.4,0);c.stroke();
   c.lineWidth=.8;for(let i=-3;i<=3;i++){if(!i)continue;const x=i*r*.35;c.beginPath();c.moveTo(x,0);c.lineTo(x+r*.25,-r*.5*(1-Math.abs(i)/4));c.moveTo(x,0);c.lineTo(x+r*.25,r*.5*(1-Math.abs(i)/4));c.stroke()}
- }else if(k==='rope'){d
+ }else if(k==='rope'){
   c.lineWidth=r*.28;c.strokeStyle='#c9ac72';c.lineCap='round';
   [.85,.5,.18].forEach(m=>{c.beginPath();c.arc(0,0,r*m,0,7);c.stroke()});
   c.lineWidth=1;c.strokeStyle='rgba(90,60,20,.6)';c.setLineDash([2,3]);[.85,.5].forEach(m=>{c.beginPath();c.arc(0,0,r*m,0,7);c.stroke()});
