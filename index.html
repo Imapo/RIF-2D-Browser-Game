@@ -270,7 +270,7 @@ function draw(){
  const sun=g.createLinearGradient(0,0,W,H);sun.addColorStop(0,'rgba(255,230,170,.12)');sun.addColorStop(.5,'rgba(255,230,170,0)');g.fillStyle=sun;g.fillRect(0,0,W,H)}
 
 /* ========== VARIANT B: WebSocket Relay — no WebRTC, no NAT issues ========== */
-const RELAY_URL = 'wss://raft-2d-browser-game-server.onrender.com'; // <-- ПОМЕНЯЙ НА СВОЙ URL С RENDER
+const RELAY_URL = 'wss://raft-2d-browser-game-server.onrender.com';
 const HID=['speed','motor','lamp'],airMax=()=>15+6*S.lv.tank;
 const ME={id:'me-'+Math.random().toString(36).slice(2,7),x:0,y:0,vx:0,vy:0,hp:100,air:15,sw:false,f:1,col:'#d9772b'};
 const NET={on:false,host:true,ws:null,rp:{},t:0,s:0,pt:0,send(tp,d){if(this.ws&&this.ws.readyState===1){try{this.ws.send(JSON.stringify({t:tp,d}))}catch(e){}}}};
