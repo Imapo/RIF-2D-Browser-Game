@@ -1,42 +1,70 @@
 <!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8">
-<link rel="icon" href="data:,">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="data:,[STRIPPED] name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Плот — выживание на воде</title>
 <style>
-:root{--panel:rgba(255,255,255,.80);--ink:#12303f;--mut:#4d6a78;--line:rgba(18,48,63,.18);--acc:#e0922f;--ok:#1d7a46;--no:#b3382c;--bg:#0f5578}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--panel:rgba(8,24,34,.74);--ink:#e6f3f7;--mut:#9bb8c4;--line:rgba(230,243,247,.2);--ok:#6fd49a;--no:#ff8a7a}}
-:root[data-theme="dark"]{--panel:rgba(8,24,34,.74);--ink:#e6f3f7;--mut:#9bb8c4;--line:rgba(230,243,247,.2);--ok:#6fd49a;--no:#ff8a7a}
+:root{--panel:rgba(255,255,255,.38);--panel2:rgba(255,255,255,.55);--ink:#12303f;--mut:#4d6a78;--line:rgba(255,255,255,.55);--line2:rgba(255,255,255,.28);--acc:#e0922f;--ok:#1d7a46;--no:#b3382c;--bg:#0f5578;--glass-shadow:0 8px 32px rgba(0,20,40,.18), inset 0 1px 0 rgba(255,255,255,.6)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--panel:rgba(10,28,40,.42);--panel2:rgba(20,45,60,.55);--ink:#e6f3f7;--mut:#9bb8c4;--line:rgba(255,255,255,.35);--line2:rgba(255,255,255,.16);--ok:#6fd49a;--no:#ff8a7a;--glass-shadow:0 8px 32px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.18)}}
+:root[data-theme="dark"]{--panel:rgba(10,28,40,.42);--panel2:rgba(20,45,60,.55);--ink:#e6f3f7;--mut:#9bb8c4;--line:rgba(255,255,255,.35);--line2:rgba(255,255,255,.16);--ok:#6fd49a;--no:#ff8a7a;--glass-shadow:0 8px 32px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.18)}}
 *{box-sizing:border-box}
-html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);font:14px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);-webkit-user-select:none;user-select:none}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);font:14px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);-webkit-user-select:none;user-select:none;overscroll-behavior:none}
 canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
-.p{position:fixed;background:var(--panel);color:var(--ink);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:14px}
-#hint{top:calc(10px + env(safe-area-inset-top,0px));left:10px;padding:8px 12px;max-width:min(330px,60vw);font-size:12.5px;color:var(--mut)}
-#hint b{color:var(--ink);font-size:14px}
-#inv{bottom:calc(10px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:5px;padding:7px;max-width:calc(100% - 20px)}
-.slot{width:56px;text-align:center;padding:4px 2px 3px;border-radius:10px;background:rgba(127,127,127,.12)}
-.slot canvas{position:static;width:34px;height:34px}
-.slot span{display:block;font-size:10px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.slot b{font-size:12px}
+/* GLASS: полупрозрачное стекло, сквозь него видно воду и плот */
+.p{position:fixed;background:linear-gradient(135deg,var(--panel2),var(--panel) 55%,rgba(255,255,255,.18));color:var(--ink);backdrop-filter:blur(18px) saturate(180%);-webkit-backdrop-filter:blur(18px) saturate(180%);border:1px solid var(--line);border-radius:16px;box-shadow:var(--glass-shadow)}
+.icon-btn{width:32px;height:32px;min-width:32px;border-radius:10px;border:1px solid var(--line2);background:rgba(255,255,255,.35);color:var(--ink);font-size:15px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.icon-btn:active{transform:scale(.94)}
+#hint{top:calc(10px + env(safe-area-inset-top,0px));left:10px;padding:8px 10px;width:248px;max-width:calc(100vw - 20px);font-size:12.5px;color:var(--mut);z-index:5}
+#hintHead{display:flex;align-items:center;gap:6px}
+#hintHead b{color:var(--ink);font-size:14px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hintBody{margin-top:6px}
+#hint.collapsed #hintBody{display:none}
+#hint.collapsed{width:auto;padding:6px 8px}
+#hintDesc{margin:0 0 6px}
+#hintActions{display:flex;flex-wrap:wrap;gap:4px}
+#hintActions .up{width:auto;margin:0;padding:5px 8px;font-size:12px}
+#inv{bottom:calc(8px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);display:flex;flex-wrap:nowrap;justify-content:flex-start;gap:4px;padding:5px 6px;max-width:min(660px,calc(100vw - 16px));overflow-x:auto;overflow-y:hidden;scrollbar-width:none;z-index:4}
+#inv::-webkit-scrollbar{display:none}
+.slot{width:50px;flex:0 0 50px;text-align:center;padding:3px 2px 2px;border-radius:10px;background:rgba(255,255,255,.32);border:1px solid var(--line2);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.slot canvas{position:static;width:30px;height:30px}
+.slot span{display:block;font-size:9.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2}
+.slot b{font-size:11px;line-height:1.2}
 .slot.full b{color:var(--no)}
-#shop{top:calc(10px + env(safe-area-inset-top,0px));right:10px;width:260px;padding:10px;max-height:calc(100% - 100px);overflow:auto}
-#shop h3{margin:0 0 8px;font-size:14px}
+/* SHOP FIX: мастерская теперь под кнопкой, а не под ней — кнопка всегда видна и всегда открывает обратно */
+#shop{top:calc(58px + env(safe-area-inset-top,0px));right:10px;width:246px;padding:10px;max-height:calc(100dvh - 110px);overflow:auto;z-index:5}
+#shopHead{display:flex;align-items:center;gap:6px;margin-bottom:8px}
+#shopHead h3{margin:0;font-size:14px;flex:1}
 #shop.hide{display:none}
-.up{display:block;width:100%;text-align:left;margin:0 0 7px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:rgba(127,127,127,.1);color:var(--ink);font:inherit;cursor:pointer}
+.up{display:block;width:100%;text-align:left;margin:0 0 6px;padding:7px 9px;border-radius:11px;border:1px solid var(--line2);background:rgba(255,255,255,.38);color:var(--ink);font:inherit;cursor:pointer;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
 .up:disabled{opacity:.55;cursor:default}
-.up:not(:disabled):hover{border-color:var(--acc)}
-.up b{font-size:13.5px}.up i{float:right;font-style:normal;color:var(--acc);font-weight:600;font-size:12px}
-.up small{display:block;color:var(--mut);margin:1px 0 4px}
-.up em{font-style:normal;font-size:11.5px;margin-right:8px;white-space:nowrap}
+.up:not(:disabled):hover{border-color:var(--acc);background:rgba(255,255,255,.55)}
+.up b{font-size:13px}.up i{float:right;font-style:normal;color:var(--acc);font-weight:600;font-size:12px}
+.up small{display:block;color:var(--mut);margin:1px 0 3px;font-size:12px}
+.up em{font-style:normal;font-size:11px;margin-right:6px;white-space:nowrap}
 .ok{color:var(--ok)}.no{color:var(--no)}
-#tg{position:fixed;top:calc(10px + env(safe-area-inset-top,0px));right:10px;z-index:3;display:none;width:40px;height:40px;border-radius:12px;font-size:18px;cursor:pointer;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
-#toast{position:fixed;left:50%;bottom:calc(150px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);padding:8px 14px;border-radius:20px;background:var(--panel);border:1px solid var(--line);opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap;font-size:13px}
-@media (max-width:700px){#tg{display:block}#shop{top:calc(58px + env(safe-area-inset-top,0px));width:min(260px,calc(100% - 20px))}#hint{max-width:calc(100% - 70px)}.slot{width:46px}}
+/* Кнопка мастерской ВСЕГДА видна — и на ПК, и на мобильном. Это и есть фикс: закрыл ✕ -> жмёшь 🔧 -> открылась */
+#tg{position:fixed;top:calc(10px + env(safe-area-inset-top,0px));right:10px;z-index:6;display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:13px;font-size:18px;cursor:pointer;border:1px solid var(--line);background:linear-gradient(135deg,rgba(255,255,255,.65),rgba(255,255,255,.3));color:var(--ink);box-shadow:var(--glass-shadow);backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%)}
+#tg:active{transform:scale(.94)}
+#toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);padding:8px 14px;border-radius:20px;background:linear-gradient(135deg,rgba(255,255,255,.6),rgba(255,255,255,.3));border:1px solid var(--line);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:var(--glass-shadow);opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap;font-size:13px;max-width:calc(100vw - 20px);overflow:hidden;text-overflow:ellipsis;z-index:10}
+@media (min-width:900px){#hint{width:232px}#shop{width:238px}#inv{max-width:620px}}
+@media (max-width:700px){
+  #hint{left:8px;right:58px;width:auto;top:calc(8px + env(safe-area-inset-top,0px));padding:7px 8px}
+  #hint.collapsed{right:58px;left:8px;width:auto}
+  #hintDesc{display:none}
+  #inv{left:8px;right:8px;transform:none;max-width:none;width:auto;bottom:calc(8px + env(safe-area-inset-bottom,0px));padding:5px;gap:3px}
+  .slot{width:44px;flex:0 0 44px}
+  .slot canvas{width:28px;height:28px}
+  #shop{top:auto;bottom:calc(72px + env(safe-area-inset-bottom,0px));left:8px;right:8px;width:auto;max-height:52dvh;padding:10px}
+  #toast{bottom:calc(150px + env(safe-area-inset-bottom,0px));font-size:12.5px}
+  #hintActions .up{padding:7px 10px;font-size:13px;min-height:36px}
+  .icon-btn{width:36px;height:36px;min-width:36px}
+}
+@media (max-width:380px){.slot{width:40px;flex:0 0 40px}#hintHead b{font-size:13px}}
+@media (max-height:420px) and (max-width:900px){.slot{padding:2px}.slot span{display:none}#shop{max-height:62dvh}}
 </style></head><body>
 <canvas id="c"></canvas>
-<div id="hint" class="p"><b>🌊 Плот</b><br>Бегай по плоту: WASD / стрелки или зажми палец/мышь. Шагни за край — нырнёшь, но воздух ограничен! Клик по мусору — бросить крюк.<div id="stat"></div><button class="up" id="fs" style="display:inline-block;width:auto;margin:6px 4px 0 0;padding:5px 8px">⛶ Захват клавиш</button><button class="up" id="rst" style="display:inline-block;width:auto;margin:6px 0 0;padding:5px 8px">Новая игра</button><button class="up" id="mu" title="Звук (M)" style="display:inline-block;width:auto;margin:6px 0 0 4px;padding:5px 8px">🔊</button></div>
+<div id="hint" class="p"><div id="hintHead"><b>🌊 Плот</b><button class="icon-btn" id="hintToggle" aria-label="Свернуть">—</button></div><div id="hintBody"><p id="hintDesc">Бегай по плоту: WASD / стрелки или зажми палец/мышь. Шагни за край — нырнёшь, но воздух ограничен! Клик по мусору — бросить крюк.</p><div id="stat"></div><div id="hintActions"><button class="up" id="fs">⛶ Захват клавиш</button><button class="up" id="rst">Новая игра</button><button class="up" id="mu" title="Звук (M)">🔊</button></div></div></div>
 <button id="tg" aria-label="Мастерская">🔧</button>
-<div id="shop" class="p"><h3>🔧 Мастерская</h3><div id="ups"></div></div>
+<div id="shop" class="p"><div id="shopHead"><h3>🔧 Мастерская</h3><button class="icon-btn" id="shopClose" aria-label="Закрыть">✕</button></div><div id="ups"></div></div>
 <div id="inv" class="p"></div>
 <div id="toast"></div>
 <script>
@@ -148,6 +176,12 @@ document.getElementById('ups').addEventListener('click',e=>{
  if(k==='tile'){build=true;toast('Нажми на свободное место у плота (Esc — отмена)');return}
  if(NET.on&&!NET.host){NET.send('act',{a:'buy',k,from:ME.id});return}for(const r in c)inv[r]-=c[r];S.lv[k]++;sfx('up');toast(u.n+' улучшен!');ui()});
 document.getElementById('tg').onclick=()=>document.getElementById('shop').classList.toggle('hide');
+document.getElementById('shopClose').onclick=()=>document.getElementById('shop').classList.add('hide');
+const _hint=document.getElementById('hint'),_ht=document.getElementById('hintToggle');
+function setHintCollapsed(c){_hint.classList.toggle('collapsed',c);_ht.textContent=c?'+':'—';try{localStorage.setItem('raft_hint_collapsed',c?'1':'0')}catch(e){}}
+_ht.onclick=(e)=>{e.stopPropagation();setHintCollapsed(!_hint.classList.contains('collapsed'))};
+try{if(localStorage.getItem('raft_hint_collapsed')==='1')setHintCollapsed(true)}catch(e){}
+if(innerWidth<=700&&!localStorage.getItem('raft_hint_collapsed'))setHintCollapsed(true);
 if(innerWidth<=700)document.getElementById('shop').classList.add('hide');
 let tt;function toast(m){const t=document.getElementById('toast');t.textContent=m;t.style.opacity=1;clearTimeout(tt);tt=setTimeout(()=>t.style.opacity=0,1800)}
 const ZN=[
@@ -405,19 +439,15 @@ function noise(brown){const b=AC.createBuffer(1,AC.sampleRate*3,AC.sampleRate),d
 function tone(f,t0,dur,type,vol,f2){if(!AC||AC.state!=='running'||!MG)return;try{const _t=['sine','triangle','square','sawtooth'].includes(type)?type:'sine';const _v=Number.isFinite(vol)?Math.max(0.0001,Math.min(1,vol)):.1;const _d=Number.isFinite(dur)?Math.max(.02,dur):.15;const _f=Number.isFinite(f)?Math.max(20,Math.min(20000,f)):440;const o=AC.createOscillator(),q=AC.createGain();o.type=_t;o.frequency.setValueAtTime(_f,t0);if(Number.isFinite(f2)&&f2>0)o.frequency.exponentialRampToValueAtTime(Math.max(20,f2),t0+_d);q.gain.setValueAtTime(.0001,t0);q.gain.exponentialRampToValueAtTime(_v,t0+.012);q.gain.exponentialRampToValueAtTime(.0001,t0+_d);o.connect(q);q.connect(MG);o.start(t0);o.stop(t0+_d+.05)}catch(e){}}
 function burst(t0,dur,fq,qq,vol,type,f2){if(!AC||AC.state!=='running'||!MG||!NB)return;try{const _d=Number.isFinite(dur)?Math.max(.02,dur):.2;const _v=Number.isFinite(vol)?Math.max(0.0001,Math.min(1,vol)):.1;const s=AC.createBufferSource();s.buffer=NB;const f=AC.createBiquadFilter();f.type=type||'bandpass';f.frequency.setValueAtTime(Number.isFinite(fq)?fq:1000,t0);if(Number.isFinite(f2)&&f2>0)f.frequency.exponentialRampToValueAtTime(Math.max(20,f2),t0+_d);f.Q.value=Number.isFinite(qq)?qq:1;const q=AC.createGain();q.gain.setValueAtTime(_v,t0);q.gain.exponentialRampToValueAtTime(.0001,t0+_d);s.connect(f);f.connect(q);q.connect(MG);s.start(t0,Math.random()*2);s.stop(t0+_d+.05)}catch(e){}}
 function layer(buf,type,fq,q,base,lfoHz,lfoDepth){const s=AC.createBufferSource();s.buffer=buf;s.loop=true;const f=AC.createBiquadFilter();f.type=type;f.frequency.value=fq;f.Q.value=q;const gn=AC.createGain();gn.gain.value=base;const o=AC.createOscillator(),od=AC.createGain();o.frequency.value=lfoHz;od.gain.value=lfoDepth;o.connect(od);od.connect(gn.gain);s.connect(f);f.connect(gn);gn.connect(MG);s.start();o.start()}
-let audioUnlocked=false;
 function initAudio(){
- if(AC){if(AC.state==='suspended'){AC.resume().catch(()=>{});}return}
+ if(AC){if(AC.state==='suspended')AC.resume();return}
  try{AC=new(window.AudioContext||window.webkitAudioContext)()}catch(e){return}
- // Chrome: creation inside a gesture should start running, but if still suspended - wait for next gesture, don't force sounds
- if(AC.state==='suspended'){AC.resume().catch(()=>{});}
  MG=AC.createGain();MG.gain.value=muted?0:.8;MG.connect(AC.destination);
  NB=noise(false);BB=noise(true);
  layer(BB,'lowpass',520,.5,.16,.11,.09);
  layer(BB,'lowpass',260,.5,.12,.07,.07);
  layer(NB,'bandpass',1500,.6,.012,.17,.01);
- const ms=AC.createBufferSource();ms.buffer=NB;ms.loop=true;const mf=AC.createBiquadFilter();mf.type='bandpass';mf.frequency.value=800;mf.Q.value=.7;mvG=AC.createGain();mvG.gain.value=0;ms.connect(mf);mf.connect(mvG);mvG.connect(MG);try{ms.start()}catch(e){}
- audioUnlocked=true;}
+ const ms=AC.createBufferSource();ms.buffer=NB;ms.loop=true;const mf=AC.createBiquadFilter();mf.type='bandpass';mf.frequency.value=800;mf.Q.value=.7;mvG=AC.createGain();mvG.gain.value=0;ms.connect(mf);mf.connect(mvG);mvG.connect(MG);ms.start()}
 ['pointerdown','keydown','touchstart'].forEach(n=>addEventListener(n,initAudio,{passive:true}));
 function audioTick(v){if(mvG&&AC&&AC.state==='running')try{mvG.gain.setTargetAtTime(Math.min(1,v)*.09,AC.currentTime,.25)}catch(e){}}
 function setMute(m){muted=m;try{localStorage.setItem('raft_mute',m?'1':'0')}catch(e){}if(MG)MG.gain.setTargetAtTime(m?0:.8,AC.currentTime,.05);muBtn.textContent=m?'🔇':'🔊'}
