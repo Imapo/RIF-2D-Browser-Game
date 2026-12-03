@@ -3,39 +3,84 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Плот — выживание на воде</title>
 <style>
-:root{--panel:rgba(255,255,255,.80);--ink:#12303f;--mut:#4d6a78;--line:rgba(18,48,63,.18);--acc:#e0922f;--ok:#1d7a46;--no:#b3382c;--bg:#0f5578}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--panel:rgba(8,24,34,.74);--ink:#e6f3f7;--mut:#9bb8c4;--line:rgba(230,243,247,.2);--ok:#6fd49a;--no:#ff8a7a}}
-:root[data-theme="dark"]{--panel:rgba(8,24,34,.74);--ink:#e6f3f7;--mut:#9bb8c4;--line:rgba(230,243,247,.2);--ok:#6fd49a;--no:#ff8a7a}
+:root{--panel:rgba(255,255,255,.82);--ink:#12303f;--mut:#4d6a78;--line:rgba(18,48,63,.18);--acc:#e0922f;--ok:#1d7a46;--no:#b3382c;--bg:#0f5578}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--panel:rgba(8,24,34,.78);--ink:#e6f3f7;--mut:#9bb8c4;--line:rgba(230,243,247,.2);--ok:#6fd49a;--no:#ff8a7a}}
+:root[data-theme="dark"]{--panel:rgba(8,24,34,.78);--ink:#e6f3f7;--mut:#9bb8c4;--line:rgba(230,243,247,.2);--ok:#6fd49a;--no:#ff8a7a}
 *{box-sizing:border-box}
-html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);font:14px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);-webkit-user-select:none;user-select:none}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);font:14px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);-webkit-user-select:none;user-select:none;overscroll-behavior:none}
 canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
-.p{position:fixed;background:var(--panel);color:var(--ink);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:14px}
-#hint{top:calc(10px + env(safe-area-inset-top,0px));left:10px;padding:8px 12px;max-width:min(330px,60vw);font-size:12.5px;color:var(--mut)}
-#hint b{color:var(--ink);font-size:14px}
-#inv{bottom:calc(10px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:5px;padding:7px;max-width:calc(100% - 20px)}
-.slot{width:56px;text-align:center;padding:4px 2px 3px;border-radius:10px;background:rgba(127,127,127,.12)}
-.slot canvas{position:static;width:34px;height:34px}
-.slot span{display:block;font-size:10px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.slot b{font-size:12px}
+.p{position:fixed;background:var(--panel);color:var(--ink);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:14px;box-shadow:0 4px 18px rgba(0,0,0,.12)}
+.icon-btn{width:32px;height:32px;min-width:32px;border-radius:9px;border:1px solid var(--line);background:rgba(127,127,127,.12);color:var(--ink);font-size:15px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0}
+.icon-btn:active{transform:scale(.94)}
+/* --- Hint / HUD : compact on PC --- */
+#hint{top:calc(10px + env(safe-area-inset-top,0px));left:10px;padding:8px 10px;width:248px;max-width:calc(100vw - 20px);font-size:12.5px;color:var(--mut);z-index:5}
+#hintHead{display:flex;align-items:center;gap:6px}
+#hintHead b{color:var(--ink);font-size:14px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hintBody{margin-top:6px}
+#hint.collapsed #hintBody{display:none}
+#hint.collapsed{width:auto;padding:6px 8px}
+#hintDesc{margin:0 0 6px}
+#hintActions{display:flex;flex-wrap:wrap;gap:4px}
+#hintActions .up{width:auto;margin:0;padding:5px 8px;font-size:12px}
+/* --- Inventory : one slim bar, no wrap on PC --- */
+#inv{bottom:calc(8px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);display:flex;flex-wrap:nowrap;justify-content:flex-start;gap:4px;padding:5px 6px;max-width:min(660px,calc(100vw - 16px));overflow-x:auto;overflow-y:hidden;scrollbar-width:none;z-index:4}
+#inv::-webkit-scrollbar{display:none}
+.slot{width:50px;flex:0 0 50px;text-align:center;padding:3px 2px 2px;border-radius:9px;background:rgba(127,127,127,.12)}
+.slot canvas{position:static;width:30px;height:30px}
+.slot span{display:block;font-size:9.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2}
+.slot b{font-size:11px;line-height:1.2}
 .slot.full b{color:var(--no)}
-#shop{top:calc(10px + env(safe-area-inset-top,0px));right:10px;width:260px;padding:10px;max-height:calc(100% - 100px);overflow:auto}
-#shop h3{margin:0 0 8px;font-size:14px}
+/* --- Shop : narrow, collapsible, does not cover raft --- */
+#shop{top:calc(10px + env(safe-area-inset-top,0px));right:10px;width:246px;padding:10px;max-height:calc(100dvh - 96px);overflow:auto;z-index:5}
+#shopHead{display:flex;align-items:center;gap:6px;margin-bottom:8px}
+#shopHead h3{margin:0;font-size:14px;flex:1}
 #shop.hide{display:none}
-.up{display:block;width:100%;text-align:left;margin:0 0 7px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:rgba(127,127,127,.1);color:var(--ink);font:inherit;cursor:pointer}
+.up{display:block;width:100%;text-align:left;margin:0 0 6px;padding:7px 9px;border-radius:10px;border:1px solid var(--line);background:rgba(127,127,127,.1);color:var(--ink);font:inherit;cursor:pointer}
 .up:disabled{opacity:.55;cursor:default}
 .up:not(:disabled):hover{border-color:var(--acc)}
-.up b{font-size:13.5px}.up i{float:right;font-style:normal;color:var(--acc);font-weight:600;font-size:12px}
-.up small{display:block;color:var(--mut);margin:1px 0 4px}
-.up em{font-style:normal;font-size:11.5px;margin-right:8px;white-space:nowrap}
+.up b{font-size:13px}.up i{float:right;font-style:normal;color:var(--acc);font-weight:600;font-size:12px}
+.up small{display:block;color:var(--mut);margin:1px 0 3px;font-size:12px}
+.up em{font-style:normal;font-size:11px;margin-right:6px;white-space:nowrap}
 .ok{color:var(--ok)}.no{color:var(--no)}
-#tg{position:fixed;top:calc(10px + env(safe-area-inset-top,0px));right:10px;z-index:3;display:none;width:40px;height:40px;border-radius:12px;font-size:18px;cursor:pointer;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
-#toast{position:fixed;left:50%;bottom:calc(150px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);padding:8px 14px;border-radius:20px;background:var(--panel);border:1px solid var(--line);opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap;font-size:13px}
-@media (max-width:700px){#tg{display:block}#shop{top:calc(58px + env(safe-area-inset-top,0px));width:min(260px,calc(100% - 20px))}#hint{max-width:calc(100% - 70px)}.slot{width:46px}}
+#tg{position:fixed;top:calc(10px + env(safe-area-inset-top,0px));right:10px;z-index:6;display:none;width:40px;height:40px;border-radius:12px;font-size:18px;cursor:pointer;border:1px solid var(--line);background:var(--panel);color:var(--ink);box-shadow:0 4px 14px rgba(0,0,0,.15)}
+#toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);padding:8px 14px;border-radius:20px;background:var(--panel);border:1px solid var(--line);opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap;font-size:13px;max-width:calc(100vw - 20px);overflow:hidden;text-overflow:ellipsis;z-index:10}
+/* PC wide: shop a bit slimmer, hint even slimmer, inventory centered but not full width */
+@media (min-width:900px){
+  #hint{width:232px}
+  #shop{width:238px}
+  #inv{max-width:620px}
+}
+/* --- Mobile --- */
+@media (max-width:700px){
+  #tg{display:flex;align-items:center;justify-content:center}
+  #hint{left:8px;right:58px;width:auto;top:calc(8px + env(safe-area-inset-top,0px));padding:7px 8px}
+  #hint.collapsed{right:58px;left:8px;width:auto}
+  #hintDesc{display:none}
+  #hint.collapsed #hintBody{display:none}
+  /* on mobile show hint body only when expanded, default collapsed to free screen */
+  #inv{left:8px;right:8px;transform:none;max-width:none;width:auto;bottom:calc(8px + env(safe-area-inset-bottom,0px));padding:5px;gap:3px}
+  .slot{width:44px;flex:0 0 44px}
+  .slot canvas{width:28px;height:28px}
+  #shop{top:auto;bottom:calc(72px + env(safe-area-inset-bottom,0px));left:8px;right:8px;width:auto;max-height:52dvh;padding:10px}
+  #toast{bottom:calc(150px + env(safe-area-inset-bottom,0px));font-size:12.5px}
+  #hintActions .up{padding:7px 10px;font-size:13px;min-height:36px}
+  .icon-btn{width:36px;height:36px;min-width:36px}
+}
+@media (max-width:380px){
+  .slot{width:40px;flex:0 0 40px}
+  #hintHead b{font-size:13px}
+}
+/* tiny landscape phones: hide inventory labels to save height */
+@media (max-height:420px) and (max-width:900px){
+  .slot{padding:2px}
+  .slot span{display:none}
+  #shop{max-height:62dvh}
+}
 </style></head><body>
 <canvas id="c"></canvas>
-<div id="hint" class="p"><b>🌊 Плот</b><br>Бегай по плоту: WASD / стрелки или зажми палец/мышь. Шагни за край — нырнёшь, но воздух ограничен! Клик по мусору — бросить крюк.<div id="stat"></div><button class="up" id="fs" style="display:inline-block;width:auto;margin:6px 4px 0 0;padding:5px 8px">⛶ Захват клавиш</button><button class="up" id="rst" style="display:inline-block;width:auto;margin:6px 0 0;padding:5px 8px">Новая игра</button><button class="up" id="mu" title="Звук (M)" style="display:inline-block;width:auto;margin:6px 0 0 4px;padding:5px 8px">🔊</button></div>
+<div id="hint" class="p"><div id="hintHead"><b>🌊 Плот</b><button class="icon-btn" id="hintToggle" aria-label="Свернуть">—</button></div><div id="hintBody"><p id="hintDesc">Бегай по плоту: WASD / стрелки или зажми палец/мышь. Шагни за край — нырнёшь, но воздух ограничен! Клик по мусору — бросить крюк.</p><div id="stat"></div><div id="hintActions"><button class="up" id="fs">⛶ Захват клавиш</button><button class="up" id="rst">Новая игра</button><button class="up" id="mu" title="Звук (M)">🔊</button></div></div></div>
 <button id="tg" aria-label="Мастерская">🔧</button>
-<div id="shop" class="p"><h3>🔧 Мастерская</h3><div id="ups"></div></div>
+<div id="shop" class="p"><div id="shopHead"><h3>🔧 Мастерская</h3><button class="icon-btn" id="shopClose" aria-label="Закрыть">✕</button></div><div id="ups"></div></div>
 <div id="inv" class="p"></div>
 <div id="toast"></div>
 <script>
@@ -147,6 +192,12 @@ document.getElementById('ups').addEventListener('click',e=>{
  if(k==='tile'){build=true;toast('Нажми на свободное место у плота (Esc — отмена)');return}
  if(NET.on&&!NET.host){NET.send('act',{a:'buy',k,from:ME.id});return}for(const r in c)inv[r]-=c[r];S.lv[k]++;sfx('up');toast(u.n+' улучшен!');ui()});
 document.getElementById('tg').onclick=()=>document.getElementById('shop').classList.toggle('hide');
+document.getElementById('shopClose').onclick=()=>document.getElementById('shop').classList.add('hide');
+const _hint=document.getElementById('hint'),_ht=document.getElementById('hintToggle');
+function setHintCollapsed(c){_hint.classList.toggle('collapsed',c);_ht.textContent=c?'+':'—';try{localStorage.setItem('raft_hint_collapsed',c?'1':'0')}catch(e){}}
+_ht.onclick=(e)=>{e.stopPropagation();setHintCollapsed(!_hint.classList.contains('collapsed'))};
+try{if(localStorage.getItem('raft_hint_collapsed')==='1')setHintCollapsed(true)}catch(e){}
+if(innerWidth<=700&&!localStorage.getItem('raft_hint_collapsed'))setHintCollapsed(true);
 if(innerWidth<=700)document.getElementById('shop').classList.add('hide');
 let tt;function toast(m){const t=document.getElementById('toast');t.textContent=m;t.style.opacity=1;clearTimeout(tt);tt=setTimeout(()=>t.style.opacity=0,1800)}
 const ZN=[
