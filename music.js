@@ -11,6 +11,12 @@ const TRACKS=[
  {src:'music/track-02.ogg',title:'Трек 02'},
  {src:'music/track-03.ogg',title:'Трек 03'},
  {src:'music/track-04.ogg',title:'Трек 04'},
+ {src:'music/track-05.ogg',title:'Трек 05'},
+ {src:'music/track-06.ogg',title:'Трек 06'},
+ {src:'music/track-07.ogg',title:'Трек 07'},
+ {src:'music/track-08.ogg',title:'Трек 08'},
+ {src:'music/track-09.ogg',title:'Трек 09'},
+ {src:'music/track-10.ogg',title:'Трек 10'},
  /* ↓ добавляй новые треки сюда — плеер подхватит их автоматически */
 ];
 let on=true,vol=.6,muted=false,suspended=false,started=false;
