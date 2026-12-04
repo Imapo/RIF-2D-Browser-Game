@@ -972,7 +972,11 @@ let AC=null,MG,NB,BB,mvG,muted=false,lastS={};
 try{muted=localStorage.getItem('raft_mute')==='1'}catch(e){}
 const muBtn=document.getElementById('mu'),muteSw=document.getElementById('muteSw'),volEl=document.getElementById('vol'),volVal=document.getElementById('volVal'),introMute=document.getElementById('introMute');
 const musicSw=document.getElementById('musicSw'),musVolEl=document.getElementById('musVol'),musVolVal=document.getElementById('musVolVal'),musNowEl=document.getElementById('musNow'),musSkipBtn=document.getElementById('musSkip');
-if(MUS)MUS.init({onTitle:t=>{musNowEl.textContent=t}});
+if(MUS){
+ MUS.init({onTitle:t=>{musNowEl.textContent=t}});
+ MUS.setMuted(muted);
+ MUS.setSuspended(document.hidden);
+}
 function syncMute(){const t=muted?'🔇':'🔊';muBtn.textContent=t;introMute.textContent=t;muBtn.setAttribute('aria-label',muted?'Включить звук':'Выключить звук');introMute.setAttribute('aria-label',muted?'Включить звук':'Выключить звук');muteSw.checked=!muted}
 function gainNow(){return muted?0:volume}
 function applyGain(){if(MG&&AC)try{MG.gain.setTargetAtTime(gainNow(),AC.currentTime,.05)}catch(e){}}
@@ -999,12 +1003,12 @@ function initAudio(){
  layer(NB,'bandpass',1500,.6,.012,.17,.01);
  const ms=AC.createBufferSource();ms.buffer=NB;ms.loop=true;const mf=AC.createBiquadFilter();mf.type='bandpass';mf.frequency.value=800;mf.Q.value=.7;mvG=AC.createGain();mvG.gain.value=0;ms.connect(mf);mf.connect(mvG);mvG.connect(MG);ms.start()}
 function firstGesture(){initAudio();if(MUS)MUS.start()}
-['pointerdown','keydown','touchstart'].forEach(n=>addEventListener(n,firstGesture,{passive:true}));
+['pointerdown','pointerup','click','keydown','touchstart','touchend','wheel'].forEach(n=>addEventListener(n,firstGesture,{passive:true}));
 function audioTick(v){if(mvG&&AC&&AC.state==='running')try{mvG.gain.setTargetAtTime(Math.min(1,v)*.09,AC.currentTime,.25)}catch(e){}}
 addEventListener('keydown',e=>{if(e.code==='KeyM'&&e.target.tagName!=='INPUT'&&e.target.tagName!=='TEXTAREA'&&!e.ctrlKey&&!e.metaKey){initAudio();setMute(!muted)}});
 document.addEventListener('visibilitychange',()=>{
  if(AC){if(document.hidden)AC.suspend();else AC.resume()}
- if(MUS)MUS.setSuspended(document.hidden);
+ if(MUS){MUS.setSuspended(document.hidden);if(!document.hidden)MUS.start()}
 });
 setInterval(()=>{if(AC&&AC.state==='running'&&!muted&&volume>0&&!document.hidden&&Math.random()<.5){const t=AC.currentTime;tone(1800,t,.25,'sine',.045,1100);tone(1700,t+.3,.3,'sine',.045,1000)}},9000);
 function sfx(n,k){
@@ -1184,6 +1188,7 @@ function refreshPlayMeta(){
 function startGame(after){
  if(mode==='play'){if(after)after();return}
  mode='play';introEl.classList.add('hide');
+ if(MUS)MUS.start();
  keys={};ptr=null;joy=null;parts.length=0;
  if(introOK&&INTRO)INTRO.reset();
  stat();

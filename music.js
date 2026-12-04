@@ -2,6 +2,7 @@
    RIF — фоновая музыка. Автономный плеер.
    Случайный бесконечный порядок без повторов («мешок»),
    кроссфейд между треками, отдельная громкость.
+   Старт ретраится при каждом жесте, пока браузер не разрешит play().
    Новые треки просто добавляй в массив TRACKS.
    ============================================================ */
 (function(){
@@ -25,7 +26,7 @@ try{
  const v=parseFloat(localStorage.getItem('rif_music_vol'));if(v>=0&&v<=1)vol=v;
 }catch(e){}
 const els=[null,null];
-let use=0,bag=[],cur=-1,title='',playing=false,hiddenPause=false,errStreak=0,onTitle=null;
+let use=0,bag=[],cur=-1,title='',playing=false,pending=false,hiddenPause=false,errStreak=0,onTitle=null;
 const target=()=>(on&&!muted&&!suspended)?vol:0;
 const active=()=>els[use];
 function fade(el,ms,done){
@@ -63,21 +64,32 @@ function play(idx){
  el.onended=()=>{if(el===active()&&on&&!suspended)play(nextIndex())};
  el.onerror=()=>{
   if(el!==active())return;
+  pending=false;
   errStreak++;
   if(onTitle)onTitle('⚠ не читается: '+title);
   if(errStreak>=TRACKS.length){if(onTitle)onTitle('музыка не найдена в папке music/');playing=false;return}
   play(nextIndex());
  };
+ pending=true;
  el.play().then(()=>{
-  errStreak=0;playing=true;ramp(el,900);
+  if(el!==active()){pending=false;return}
+  errStreak=0;pending=false;playing=true;ramp(el,900);
   if(old&&old!==el&&!old.paused)fade(old,1500);
- }).catch(()=>{playing=false});
+ }).catch(err=>{
+  if(el!==active()){pending=false;return}
+  pending=false;playing=false;
+  /* NotAllowedError = браузер ещё не дал разрешение: просто попробуем на следующем жесте */
+ });
 }
-function start(){if(started||!on||!TRACKS.length)return;started=true;play(nextIndex())}
+/* старт: безопасен к повторным вызовам — крутится на каждом жесте, пока не заиграет */
+function start(){
+ if(!on||!TRACKS.length||playing||pending)return;
+ started=true;play(nextIndex());
+}
 function setEnabled(v){
  on=!!v;try{localStorage.setItem('rif_music_on',on?'1':'0')}catch(e){}
- if(on){if(!playing){started=true;play(nextIndex())}else{const el=active();if(el&&!el.paused)ramp(el,400)}}
- else{const el=active();if(el&&!el.paused)fade(el,600);playing=false}
+ if(on){if(!playing&&!pending){started=true;play(nextIndex())}else{const el=active();if(el&&!el.paused)ramp(el,400)}}
+ else{const el=active();if(el&&!el.paused)fade(el,600);playing=false;pending=false}
 }
 function setVolume(v){
  vol=Math.max(0,Math.min(1,v));
@@ -90,7 +102,7 @@ function setSuspended(v){
  if(suspended){if(!el.paused){hiddenPause=true;el.pause()}}
  else if(hiddenPause&&on){hiddenPause=false;el.play().catch(()=>{})}
 }
-function next(){if(!TRACKS.length)return;started=true;play(nextIndex())}
+function next(){if(!TRACKS.length||pending)return;started=true;play(nextIndex())}
 function state(){const el=active();return{on,vol,title,playing:!!(el&&!el.paused)}}
 window.RaftMusic={
  init(o){if(o&&o.onTitle)onTitle=o.onTitle;return !!TRACKS.length},
