@@ -1,5 +1,5 @@
 /* ============================================================
-   ПЛОТ — заставка. Автономный модуль сцены.
+   RIF — заставка. Автономный модуль сцены.
    Подключается обычным <script src="intro.js"> ДО основного кода.
    Не зависит от игры: всё общение через RaftIntro.init(deps).
    ============================================================ */
@@ -728,6 +728,7 @@ function draw(){
  ig.fillStyle='#e8483c';ig.beginPath();ig.arc(bobX,bobY,4.2*SC,0,TAU);ig.fill();
  ig.fillStyle='#fff6e4';ig.beginPath();ig.arc(bobX,bobY-1.6*SC,2.1*SC,0,TAU);ig.fill();
  ig.strokeStyle='rgba(232,248,255,.5)';ig.lineWidth=1;ig.beginPath();ig.ellipse(bobX,bobY+3*SC,10*SC,3*SC,0,0,TAU);ig.stroke();
+ /* передние волны: сначала все гребни, потом отражение, потом мусор поверх */
  for(let i=RROW+1;i<NROW;i++)drawRow(ROWS[i],i);
  drawReflection();
  for(let i=RROW+1;i<NROW;i++){
