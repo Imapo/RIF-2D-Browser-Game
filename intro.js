@@ -620,6 +620,13 @@ function drawReflection(){
 }
 
 /* ---------- жизненный цикл ---------- */
+/* где начинается нижний блок UI заставки (кнопки/чипы) — без учёта transform-анимаций */
+function uiBottomTop(){
+ const ib=document.querySelector('.ibottom');
+ if(!ib)return IH*.72;
+ const t=ib.offsetTop;
+ return t>40?t:IH*.72;
+}
 function resize(){
  if(!ready)return;
  IDPR=Math.min(devicePixelRatio||1,1.75);IW=innerWidth;IH=innerHeight;
@@ -636,7 +643,12 @@ function resize(){
   const col=t<.34?lerpHex('#c98a55','#1e6c88',t/.34):lerpHex('#1e6c88','#07253c',(t-.34)/.66);
   ROWS.push({t,y,amp:(.7+16*t*t)*SC,wl:(70+560*t)*SC,sp:.22+1.3*t,ph:i*1.37,col,foam:.08+.34*t});
  }
- RROW=Math.round(NROW*.58);
+ /* плот садится на ряд волн выше кнопок: на телефоне заметно выше, на десктопе — как раньше */
+ const ibTop=uiBottomTop();
+ const targetY=Math.max(HZ+(IH-HZ)*.22,Math.min(IH-110,ibTop-70*SC-26));
+ let bi=Math.min(NROW-3,Math.max(2,Math.round(NROW*.58))),bd=1e9;
+ for(let i=2;i<=NROW-3;i++){const d=Math.abs(ROWS[i].y-targetY);if(d<bd){bd=d;bi=i}}
+ RROW=bi;
  buildRaft();buildPropSprites();buildClouds();makeGrain();
  if(!gulls.length)for(let i=0;i<3;i++)gulls.push({x:Math.random()*IW,y:HZ*(.22+i*.16),v:(16+i*9)*(i%2?-1:1),ph:i*2.1,s:(.7+i*.22)});
 }
