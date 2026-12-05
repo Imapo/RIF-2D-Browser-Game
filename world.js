@@ -234,13 +234,16 @@ function krakenTick(dt){
    if(d<=MAW_R||s.t>10){s.st='maw';s.biteT=BITE_CD;s.t=0;if(v.id===D.me().id)D.toast('🦑 Ты у пасти! Копьё освободит!')}
    break}
   case 'maw':{
-   const v=D.pById(s.victim);if(!v){release(false);retract();break}
-   s.ext=1;s.slack=0;moveTip(s,v,420,dt);const M=mouthOf(s);
-   if(v.id===D.me().id){const k=Math.min(1,dt*3);v.x+=(M.x-v.x)*k;v.y+=(M.y-v.y)*k}else s.pr=[v.id,(M.x-v.x)*3,(M.y-v.y)*3];
-   integrate(s,dt,2);s.biteT-=dt;
-   if(s.biteT<=0){s.biteT=BITE_CD;hits.push([++hitSeq,v.id,BITE_DMG,0,0]);if(hits.length>10)hits.shift();
-    if(v.id===D.me().id)D.hurt(BITE_DMG,0,0);burst(v.x,v.y,'#c0392b',20,160,.8);D.sfx('bite');shakeReq=12}
-   break}
+    const v=D.pById(s.victim);
+    if(!v||v.hp<=0){release(false);retract();break}   // ← жертва умерла или исчезла — отпускаем
+    s.ext=1;s.slack=0;moveTip(s,v,420,dt);const M=mouthOf(s);
+    if(v.id===D.me().id){const k=Math.min(1,dt*3);v.x+=(M.x-v.x)*k;v.y+=(M.y-v.y)*k}else s.pr=[v.id,(M.x-v.x)*3,(M.y-v.y)*3];
+    integrate(s,dt,2);s.biteT-=dt;
+    if(s.biteT<=0){s.biteT=BITE_CD;hits.push([++hitSeq,v.id,BITE_DMG,0,0]);if(hits.length>10)hits.shift();
+        if(v.id===D.me().id)D.hurt(BITE_DMG,0,0);
+        burst(v.x,v.y,'#c0392b',20,160,.8);D.sfx('bite');shakeReq=12;
+        if(v.hp<=0){release(false);scare();break}}   // ← после укуса проверяем: если умер — кальмар уходит
+    break}
   case 'retreat':{
    if(s.ext>0){const i=idleTip(s,s.fk,t);moveTip(s,i,260,dt);if(dist(s.tx,s.ty,i.x,i.y)<8)s.ext=0}
    const d=Math.hypot(s.x,s.y)||1;jetTo(s,s.x/d*1000,s.y/d*1000,175,dt);
