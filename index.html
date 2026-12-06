@@ -332,14 +332,16 @@ body.in-intro #scrim{display:none!important}
 <script src="upgrades.js"></script>
 <script src="player.js"></script>
 <script src="world.js"></script>
+<script src="loot.js"></script>
 <script>
 const cv=document.getElementById('c'),g=cv.getContext('2d');
 const isTouch=matchMedia('(pointer:coarse)').matches;
 const reduceMotion=matchMedia('(prefers-reduced-motion:reduce)').matches;
-const INTRO=window.RaftIntro||null,MUS=window.RaftMusic||null,INV=window.RaftInv||null,WORLD=window.RaftWorld||null,PLR=window.RaftPlayer||null;
+const INTRO=window.RaftIntro||null,MUS=window.RaftMusic||null,INV=window.RaftInv||null,WORLD=window.RaftWorld||null,PLR=window.RaftPlayer||null,LOOT=window.RaftLoot||null;
+const NAME=(LOOT&&LOOT.NAME)||{},ICON=LOOT?LOOT.icon:null;
 const ZLV={hook:0,spear:0,lamp:0,tank:0,fins:0};
 const UPG=window.RaftUp||{init:()=>false,isReady:()=>false,render(){},buy(){},applyBuy:()=>false,payTile:()=>false,canTile:()=>false,cost:()=>({}),lvlOf:()=>0,maxed:()=>false,newLevels:()=>({...ZLV}),levels:()=>({...ZLV}),levelsFor:()=>({...ZLV}),getAll:()=>({}),ensure:()=>({...ZLV}),drop(){},setLevels(){},range:()=>200,hookSp:()=>230,airMax:()=>15,swimMul:()=>1,lampR:()=>110};
-const upReady=()=>!!(UPG&&UPG.isReady&&UPG.isReady()),wReady=()=>!!(WORLD&&WORLD.isReady&&WORLD.isReady());
+const upReady=()=>!!(UPG&&UPG.isReady&&UPG.isReady()),wReady=()=>!!(WORLD&&WORLD.isReady&&WORLD.isReady()),lReady=()=>!!(LOOT&&LOOT.count);
 const canNoise=()=>wReady()&&typeof WORLD.noise==='function';
 let W,H,DPR,ZOOM=1,viewR=600,zoomUser=1,volume=.8,stepGain=1,quality='high',showHints=true,showNames=true,mode='intro',shake=0;
 try{const z=parseFloat(localStorage.getItem('raft_zoom'));if(z>0)zoomUser=Math.min(2,Math.max(.6,z));
@@ -359,23 +361,16 @@ function recalcZoom(){ZOOM=Math.max(.6,Math.min(3.2,Math.max(1,Math.min(2,680/Ma
  if(r1&&+r1.value!==pv)r1.value=pv;if(r2&&+r2.value!==pv)r2.value=pv}
 function rs(){DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*DPR;cv.height=H*DPR;g.setTransform(DPR,0,0,DPR,0,0);recalcZoom();if(INTRO&&INTRO.isReady())INTRO.resize()}
 addEventListener('resize',rs);
-const TS=44,NAME={wood:'Доска',plastic:'Пластик',leaf:'Пальм. лист',rope:'Верёвка',scrap:'Металлолом',cloth:'Ткань',can:'Банка',glass:'Стекло',net:'Сеть',circuit:'Плата',barrel:'Бочка',crate:'Ящик',chest:'Сундук'};
-const RAFT_SPEED=26,LOOT_AHEAD=380,LOOT_BACK=340,ISL_GAP=[2700,4700],LOST_WARN=620,LOST_HURT=1150;
+const TS=44,RAFT_SPEED=26,ISL_GAP=[2700,4700],LOST_WARN=620,LOST_HURT=1150;
 const S={tiles:new Set(),got:0,anchored:false};
 for(let x=-1;x<=1;x++)for(let y=0;y<=1;y++)S.tiles.add(x+','+y);
 let travel=0,islands=[],islSeq=1,nextIsl=1150;
 const raftSpeed=()=>S.anchored?0:RAFT_SPEED;
 const myLv=()=>upReady()?UPG.levels():{...ZLV};
 const range=()=>UPG.range(myLv()),airMax=()=>UPG.airMax(myLv());
-let cam={x:0,y:0},tm=0,items=[],fx=[],parts=[],lootTrail=[],build=false,keys={},ptr=null,joy=null,dirty=false,IID=0,spawnT=1.2,lostT=0;
+let cam={x:0,y:0},tm=0,fx=[],parts=[],build=false,keys={},ptr=null,joy=null,dirty=false,lostT=0;
 const sx=x=>x-cam.x+W/2,sy=y=>y-cam.y+H/2;
 const raftAt=(x,y)=>S.tiles.has(Math.round(x/TS)+','+Math.round(y/TS));
-function raftCols(){
- const m=new Map();
- for(const k of S.tiles){const[a,b]=k.split(',').map(Number);
-  const e=m.get(a);if(e){if(b<e.min)e.min=b;if(b>e.max)e.max=b}else m.set(a,{min:b,max:b})}
- return m;
-}
 function leftEdges(){
  const out=[];
  for(const k of S.tiles){const[a,b]=k.split(',').map(Number);
@@ -419,72 +414,6 @@ function genIslands(){
  for(let i=islands.length-1;i>=0;i--){const s=islands[i];s.x=s.wx-travel;
   if(s.x<-(viewR+1500))islands.splice(i,1)}
 }
-function takeIslandLoot(isl,idx,byId){
- byId=byId||ME.id;
- const n=isl.loot[idx];if(!n||n.taken)return false;
- n.taken=true;
- const wx=isl.wx+n.ox,wy=isl.y+n.oy,b=bodyFor(n.k);
- items.push({id:++IID,k:n.k,n:1,wx,y:wy,x:wx-travel,vx:0,vy:0,rad:b.rad,mass:b.mass,hitCd:0,px:null,py:0,td:0,
-  r:Math.random()*TAU,w:0,ph:Math.random()*TAU,hook:true,hb:byId,deck:false,park:false,deckT:0,age:0,cd:0});
- sfx('throw');
- burstAt(wx,wy,'#dff2fb',5,60,.4);
- dirty=true;
- return true;
-}
-function islandLootAt(px,py,tol){
- const w=s2w(px,py),worldTol=tol/ZOOM;
- let best=null,bd=worldTol;
- for(const isl of islands)for(let i=0;i<isl.loot.length;i++){
-  const n=isl.loot[i];if(n.taken)continue;
-  const d=Math.hypot(isl.x+n.ox-w.x,isl.y+n.oy-w.y);
-  if(d<bd){bd=d;best={isl,idx:i}}
- }
- return best;
-}
-/* ---------- иконки ---------- */
-function icon(c,k,r){
- c.save();c.lineJoin='round';
- if(k==='wood'){const d=c.createLinearGradient(0,-r*.5,0,r*.5);d.addColorStop(0,'#c18d58');d.addColorStop(1,'#7a4c25');
-  c.fillStyle=d;c.beginPath();c.roundRect(-r*1.3,-r*.45,r*2.6,r*.9,3);c.fill();
-  c.strokeStyle='rgba(60,30,10,.45)';c.lineWidth=1;
-  for(let i=-1;i<=1;i++){c.beginPath();c.moveTo(-r*1.2,i*r*.22);c.bezierCurveTo(-r*.4,i*r*.22+2,r*.4,i*r*.22-2,r*1.2,i*r*.22);c.stroke()}
-  c.fillStyle='#4a2f17';[-1,1].forEach(s=>{c.beginPath();c.arc(s*r,0,r*.12,0,7);c.fill()});
- }else if(k==='plastic'){c.fillStyle='rgba(150,215,245,.55)';c.strokeStyle='rgba(255,255,255,.8)';c.lineWidth=1.2;
-  c.beginPath();c.roundRect(-r*1.2,-r*.5,r*1.6,r,r*.35);c.fill();c.stroke();
-  c.beginPath();c.roundRect(r*.4,-r*.22,r*.5,r*.44,2);c.fill();c.stroke();
-  c.fillStyle='#e8eef2';c.fillRect(r*.9,-r*.26,r*.35,r*.52);
-  c.fillStyle='rgba(60,140,200,.5)';c.fillRect(-r*.9,-r*.5,r*.25,r);
- }else if(k==='leaf'){const d=c.createLinearGradient(-r,0,r,0);d.addColorStop(0,'#2f7a2f');d.addColorStop(1,'#7cbf4a');
-  c.fillStyle=d;c.beginPath();c.moveTo(-r*1.4,0);c.quadraticCurveTo(0,-r*1.2,r*1.4,0);c.quadraticCurveTo(0,r*1.2,-r*1.4,0);c.fill();
-  c.strokeStyle='rgba(20,60,20,.7)';c.lineWidth=1.2;c.beginPath();c.moveTo(-r*1.4,0);c.lineTo(r*1.4,0);c.stroke();
- }else if(k==='rope'){c.lineWidth=r*.28;c.strokeStyle='#c9ac72';c.lineCap='round';
-  [.85,.5,.18].forEach(m=>{c.beginPath();c.arc(0,0,r*m,0,7);c.stroke()});c.setLineDash([]);
- }else if(k==='scrap'){const d=c.createLinearGradient(-r,-r,r,r);d.addColorStop(0,'#aab4ba');d.addColorStop(1,'#59646b');
-  c.fillStyle=d;c.beginPath();c.moveTo(-r,-r*.6);c.lineTo(r*.4,-r*.9);c.lineTo(r*1.1,-r*.1);c.lineTo(r*.7,r*.8);c.lineTo(-r*.6,r*.7);c.lineTo(-r*1.1,r*.1);c.closePath();c.fill();
-  c.fillStyle='rgba(160,80,30,.55)';c.beginPath();c.arc(r*.4,r*.3,r*.35,0,7);c.fill();
- }else if(k==='cloth'){c.fillStyle='#d9dde0';c.beginPath();c.moveTo(-r,-r*.7);c.quadraticCurveTo(0,-r*1.1,r,-r*.6);c.lineTo(r*1.1,0);c.lineTo(r*.8,r*.2);c.lineTo(r,r*.7);c.quadraticCurveTo(0,r*.4,-r,r*.8);c.lineTo(-r*.8,0);c.closePath();c.fill();
-  c.strokeStyle='rgba(180,60,60,.75)';c.lineWidth=2;c.beginPath();c.moveTo(-r*.8,-r*.1);c.quadraticCurveTo(0,-r*.3,r*.9,0);c.stroke();
- }else if(k==='can'){const d=c.createLinearGradient(-r*.7,0,r*.7,0);d.addColorStop(0,'#8f9aa1');d.addColorStop(.4,'#e3e8eb');d.addColorStop(1,'#707b82');
-  c.fillStyle=d;c.beginPath();c.roundRect(-r*.7,-r*.9,r*1.4,r*1.8,3);c.fill();c.fillStyle='#c0392b';c.fillRect(-r*.7,-r*.3,r*1.4,r*.6);
- }else if(k==='glass'){c.fillStyle='rgba(70,160,100,.6)';c.strokeStyle='rgba(220,255,230,.8)';c.lineWidth=1.2;
-  c.beginPath();c.roundRect(-r*1.2,-r*.5,r*1.5,r,r*.3);c.fill();c.stroke();c.beginPath();c.roundRect(r*.3,-r*.2,r*.8,r*.4,2);c.fill();c.stroke();
- }else if(k==='net'){c.strokeStyle='#7d8a6f';c.lineWidth=1.3;c.save();c.beginPath();c.ellipse(0,0,r*1.3,r*.95,0,0,7);c.clip();
-  for(let i=-5;i<=5;i++){c.beginPath();c.moveTo(i*r*.4-r*1.5,-r*1.5);c.lineTo(i*r*.4+r*1.5,r*1.5);c.moveTo(i*r*.4+r*1.5,-r*1.5);c.lineTo(i*r*.4-r*1.5,r*1.5);c.stroke()}
-  c.restore();c.lineWidth=2;c.beginPath();c.ellipse(0,0,r*1.3,r*.95,0,0,7);c.stroke();
- }else if(k==='circuit'){c.fillStyle='#1d6b45';c.beginPath();c.roundRect(-r*1.1,-r*.8,r*2.2,r*1.6,3);c.fill();
-  c.strokeStyle='#d6b04c';c.lineWidth=1;c.beginPath();c.moveTo(-r,-r*.4);c.lineTo(-r*.5,-r*.4);c.lineTo(-r*.3,-r*.1);c.moveTo(r,r*.4);c.lineTo(r*.5,r*.4);c.lineTo(r*.3,r*.1);c.stroke();
-  c.fillStyle='#1a1d20';c.fillRect(-r*.35,-r*.35,r*.7,r*.7);
- }else if(k==='crate'){c.fillStyle='#a8763f';c.fillRect(-r*.95,-r*.95,r*1.9,r*1.9);c.strokeStyle='#5c3a1c';c.lineWidth=2;c.strokeRect(-r*.95,-r*.95,r*1.9,r*1.9);
-  c.lineWidth=1.5;c.beginPath();c.moveTo(-r*.95,-r*.95);c.lineTo(r*.95,r*.95);c.moveTo(r*.95,-r*.95);c.lineTo(-r*.95,r*.95);c.stroke();
- }else if(k==='chest'){c.fillStyle='#6b3f1d';c.beginPath();c.roundRect(-r*1.1,-r*.3,r*2.2,r*1.1,3);c.fill();
-  c.fillStyle='#82502a';c.beginPath();c.moveTo(-r*1.1,-r*.3);c.quadraticCurveTo(0,-r*1.4,r*1.1,-r*.3);c.closePath();c.fill();
-  c.strokeStyle='#c9a23c';c.lineWidth=2.5;[-.6,.6].forEach(m=>{c.beginPath();c.moveTo(m*r,-r*.85);c.lineTo(m*r,r*.8);c.stroke()});
- }else if(k==='barrel'){const d=c.createLinearGradient(-r,0,r,0);d.addColorStop(0,'#8d2f22');d.addColorStop(.4,'#d1553f');d.addColorStop(1,'#6e2218');
-  c.fillStyle=d;c.beginPath();c.roundRect(-r*.85,-r*1.05,r*1.7,r*2.1,r*.5);c.fill();
-  c.strokeStyle='#333c42';c.lineWidth=2;[-.6,0,.6].forEach(m=>{c.beginPath();c.ellipse(0,m*r,r*.85,r*.18,0,0,7);c.stroke()});
- }
- c.restore();
-}
 function ui(){stat();dirty=true;if(upReady())UPG.render();if(INV&&INV.isReady())INV.render()}
 const scrim=document.getElementById('scrim'),shopEl=document.getElementById('shop'),tgBtn=document.getElementById('tg');
 const narrow=()=>matchMedia('(max-width:820px)').matches;
@@ -512,34 +441,12 @@ threatSel.onchange=()=>{if(wReady())WORLD.setDifficulty(threatSel.value);toast('
 let tt;function toast(m){const t=document.getElementById('toast');t.textContent=m;t.style.opacity=1;clearTimeout(tt);tt=setTimeout(()=>t.style.opacity=0,1900)}
 const alertEl=document.getElementById('alert');
 function setAlert(m){if(m){alertEl.textContent=m;alertEl.classList.add('on')}else alertEl.classList.remove('on')}
-const ALLW={wood:26,plastic:20,leaf:14,rope:12,scrap:12,can:10,glass:8,cloth:8,net:6,circuit:5,barrel:5,crate:4,chest:2};
-const CONT={barrel:[2,4],crate:[3,6],chest:[5,8]};
 function stat(){
  document.getElementById('stat').textContent='Собрано: '+S.got+' · Плит: '+S.tiles.size+(NET.on?' · '+(NET.host?'хозяин':'гость')+' · онлайн '+(Object.keys(NET.rp).length+1):'');
  document.getElementById('driftVal').textContent=Math.round(travel)+' м';
  const b=document.getElementById('setBadge');if(b)b.textContent=NET.on?(NET.host?'хозяин комнаты':'гость комнаты'):(mode==='intro'?'заставка':'одиночная игра');
 }
 setInterval(()=>{stat();if(modal.classList.contains('open'))renderPlayers();const n=Date.now();for(let i=leaving.length-1;i>=0;i--)if(n-leaving[i].ts>4200)leaving.splice(i,1)},500);
-function pickRes(rare){const e={};let s=0;for(const k in ALLW){if(CONT[k])continue;e[k]=ALLW[k]*(rare&&['circuit','net','glass','scrap'].includes(k)?2.5:1);s+=e[k]}let r=Math.random()*s;for(const k in e){if((r-=e[k])<0)return k}return'wood'}
-function pick(){let s=0;for(const k in ALLW)s+=ALLW[k];let r=Math.random()*s;for(const k in ALLW){if((r-=ALLW[k])<0)return k}return'wood'}
-function flowTarget(){return Math.max(7,Math.min(22,Math.round((W/ZOOM)*(H/ZOOM)/30000)))}
-function flowInterval(){return Math.max(.9,Math.min(8,((W/ZOOM+2*LOOT_AHEAD)/RAFT_SPEED)/flowTarget()))}
-function bodyFor(k){return CONT[k]?{rad:15,mass:2.2}:{rad:12,mass:1}}
-function pushItem(wx,y){
- const k=pick(),b=bodyFor(k);
- items.push({id:++IID,k,wx,y,x:wx-travel,vx:0,vy:0,rad:b.rad,mass:b.mass,hitCd:0,px:null,py:0,td:0,
-  r:Math.random()*TAU,w:0,ph:Math.random()*TAU,hook:false,deck:false,park:false,deckT:0,age:0});
-}
-function spawnFlow(){
- const hw=W/ZOOM/2,hh=H/ZOOM/2;
- pushItem(travel+hw+60+Math.random()*LOOT_AHEAD,cam.y+(Math.random()*2-1)*(hh+180));
-}
-function seedFlow(){
- if(NET.on&&!NET.host)return;
- const hw=W/ZOOM/2,hh=H/ZOOM/2,n=flowTarget();
- for(let i=0;i<n;i++)pushItem(travel+(Math.random()*2-1)*(hw+200),cam.y+(Math.random()*2-1)*(hh+120));
- spawnT=flowInterval()*(.4+Math.random()*.6);
-}
 function burstAt(x,y,col,n,sp,life){for(let i=0;i<n;i++){const a=Math.random()*TAU,v=sp*(.35+Math.random());
  parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,g:0,life:life*(.6+Math.random()*.7),max:life,col,sz:1.2+Math.random()*2.2})}}
 function spawnParts(x,y,col,n,imp){const c=/^#[0-9a-f]{6}$/i.test(col)?col:'#e0922f';
@@ -550,36 +457,6 @@ function drawParts(){for(const p of parts){const a=Math.max(0,p.life/p.max);g.gl
 function playerLeft(q){spawnParts(q.x,q.y,q.col,44,false);fx.push({x:q.x,y:q.y-14,t:0,txt:(q.name||'Игрок')+' покинул плот'});leaving.push({name:q.name||'Игрок',col:q.col,ts:Date.now()});splash(q.x,q.y)}
 function hurtPlayer(a,kx,ky){ME.hp-=a;ME.vx+=kx;ME.vy+=ky;shake=Math.max(shake,9);spawnParts(ME.x,ME.y,'#c0392b',12,false);fx.push({x:ME.x,y:ME.y-16,t:0,txt:'−'+a})}
 function knockPlayer(id,kx,ky){if(id!==ME.id)return;ME.vx+=kx;ME.vy+=ky;shake=Math.max(shake,7)}
-function spawnDropped(c,x,y){
- const deck=raftAt(x,y),b=bodyFor(c.k);
- items.push({id:++IID,k:c.k,n:c.n||1,wx:x+travel,y,x,vx:0,vy:0,rad:b.rad,mass:b.mass,hitCd:0,px:null,py:0,td:0,
-  r:Math.random()*TAU,w:0,ph:Math.random()*TAU,hook:false,cd:deck?0:1.4,deck,park:false,deckT:0,age:0});
- splash(x,y);
-}
-function requestDrop(i){const c=INV.takeAt(i);if(!c)return;
- const a=Math.random()*TAU,d=Math.sqrt(Math.random())*30;
- const x=ME.x+Math.cos(a)*d,y=ME.y+Math.sin(a)*d;
- if(NET.on&&!NET.host)NET.send('act',{a:'drop',x:Math.round(x),y:Math.round(y),k:c.k,n:c.n,from:ME.id});else spawnDropped(c,x,y);ui()}
-function collect(it,p){
- p=p||ME;const bag=bagFor(p.id),mine=p.id===ME.id;if(!bag)return false;
- if(CONT[it.k]){
-  const n=CONT[it.k][0]+(Math.random()*(CONT[it.k][1]-CONT[it.k][0]+1)|0),got={},lost={};
-  for(let i=0;i<n;i++){const k=pickRes(it.k==='chest');if(INV.addIn(bag,k,1)===0)got[k]=(got[k]||0)+1;else lost[k]=(lost[k]||0)+1}
-  if(mine)toast(NAME[it.k]+': '+(Object.keys(got).map(k=>'+'+got[k]+' '+NAME[k]).join(', ')||'пусто'));
-  S.got++;sfx('barrel');if(it.k==='chest')sfx('up');
-  fx.push({x:it.x,y:it.y,t:0,txt:(mine?'':(p.name||'Друг')+' · ')+NAME[it.k]});
-  if(NET.on&&NET.host)NET.send('ev',{k:it.k,x:Math.round(it.x),y:Math.round(it.y),who:p.id,nm:p.name||'',got});
-  const lk=Object.keys(lost);
-  if(lk.length){for(const k of lk)spawnDropped({k,n:lost[k]},it.x+(Math.random()-.5)*40,it.y+(Math.random()-.5)*40);if(mine)toast('Не влезло — брошено рядом');sfx('no')}
-  ui();return true}
- const qty=it.n||1,left=INV.addIn(bag,it.k,qty),placed=qty-left;
- if(placed>0){S.got++;sfx('pick',it.k);if(mine)toast('+'+placed+' '+NAME[it.k]);
-  fx.push({x:it.x,y:it.y,t:0,txt:'+'+placed+' '+NAME[it.k]+(mine?'':' · '+(p.name||'Друг'))});
-  if(NET.on&&NET.host)NET.send('ev',{k:it.k,x:Math.round(it.x),y:Math.round(it.y),who:p.id,nm:p.name||'',n:placed});ui()}
- if(left>0){it.n=left;it.hook=false;it.hb=null;it.deck=raftAt(it.x,it.y);it.park=!it.deck;it.cd=2.5;it.wx=it.x+travel;it.px=null;
-  if(mine)toast('Нет места — '+NAME[it.k]+' остался рядом');sfx('no');return false}
- return true;
-}
 function splash(x,y){sfx('splash');fx.push({x,y,t:0,ring:1})}
 let keyLocked=false;
 const BLOCKED=['KeyS','KeyW','KeyT','KeyN','KeyP','KeyQ','KeyR','KeyL','KeyF','KeyD','KeyA','Tab','F5'];
@@ -597,29 +474,8 @@ addEventListener('blur',()=>{keys={};ptr=null;joy=null});
 const s2w=(px,py)=>({x:(px-W/2)/ZOOM+cam.x,y:(py-H/2)/ZOOM+cam.y});
 function joyAnchor(){const r=H<500?40:54,ih=H<460?54:(narrow()?62:58);
  return{x:Math.max(r+16,Math.min(W*.24,120)),y:Math.max(H*.42,H-ih-(H<500?74:108)),r}}
-function itemAt(px,py,tol){
- const w=s2w(px,py),worldTol=tol/ZOOM;
- let best=null,bd=worldTol;
- for(const it of items){if(it.hook)continue;const d=Math.hypot(it.x-w.x,it.y-w.y);if(d<bd){bd=d;best=it}}
- return best;
-}
-function hasActiveHook(pid){for(const it of items)if(it.hook&&it.hb===pid)return true;return false}
-function applyHook(it,from){
- if(!it||it.hook)return false;
- if(hasActiveHook(from))return false;
- it.hook=true;it.hb=from;it.deck=false;it.park=false;it.cd=0;it.deckT=0;
- return true;
-}
-function hookItem(it){
- if(it.hook)return false;
- if(hasActiveHook(ME.id)){toast('Крюк уже занят — сначала подтяни находку');sfx('no');return false}
- if(Math.hypot(it.x-ME.x,it.y-ME.y)>range())return false;
- sfx('throw');
- if(NET.on&&!NET.host){NET.send('act',{a:'hook',id:it.id,from:ME.id});return true}
- return applyHook(it,ME.id);
-}
 cv.addEventListener('pointerdown',e=>{
- if(mode!=='play')return;
+ if(mode!=='play'||!lReady())return;
  cv.setPointerCapture(e.pointerId);const p=s2w(e.clientX,e.clientY);
  if(build){
   const tx=Math.round(p.x/TS),ty=Math.round(p.y/TS),k=tx+','+ty;
@@ -627,26 +483,26 @@ cv.addEventListener('pointerdown',e=>{
   if(!S.tiles.has(k)&&[[1,0],[-1,0],[0,1],[0,-1]].some(d=>S.tiles.has((tx+d[0])+','+(ty+d[1])))){
    if(UPG.canTile(ME.id)){placeTile(tx,ty);toast('Плита построена')}else toast('Не хватает ресурсов')}
   build=false;return}
- const il=islandLootAt(e.clientX,e.clientY,34);
+ const il=LOOT.islandLootAt(e.clientX,e.clientY,34);
  if(il){
   const n=il.isl.loot[il.idx],wx=il.isl.x+n.ox,wy=il.isl.y+n.oy;
   if(Math.hypot(ME.x-wx,ME.y-wy)<=range()){
-   if(hasActiveHook(ME.id)){toast('Крюк уже занят — сначала подтяни находку');sfx('no');return}
+   if(LOOT.hasActiveHook(ME.id)){toast('Крюк уже занят — сначала подтяни находку');sfx('no');return}
    if(NET.on&&!NET.host){il.isl.loot[il.idx].taken=true;NET.send('act',{a:'iloot',id:il.isl.id,idx:il.idx,from:ME.id})}
-   else takeIslandLoot(il.isl,il.idx);
+   else LOOT.takeIslandLoot(il.isl,il.idx);
    return}
   toast('Подойди ближе к находке');return}
  if(wReady()&&WORLD.hit(e.clientX,e.clientY))return;
  if(e.pointerType==='touch'){
   const a=joyAnchor(),inB=Math.hypot(e.clientX-a.x,e.clientY-a.y)<=a.r+12,busy=!!(joy&&joy.id!==e.pointerId);
-  if(inB&&!busy){const pr=itemAt(e.clientX,e.clientY,24);if(pr&&hookItem(pr))return;
+  if(inB&&!busy){const pr=LOOT.itemAt(e.clientX,e.clientY,24);if(pr&&LOOT.hookItem(pr))return;
    const tr=a.r*.8;let vx=(e.clientX-a.x)/tr,vy=(e.clientY-a.y)/tr;const l=Math.hypot(vx,vy);if(l>1){vx/=l;vy/=l}
    joy={id:e.pointerId,ox:a.x,oy:a.y,r:a.r,vx,vy};return}
-  const it=itemAt(e.clientX,e.clientY,48);
-  if(it){if(!hookItem(it))toast('Слишком далеко — подплыви ближе')}else fx.push({x:p.x,y:p.y,t:0,ring:1});
+  const it=LOOT.itemAt(e.clientX,e.clientY,48);
+  if(it){if(!LOOT.hookItem(it))toast('Слишком далеко — подплыви ближе')}else fx.push({x:p.x,y:p.y,t:0,ring:1});
   return}
- const it=itemAt(e.clientX,e.clientY,34);
- if(it){if(!hookItem(it))toast('Слишком далеко — подплыви ближе');return}
+ const it=LOOT.itemAt(e.clientX,e.clientY,34);
+ if(it){if(!LOOT.hookItem(it))toast('Слишком далеко — подплыви ближе');return}
  ptr={x:e.clientX,y:e.clientY}});
 cv.addEventListener('pointermove',e=>{
  if(joy&&e.pointerId===joy.id){const tr=joy.r*.8;let vx=(e.clientX-joy.ox)/tr,vy=(e.clientY-joy.oy)/tr;const l=Math.hypot(vx,vy);if(l>1){vx/=l;vy/=l}joy.vx=vx;joy.vy=vy;return}
@@ -682,7 +538,7 @@ function water(){
   g.beginPath();g.moveTo(wsx(wx),sy(wy));g.lineTo(wsx(wx+len),sy(wy+Math.sin(tm+i)*2));g.stroke()}
  g.restore();
 }
-/* ---------- острова ---------- */
+/* ---------- острова (без узлов лута — их рисует LOOT) ---------- */
 function drawIslands(){
  for(const isl of islands){
   const X=sx(isl.x),Y=sy(isl.y),R=isl.r;
@@ -839,57 +695,8 @@ function drawIslands(){
    g.quadraticCurveTo(mx+R*.20,my-R*.22+Math.sin(tm)*3,mx+R*.10,my-R*.08);
    g.quadraticCurveTo(mx+R*.06,my-R*.2,mx+R*.06,my-R*.33);g.closePath();g.fill();
   }
-  for(let i=0;i<isl.loot.length;i++){
-   const n=isl.loot[i];if(n.taken)continue;
-   const px=n.ox,py=n.oy,pu=.5+.5*Math.sin(tm*3+i*1.7);
-   g.strokeStyle='rgba(255,210,138,'+(.28+pu*.45).toFixed(2)+')';g.lineWidth=1.9;
-   g.beginPath();g.arc(px,py,16+pu*3.5,0,TAU);g.stroke();
-   g.save();g.translate(px,py);icon(g,n.k,12);g.restore();
-  }
   g.restore();
  }
-}
-/* ---------- лут: погружен в воду, нижняя часть плавно тает ---------- */
-function drawItem(it){
- const deck=it.deck,x=sx(it.x),y=sy(it.y)+(deck?0:Math.sin(tm*1.8+it.ph)*1.8),r=CONT[it.k]?17:14;
- const rot=it.r+(deck?0:Math.sin(tm*1.3+it.ph)*.035);
- g.save();g.translate(x,y);
- if(deck){
-  g.save();g.rotate(rot);g.globalAlpha=.97;icon(g,it.k,r);g.restore();
- }else{
-  const wl=r*.30,dep=r*1.55,SL=6,half=r*2.3;
-  /* над водой — полностью видимая часть */
-  g.save();
-  g.beginPath();g.rect(-half,-half*1.7,half*2,wl+half*1.7);g.clip();
-  g.rotate(rot);g.globalAlpha=.97;icon(g,it.k,r);
-  g.restore();
-  /* под водой — послойно тающие срезы с рефракцией */
-  for(let i=0;i<SL;i++){
-   const y0=wl+dep*i/SL,y1=wl+dep*(i+1)/SL;
-   const tt=(i+.5)/SL,a=.5*Math.pow(1-tt,1.6);
-   if(a<=.012)continue;
-   const wob=Math.sin(tm*2.1+it.ph+i*.8)*(0.5+i*0.55);
-   g.save();
-   g.beginPath();g.rect(-half,y0-.4,half*2,y1-y0+.8);g.clip();
-   g.translate(wob,0);g.rotate(rot*.9);g.globalAlpha=a;icon(g,it.k,r);
-   g.restore();
-  }
- }
- if(it.n>1){g.font='700 11px system-ui';g.textAlign='center';g.fillStyle='rgba(0,20,40,.75)';g.fillText('×'+it.n,1,r+13);g.fillStyle='#ffd28a';g.fillText('×'+it.n,0,r+12)}
- g.globalAlpha=1;g.restore();
-}
-/* ---------- пенный след лута ---------- */
-function drawLootTrail(){
- if(!lootTrail.length)return;
- g.save();
- for(const q of lootTrail){
-  const X=sx(q.x),Y=sy(q.y),a=Math.max(0,q.a);
-  g.globalAlpha=a*.30;g.fillStyle='#eaf6ff';
-  g.beginPath();g.ellipse(X,Y,q.r*1.4,q.r*.58,0,0,TAU);g.fill();
-  g.globalAlpha=a*.45;g.fillStyle='#ffffff';
-  g.beginPath();g.arc(X+Math.cos(q.s)*q.r*.45,Y+Math.sin(q.s)*q.r*.2,q.r*.36,0,TAU);g.fill();
- }
- g.globalAlpha=1;g.restore();
 }
 function tileDraw(tx,ty){
  const x=tx*TS-TS/2,y=ty*TS-TS/2,ph=TS/4;
@@ -1001,13 +808,11 @@ function draw(){
  water();
  if(wReady())WORLD.drawSea(g);
  drawIslands();
- drawLootTrail();
- const deck=[];
- for(const it of items){if(it.deck&&!it.hook)deck.push(it);else if(!it.hook)drawItem(it)}
+ if(lReady()){LOOT.drawIslandNodes(g);LOOT.drawTrail(g);LOOT.drawFloating(g)}
  raft();
- for(const it of deck)drawItem(it);
- for(const it of items)if(it.hook)drawItem(it);
- drawHooks();drawPlayers();
+ if(lReady()){LOOT.drawDeck(g);LOOT.drawHooked(g)}
+ drawPlayers();
+ if(lReady())LOOT.drawHooks(g);
  if(wReady())WORLD.drawTop(g);
  drawParts();effects();
  const v=g.createRadialGradient(W/2,H/2,Math.min(W,H)*.35,W/2,H/2,Math.max(W,H)*.75);
@@ -1049,7 +854,8 @@ function joinRoom(code,host){
  ws.onmessage=ev=>{
   let m;try{m=JSON.parse(ev.data)}catch(e){return}
   if(m.t==='joined'){NET.on=true;
-   if(!NET.host){ME.col='#3b82c4';items=[];islands=[];lootTrail=[]}else{ME.col='#d9772b';if(!items.length)seedFlow()}
+   if(!NET.host){ME.col='#3b82c4';if(lReady())LOOT.reset();islands=[]}
+   else{ME.col='#d9772b';if(lReady()&&LOOT.count()===0)LOOT.seedFlow()}
    dirty=true;
    mps.textContent=(NET.host?'Вы хозяин · комната ':'Вы гость · комната ')+code+' · игроков: '+m.players;
    toast(NET.host?'Комната создана: '+code:'Подключено к комнате '+code);
@@ -1079,11 +885,7 @@ function netRecv(m){
   if(NET.host){if(!INVS[id])INVS[id]=INV.newArr();UPG.ensure(id)}return}
  if(t==='st'){if(NET.host)return;
   if(d&&typeof d.tr==='number')travel+=(d.tr-travel)*.25;
-  if(d&&Array.isArray(d.i)){const old=new Map(items.map(i=>[i.id,i]));
-   items=d.i.map(v=>{const o=old.get(v[0]),wx=v[2],y=v[3],b=bodyFor(v[1]);
-    if(o){o.wx=wx;o.y=y;o.x=wx-travel;o.twx=wx;o.ty=y;o.r=v[4];o.hook=!!v[5];o.hb=v[5]||null;o.n=v[6]||undefined;o.deck=!!v[7]&&!o.hook;return o}
-    return{id:v[0],k:v[1],wx,y,x:wx-travel,twx:wx,ty:y,vx:0,vy:0,rad:b.rad,mass:b.mass,hitCd:0,px:null,py:0,td:0,
-     r:v[4],w:0,ph:+v[0]||0,hook:!!v[5],hb:v[5]||null,n:v[6]||undefined,deck:!!v[7],park:false,deckT:0,age:0}})}
+  if(d&&Array.isArray(d.i)&&lReady())LOOT.unpackState(d.i);
   if(d&&d.w&&wReady())WORLD.applyState(d.w);return}
  if(t==='sy'){
   if(NET.host)return;if(!d||!Array.isArray(d.tiles))return;
@@ -1106,13 +908,12 @@ function netRecv(m){
   else{const q=d.n||1;sfx('pick',d.k);if(mine)toast('+'+q+' '+(NAME[d.k]||d.k));fx.push({x,y,t:0,txt:'+'+q+' '+(NAME[d.k]||d.k)+(mine?'':' · '+(d.nm||'Друг'))})}
   return}
  if(t==='act'){
-  if(!NET.host||!d)return;UPG.ensure(d.from);
-  if(d.a==='hook'){const it=items.find(i=>i.id===d.id),p=NET.rp[d.from],rr=UPG.range(UPG.levelsFor(d.from));
-   if(it&&p&&Math.hypot(it.x-p.x,it.y-p.y)<=rr+80)applyHook(it,d.from)}
+  if(!NET.host||!d||!lReady())return;UPG.ensure(d.from);
+  if(d.a==='hook')LOOT.netHook(d.id,d.from);
   else if(d.a==='buy'){if(UPG.applyBuy(d.k,d.from)){sfx('up');ui()}}
   else if(d.a==='build')placeTile(+d.tx|0,+d.ty|0,d.from);
-  else if(d.a==='drop')spawnDropped({k:d.k,n:d.n||1},+d.x||0,+d.y||0);
-  else if(d.a==='iloot'){const isl=islands.find(i=>i.id===(d.id|0));if(isl&&!hasActiveHook(d.from))takeIslandLoot(isl,d.idx|0,d.from)}
+  else if(d.a==='drop')LOOT.netDrop(d.k,d.n,+d.x||0,+d.y||0);
+  else if(d.a==='iloot')LOOT.netIslandLoot(d.id|0,d.idx|0,d.from);
   else if(d.a==='noise'){if(canNoise())WORLD.noise(+d.x||0,+d.y||0,+d.n||0)}
   else if(d.a==='strike'&&wReady())WORLD.strikeFrom(d.from,+d.x||0,+d.y||0);
  }
@@ -1136,103 +937,13 @@ function netTick(dt){
   if(PLR&&Math.hypot(q.x-ox,q.y-oy)>0.01)PLR.animate(q,dt,true);
  }
  if(NET.host){
-  NET.t+=dt;if(NET.t>.16){NET.t=0;NET.send('st',{tr:Math.round(travel),i:items.slice(0,60).map(it=>[it.id,it.k,Math.round(it.wx),Math.round(it.y),+it.r.toFixed(2),it.hook?it.hb:0,it.n||0,(it.deck&&!it.hook)?1:0]),w:wReady()?WORLD.netState():null})}
+  NET.t+=dt;if(NET.t>.16){NET.t=0;NET.send('st',{tr:Math.round(travel),i:lReady()?LOOT.packState():[],w:wReady()?WORLD.netState():null})}
   NET.s+=dt;if(dirty||NET.s>2){dirty=false;NET.s=0;
    NET.send('sy',{tiles:[...S.tiles],got:S.got,invs:INVS,lvs:UPG.getAll(),tr:Math.round(travel),nx:Math.round(nextIsl),an:S.anchored?1:0,
     isl:islands.map(i=>[i.id,Math.round(i.wx),Math.round(i.y),i.seed,islMask(i)])})}
  }
 }
-/* ---------- физика лута ---------- */
-function solveItem(it,dt,rs,cols){
- const R=it.rad,inv=1/it.mass;
- let impact=0,cxp=0,cyp=0,touched=false;
- for(let pass=0;pass<2;pass++){
-  const tx=Math.round(it.x/TS),ty=Math.round(it.y/TS);
-  let best=null;
-  for(let a=tx-1;a<=tx+1;a++)for(let b=ty-1;b<=ty+1;b++){
-   if(!S.tiles.has(a+','+b))continue;
-   const cx=a*TS,cy=b*TS,h=TS/2;
-   const qx=clamp(it.x,cx-h,cx+h),qy=clamp(it.y,cy-h,cy+h);
-   const dx=it.x-qx,dy=it.y-qy,d=Math.hypot(dx,dy);
-   let nx,ny,pen;
-   if(d>1e-4){if(d>=R)continue;nx=dx/d;ny=dy/d;pen=R-d}
-   else{
-    const ox=(h+R)-Math.abs(it.x-cx),oy=(h+R)-Math.abs(it.y-cy);
-    if(ox<oy){nx=(it.x-cx)>=0?1:-1;ny=0;pen=ox}
-    else{nx=0;ny=(it.y-cy)>=0?1:-1;pen=oy}
-   }
-   if(!best||pen>best.pen)best={nx,ny,pen,qx,qy};
-  }
-  if(!best)break;
-  touched=true;
-  const nx=best.nx,ny=best.ny;
-  const rvx=it.vx-rs,rvy=it.vy,vn=rvx*nx+rvy*ny;
-  if(vn<0){
-   const j=-(1+.08)*vn*inv;
-   it.vx+=nx*j;it.vy+=ny*j;
-   const tvx=-ny,tvy=nx,vt=rvx*tvx+rvy*tvy;
-   it.vx-=tvx*vt*.42*inv*.5;it.vy-=tvy*vt*.42*inv*.5;
-   if(-vn>impact){impact=-vn;cxp=best.qx;cyp=best.qy}
-  }
-  const corr=Math.min(best.pen,best.pen*.42+.28);
-  it.x+=nx*corr;it.y+=ny*corr;
-  if(Math.abs(nx)>.55){
-   const col=cols.get(Math.round(it.x/TS));
-   if(col){
-    const top=col.min*TS-TS/2,bot=col.max*TS+TS/2;
-    const side=(it.y-(top+bot)/2)>=0?1:-1;
-    it.vy+=side*118*dt*inv;
-   }
-  }
- }
- it.vx=clamp(it.vx,-150,150);it.vy=clamp(it.vy,-150,150);
- it.wx=it.x+travel;
- if(touched&&impact>11&&it.hitCd<=0){it.hitCd=.34;burstAt(cxp,cyp,'#eaf7ff',4,58,.4)}
- return touched;
-}
-function simItems(dt){
- const rs=raftSpeed(),hw=W/ZOOM/2+LOOT_BACK,hh=H/ZOOM/2+760,cols=raftCols();
- for(let i=items.length-1;i>=0;i--){
-  const it=items[i];it.age+=dt;if(it.cd>0)it.cd-=dt;if(it.hitCd>0)it.hitCd-=dt;
-  it.w=0;
-  if(it.hook){
-   it.x=it.wx-travel;
-   const h=pById(it.hb);
-   if(!h){it.hook=false;it.hb=null;it.deck=raftAt(it.x,it.y);it.park=!it.deck;it.wx=it.x+travel;it.px=null}
-   else{
-    const vx=h.x-it.x,vy=h.y-it.y,d=Math.hypot(vx,vy)||1;
-    if(d<16){
-     if(collect(it,h)){items.splice(i,1);continue}
-     it.hook=false;it.hb=null;it.deck=raftAt(it.x,it.y);it.park=!it.deck;it.cd=1.2;it.wx=it.x+travel;it.px=null;
-    }else{
-     const sp=UPG.hookSp(UPG.levelsFor(it.hb));
-     it.x+=vx/d*sp*dt;it.y+=vy/d*sp*dt;it.wx=it.x+travel;
-     it.vx=vx/d*sp;it.vy=vy/d*sp;
-    }
-   }
-  }
-  else if(it.deck){it.wx+=rs*dt;it.deckT+=dt;it.x=it.wx-travel}
-  else{
-   it.vx+=Math.sin(tm*.6+it.ph)*.9*dt;
-   it.vy+=Math.cos(tm*.5+it.ph)*.9*dt;
-   it.wx+=it.vx*dt;it.y+=it.vy*dt;
-   const dl=Math.exp(-1.7*dt/it.mass),da=Math.exp(-2.3*dt/it.mass);
-   it.vx*=dl;it.vy*=da;
-   it.x=it.wx-travel;
-   solveItem(it,dt,rs,cols);
-  }
-  if(it.deck&&it.deckT>60){burstAt(it.x,it.y,'#dff2fb',5,40,.4);items.splice(i,1);continue}
-  if(!it.deck&&!it.hook&&(it.x<-hw||Math.abs(it.y-cam.y)>hh)){items.splice(i,1);continue}
- }
- spawnT-=dt;
- if(spawnT<=0){
-  let n=0;for(const it of items)if(!it.deck)n++;
-  if(n<flowTarget()+10)spawnFlow();
-  let base=flowInterval();if(n<flowTarget()*.55)base*=.5;else if(n>flowTarget()*1.2)base*=1.8;
-  spawnT=base*(.55+Math.random()*.95);
- }
-}
-/* шаг приходит из player.js ровно в момент постановки стопы */
+/* ---------- шаги ---------- */
 function emitStep(side,onRaft,isl,spd){
  const quiet=spd<52;
  const bio=onRaft?'wood':(isl?(isl.bio==='rock'?'rock':isl.bio==='trash'?'trash':'sand'):'sand');
@@ -1253,43 +964,27 @@ function update(dt){
  travel+=rs*dt;
  genIslands();
  const res=PLR?PLR.update(ME,dt,env):{onRaft:raftAt(ME.x,ME.y),isl:islandAt(ME.x,ME.y),sw:!raftAt(ME.x,ME.y)&&!islandAt(ME.x,ME.y),spd:Math.hypot(ME.vx,ME.vy),mv:Math.hypot(ME.vx,ME.vy)>10,foot:0};
- const onRaft=res.onRaft,isl=res.isl,sw=res.sw,spd=res.spd,mv=res.mv;
+ const onRaft=res.onRaft,isl=res.isl,sw=res.sw,spd=res.spd;
  if(res.foot)emitStep(res.foot,onRaft,isl,spd);
  audioTick(sw?Math.min(1,spd/85):0);
  shake=Math.max(0,shake-dt*28);
  cam.x+=(ME.x-cam.x)*Math.min(1,dt*5);cam.y+=(ME.y-cam.y)*Math.min(1,dt*5);
  netTick(dt);
- if(!NET.on||NET.host)simItems(dt);else{const k=Math.min(1,dt*10);
-  for(const it of items){if(typeof it.twx==='number'){it.wx+=(it.twx-it.wx)*k;it.y+=(it.ty-it.y)*k}it.x=it.wx-travel}}
- /* пенный след лута */
- for(const it of items){
-  if(it.px==null){it.px=it.x;it.py=it.y;continue}
-  const dxr=it.x-it.px,dyr=it.y-it.py;
-  it.px=it.x;it.py=it.y;
-  if(it.deck)continue;
-  const mvt=Math.hypot(dxr+rs*dt,dyr);
-  if(mvt>.4){it.td=(it.td||0)+mvt;
-   while(it.td>7){it.td-=7;
-    lootTrail.push({x:it.x,y:it.y,a:.8,r:1.5+Math.random()*1.2,s:Math.random()*TAU,slip:1+Math.random()*2.5,vdy:(Math.random()-.5)*2})}}
+ if(lReady()){
+  if(!NET.on||NET.host)LOOT.simTick(dt,rs,travel);else LOOT.guestTick(dt,travel);
+  LOOT.trailTick(dt,rs,travel);
  }
- for(let i=lootTrail.length-1;i>=0;i--){const q=lootTrail[i];
-  q.x-=(rs+q.slip)*dt;q.y+=q.vdy*dt;q.a-=dt*.55;q.r+=dt*4.2;
-  if(q.a<=0)lootTrail.splice(i,1)}
- if(lootTrail.length>140)lootTrail.splice(0,lootTrail.length-140);
  if(wReady())WORLD.tick(dt);
  partsTick(dt);
  for(let i=fx.length-1;i>=0;i--){fx[i].t+=dt;if(fx[i].t>1.2)fx.splice(i,1)}
  hpb.style.width=Math.max(0,ME.hp)+'%';airb.style.width=Math.max(0,100*ME.air/airMax())+'%';
 }
-function drawHooks(){for(const it of items){if(!it.hook)continue;const h=pById(it.hb)||ME,x1=sx(h.x),y1=sy(h.y)-(h.sw?0:8),x2=sx(it.x),y2=sy(it.y);
- g.strokeStyle='#d8c69a';g.lineWidth=2;g.beginPath();g.moveTo(x1,y1);g.quadraticCurveTo((x1+x2)/2,(y1+y2)/2+14,x2,y2);g.stroke();
- g.strokeStyle='#555e66';g.lineWidth=2.5;g.beginPath();g.arc(x2,y2,5,0,4.5);g.stroke()}}
 function drawPlayers(){
  for(const p of allP().sort((a,b)=>a.y-b.y)){
   if(PLR){
    PLR.draw(g,p,{x:sx(p.x),y:sy(p.y),t:tm,names:showNames,
     name:p===ME?(ME.name||'Вы'):(p.name||'Друг'),
-    airMax:airMax(),icon:icon,
+    airMax:airMax(),icon:ICON,
     grabbed:wReady()&&WORLD.isGrabbed&&WORLD.isGrabbed()===p.id});
   }
  }
@@ -1425,11 +1120,12 @@ function applySnap(d){
  S.tiles=new Set(d.tiles);S.got=d.got|0;S.anchored=!!d.an;
  travel=+d.tr||0;nextIsl=+d.nx||travel+1150;islSeq=+d.sq||1;
  islands=Array.isArray(d.isl)?d.isl.map(v=>{const i=makeIsland(v[0],v[1],v[2],v[3]);applyIslMask(i,v[4]|0);i.x=i.wx-travel;return i}):[];
- items=[];fx.length=0;parts.length=0;lootTrail.length=0;
+ fx.length=0;parts.length=0;
+ if(lReady())LOOT.reset();
  ME.x=ME.y=ME.vx=ME.vy=0;ME.hp=100;ME.air=airMax();ME.sw=false;cam.x=cam.y=0;shake=0;lostT=0;setAlert('');
  if(ME.trail)ME.trail.length=0;
  if(wReady())WORLD.restore();
- genIslands();seedFlow();dirty=true;ui();return true;
+ genIslands();if(lReady())LOOT.seedFlow();dirty=true;ui();return true;
 }
 function save(){if(noPrompt||mode!=='play'||(NET.on&&!NET.host))return;
  try{autoTs=Date.now();localStorage.setItem(SK,JSON.stringify({...snapshot(),ts:autoTs}))}catch(e){}}
@@ -1463,7 +1159,7 @@ document.getElementById('saveBtn').onclick=()=>{
  arr.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,5),name,ts:Date.now(),data:snapshot()});
  if(writeSlots(arr)){inp.value='';toast('Сохранено: '+name);sfx('up');renderSlots()}};
 document.getElementById('expBtn').onclick=()=>{
- const p={app:'rif',v:18,ts:Date.now(),auto:(()=>{try{return JSON.parse(localStorage.getItem(SK)||'null')}catch(e){return null}})(),slots:readSlots()};
+ const p={app:'rif',v:20,ts:Date.now(),auto:(()=>{try{return JSON.parse(localStorage.getItem(SK)||'null')}catch(e){return null}})(),slots:readSlots()};
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)],{type:'application/json'}));
  a.download='rif-saves-'+new Date().toISOString().slice(0,10)+'.json';
  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);toast('Файл сохранений выгружен')};
@@ -1533,10 +1229,11 @@ function startGame(after){
  mode='play';
  document.body.classList.remove('in-intro');
  introEl.classList.add('hide');
- keys={};ptr=null;joy=null;parts.length=0;lootTrail.length=0;
+ keys={};ptr=null;joy=null;parts.length=0;
+ if(lReady())LOOT.reset();
  if(MUS)MUS.start();
  if(introOK&&INTRO)INTRO.reset();
- genIslands();if(!items.length&&(!NET.on||NET.host))seedFlow();
+ genIslands();if(lReady()&&(!NET.on||NET.host))LOOT.seedFlow();
  stat();setTimeout(()=>{if(after)after();else toast('Весь лут берётся только крюком — и только одним за раз')},420);
 }
 function toIntro(){
@@ -1558,7 +1255,16 @@ function loop(n){
  requestAnimationFrame(loop)}
 /* ---------- старт ---------- */
 rs();
-if(INV){try{INV.init({NAME,icon,toast,sfx,screenToWorld:(x,y)=>s2w(x,y),requestDrop:i=>requestDrop(i),onChanged:()=>{dirty=true;ui()}})}catch(e){}}
+if(LOOT){try{LOOT.init({
+ TS,tiles:()=>S.tiles,raftAt,raftSpeed,travel:()=>travel,camY:()=>cam.y,time:()=>tm,
+ sx,sy,s2w,zoom:()=>ZOOM,viewport:()=>({w:W/ZOOM,h:H/ZOOM}),
+ islands:()=>islands,me:()=>ME,pById,bagFor,addGot:()=>{S.got++},
+ inv:INV,rangeFor:id=>UPG.range(UPG.levelsFor(id)),hookSpFor:id=>UPG.hookSp(UPG.levelsFor(id)),
+ toast,sfx,fx:o=>fx.push(o),burst:burstAt,splash,
+ net:{on:()=>NET.on,host:()=>NET.host,send:(t,d)=>NET.send(t,d)},
+ dirty:()=>{dirty=true},ui:()=>ui()
+})}catch(e){}}
+if(INV){try{INV.init({NAME,icon:ICON,toast,sfx,screenToWorld:(x,y)=>s2w(x,y),requestDrop:i=>LOOT.requestDrop(i),onChanged:()=>{dirty=true;ui()}})}catch(e){}}
 if(INV)INVS[ME.id]=INV.slotsArray();
 try{UPG.init({NAME,inv:INV,toast,sfx,container:'#ups',meId:()=>ME.id,bagFor:id=>bagFor(id),tilesCount:()=>S.tiles.size,
  isGuest:()=>NET.on&&!NET.host,sendAct:d=>NET.send('act',d),
@@ -1583,7 +1289,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)save()});
 addEventListener('beforeunload',e=>{save();if(!noPrompt&&mode==='play'){e.preventDefault();e.returnValue=''}});
 loadAuto();
 genIslands();
-if(!items.length)seedFlow();
+if(lReady()&&LOOT.count()===0)LOOT.seedFlow();
 if(!narrow())tgBtn.classList.add('on');
 syncLook();updateFsBtn();stat();ui();renderPlayers();renderSlots();refreshPlayMeta();
 requestAnimationFrame(loop);
