@@ -1,15 +1,12 @@
 /* ============================================================
    RIF — ИГРОК: внешность, анимация, предметы в руках, поведение.
    window.RaftPlayer
-   ─ Внешность: look = {skin, eyes, hair|beard|mustache|hat|top|bottom|shoes|gloves|acc: {s:стиль, c:цвет[, c2]}}
-   ─ Руки: p.hold = {main, off}. 'spear' | 'hook' | 'item:<ключ>' | свой через registerHeld().
-   ─ Анимации: RaftPlayer.act(p,'thrust'|'throw',угол).
-   ─ Поведение: RaftPlayer.update(p,dt,env) — ввод, бег/плавание, воздух, здоровье.
-     ХОДЬБА: фаза ног нарастает от пройденной дистанции; update возвращает
-     foot (+1/−1) в момент постановки стопы — звук шага совпадает с анимацией.
+   ─ Внешность: look = {skin, eyes, hair|beard|mustache|hat|top|bottom|shoes|gloves|acc}
+   ─ Снятая одежда: top=none → голый торс, bottom=none → плавки,
+     shoes=none → босые ступни (шаги по плоту become мягкими шлепками).
+   ─ Ходьба: фаза ног от дистанции, событие foot в момент постановки стопы.
    ─ Вода: пенный след по траектории, сносится течением. Без теней.
    ─ Лицо: без рта; ужас при захвате кальмаром, усталость при HP<50%.
-   ─ Сеть: netOut(p) → presence, netIn(q,d) ← данные другого игрока.
    ============================================================ */
 (function(){
 'use strict';
@@ -25,8 +22,8 @@ const H={};
 const add=(slot,id,n,o)=>{P[slot][id]=Object.assign({n},o||{})};
 const HY=-14.6;
 const none=(s,n)=>add(s,'none',n||'Нет');
+const TRUNK='#2f6f8f';
 let CUR_DRIFT=0;
-/* шаг: дистанция на одну постановку стопы и каденс-потолок */
 const STRIDE_RAFT=22,STRIDE_ISLE=25,PH_CAP=100;
 
 /* ---------------- причёски ---------------- */
@@ -76,7 +73,8 @@ add('hat','captain','Капитанская',{draw(g,c){g.fillStyle=c;g.beginPat
  g.fillStyle='#22303c';g.fillRect(-7.6,HY-4.4,15.2,2);g.fillStyle='#22303c';g.beginPath();g.moveTo(-6,HY-2.6);g.quadraticCurveTo(0,HY-.4,9.6,HY-2.2);g.quadraticCurveTo(0,HY-2.4,-6,HY-2.6);g.fill();
  g.fillStyle='#c9a23c';g.beginPath();g.arc(0,HY-3.4,1.2,0,TAU);g.fill()}});
 
-/* ---------------- одежда: верх (без воротника) ---------------- */
+/* ---------------- одежда: верх ---------------- */
+none('top','Без верха');
 add('top','tee','Футболка',{sl:'short'});
 add('top','long','Лонгслив',{sl:'long',deco(g,c,c2){g.fillStyle=c2;g.globalAlpha=.55;g.fillRect(-6.7,-3.4,13.4,1.2);g.fillRect(-6.7,-.2,13.4,1.2);g.globalAlpha=1}});
 add('top','tank','Майка',{sl:'none'});
@@ -86,11 +84,13 @@ add('top','vest','Жилет',{sl:'short',pre(g,c,c2){g.fillStyle=c2;g.beginPath
  deco(g,c,c2){g.fillStyle=c;g.beginPath();g.roundRect(-6.7,-9.3,4.6,13,[3,0,0,3]);g.roundRect(2.1,-9.3,4.6,13,[0,3,3,0]);g.fill();g.fillStyle='#c9a23c';g.fillRect(-4.6,-5,1,1);g.fillRect(3.6,-5,1,1)}});
 
 /* ---------------- низ и обувь ---------------- */
+none('bottom','Без штанов');
 add('bottom','pants','Штаны',{cut:1});
 add('bottom','shorts','Шорты',{cut:.42});
 add('bottom','rolled','Закатанные',{cut:.72,cuff:1});
-add('shoes','boots','Ботинки',{});
-add('shoes','sneakers','Кроссовки',{});
+none('shoes','Босиком');
+add('shoes','boots','Сапоги',{});
+add('shoes','sneakers','Ботинки',{});
 add('shoes','sandals','Сандалии',{});
 add('shoes','barefoot','Босиком',{});
 none('gloves','Без перчаток');
@@ -143,18 +143,17 @@ function saveLook(L){try{localStorage.setItem(LK,pack(L))}catch(e){}}
 function create(base,isMe){
  const p=Object.assign({id:'me',name:'Игрок',x:0,y:0,vx:0,vy:0,hp:100,air:15,sw:false,f:1,col:'#d9772b',
   ph:0,sp:0,lostT:0,act:null,hurtT:0,hold:{main:null,off:null},_apT:0,grabbed:false,trail:[]},base||{});
- p.look=isMe?loadLook():defaults();p.col=p.look.top.c;return p}
+ p.look=isMe?loadLook():defaults();p.col=p.look.top.s==='none'?p.look.skin:p.look.top.c;return p}
 function setLook(p,patch,persist){const L=p.look;
  for(const k in patch){const v=patch[k];if(k==='skin'||k==='eyes'){if(HEX.test(v))L[k]=v}else if(L[k]&&v){Object.assign(L[k],v)}}
- p.look=sanitize(L);p.col=p.look.top.c;p._apT=0;if(persist!==false)saveLook(p.look);return p.look}
+ p.look=sanitize(L);p.col=p.look.top.s==='none'?p.look.skin:p.look.top.c;p._apT=0;if(persist!==false)saveLook(p.look);return p.look}
 function hold(p,h){p.hold={main:h.main||null,off:h.off||null}}
 function hurt(p){p.hurtT=.55}
 function act(p,kind,ang){if(Math.abs(Math.cos(ang))>.18)p.f=Math.cos(ang)>0?1:-1;p.act={kind,t:0,dur:kind==='throw'?.4:.42,ang}}
 function setGrabbed(p,grabbed){p.grabbed=grabbed}
+const isBarefoot=p=>{const s=p&&p.look&&p.look.shoes?p.look.shoes.s:'none';return s==='none'||s==='barefoot'};
 
 /* ---------------- поведение ---------------- */
-/* drivePhase=true — для удалённых игроков/превью: фаза ног крутится здесь.
-   Для локального игрока фазу и события шагов даёт update(). */
 function animate(p,dt,drivePhase){
  const sp=p.tx!=null?Math.hypot(p.tx-p.x,p.ty-p.y)*14:Math.hypot(p.vx,p.vy);
  p.sp=sp;
@@ -188,13 +187,11 @@ function update(p,dt,env){
   else if(p.lostT<=0){env.setAlert('🛶 Плот уплывает — догоняй!');p.lostT=2.4}
  }else if(dR<env.LOST_WARN*.8)env.setAlert('');
  if(p.hp<=0){p.hp=50;p.air=mx;p.x=p.y=p.vx=p.vy=0;if(p.trail)p.trail.length=0;env.setAlert('');env.toast('Вы потеряли сознание и очнулись на плоту');env.sfx('no')}
- /* фаза ног от дистанции + событие постановки стопы */
  const spdNow=Math.hypot(p.vx,p.vy);
  let foot=0;
  if(sw){p.ph+=dt*(spdNow>10?7:2.2)}
  else if(moving&&spdNow>6){
-  const stride=onRaft?STRIDE_RAFT:STRIDE_ISLE;
-  const prev=p.ph;
+  const stride=onRaft?STRIDE_RAFT:STRIDE_ISLE,prev=p.ph;
   p.ph+=(Math.min(spdNow,PH_CAP)/stride)*Math.PI*dt;
   for(const off of[0,Math.PI]){
    const A=(prev+off-Math.PI/2)/(TAU),B=(p.ph+off-Math.PI/2)/(TAU);
@@ -202,13 +199,13 @@ function update(p,dt,env){
   }
  }
  animate(p,dt,false);
- return {onRaft, isl, sw, spd: spdNow, mv: moving, foot};
+ return {onRaft, isl, sw, spd: spdNow, mv: moving, foot, bare:isBarefoot(p)};
 }
 
 /* ---------------- сеть ---------------- */
 function netOut(p){const o={h:(p.hold.main||'')+','+(p.hold.off||'')},n=Date.now();if(!p._apT||n-p._apT>2500){p._apT=n;o.ap=pack(p.look)}return o}
 function netIn(q,d){
- if(typeof d.ap==='string'){const L=unpack(d.ap);if(L){q.look=L;q.col=L.top.c}}
+ if(typeof d.ap==='string'){const L=unpack(d.ap);if(L){q.look=L;q.col=L.top.s==='none'?L.skin:L.top.c}}
  if(!q.look){q.look=defaults();q.look.top.c=HEX.test(d.c)?d.c:'#3b82c4';q.col=q.look.top.c}
  if(typeof d.h==='string'){const a=d.h.split(',');q.hold={main:heldDef(a[0])?a[0]:null,off:heldDef(a[1])?a[1]:null}}
  if(!q.hold)q.hold={main:null,off:null};
@@ -216,7 +213,7 @@ function netIn(q,d){
  if(!q.trail)q.trail=[];
 }
 
-/* ---------------- пенный след по траектории, сносится течением ---------------- */
+/* ---------------- пенный след ---------------- */
 function trailTick(p,t){
  if(p._tt==null){p._tt=t;p._px=p.x;p._py=p.y}
  let dt=t-p._tt;p._tt=t;
@@ -226,19 +223,13 @@ function trailTick(p,t){
  p._px=p.x;p._py=p.y;
  for(let i=p.trail.length-1;i>=0;i--){
   const q=p.trail[i];
-  q.x-=(CUR_DRIFT+q.slip)*dt;
-  q.y+=q.vdy*dt;
-  q.a-=dt*.5;
-  q.r+=dt*5;
+  q.x-=(CUR_DRIFT+q.slip)*dt;q.y+=q.vdy*dt;q.a-=dt*.5;q.r+=dt*5;
   if(q.a<=0)p.trail.splice(i,1);
  }
  if(p.sw){
   p._td=(p._td||0)+Math.hypot(dx,dy);
-  while(p._td>6){
-   p._td-=6;
-   p.trail.push({x:p.x,y:p.y,a:.85,r:2+Math.random()*1.4,s:Math.random()*TAU,
-    slip:1.5+Math.random()*3,vdy:(Math.random()-.5)*2.5});
-  }
+  while(p._td>6){p._td-=6;
+   p.trail.push({x:p.x,y:p.y,a:.85,r:2+Math.random()*1.4,s:Math.random()*TAU,slip:1.5+Math.random()*3,vdy:(Math.random()-.5)*2.5})}
  }
  if(p.trail.length>70)p.trail.splice(0,p.trail.length-70);
 }
@@ -247,11 +238,9 @@ function drawTrail(g,p){
  g.save();
  for(const q of p.trail){
   const dx=q.x-p.x,dy=q.y-p.y,a=Math.max(0,q.a);
-  g.globalAlpha=a*.38;
-  g.fillStyle='#eaf6ff';
+  g.globalAlpha=a*.38;g.fillStyle='#eaf6ff';
   g.beginPath();g.ellipse(dx,dy+4.5,q.r*1.5,q.r*.62,0,0,TAU);g.fill();
-  g.globalAlpha=a*.55;
-  g.fillStyle='#ffffff';
+  g.globalAlpha=a*.55;g.fillStyle='#ffffff';
   g.beginPath();g.arc(dx+Math.cos(q.s)*q.r*.5,dy+4+Math.sin(q.s)*q.r*.22,q.r*.42,0,TAU);g.fill();
  }
  g.globalAlpha=1;g.restore();
@@ -274,36 +263,62 @@ function limb(g,L,sx,sy,hx,hy,T){
   g.strokeStyle=shade(gl.c,-.3);g.lineWidth=1.1;g.beginPath();g.arc(r.hx,r.hy,gl.s==='mittens'?2.6:2.3,0,TAU);g.stroke();
   if(gl.s==='fingerless'){g.fillStyle=skin;g.beginPath();g.arc(r.hx+Math.cos(Math.atan2(r.hy-r.ey,r.hx-r.ex))*1.8,r.hy+Math.sin(Math.atan2(r.hy-r.ey,r.hx-r.ex))*1.8,1.1,0,TAU);g.fill()}}
  return r}
-/* ноги: фаза = фаза шага из update; стопа ставится в момент звука шага */
-function legs(g,L,p,mv,swim){
- const B=P.bottom[L.bottom.s]||P.bottom.pants,SH=L.shoes.s;
+function legs(g,L,p,mv){
+ const bareBottom=L.bottom.s==='none';
+ const B=bareBottom?{cut:0,cuff:0}:(P.bottom[L.bottom.s]||P.bottom.pants),SH=L.shoes.s;
  for(const s of[-1,1]){
-  const w=p.ph+(s>0?0:Math.PI);
-  const sw_=Math.sin(w),cw=Math.cos(w);
-  const th=mv?sw_*.7:0;
-  const lift=mv?Math.pow(Math.max(0,cw),.85)*2.4:0;
+  const w=p.ph+(s>0?0:Math.PI),sw_=Math.sin(w),cw=Math.cos(w);
+  const th=mv?sw_*.7:0,lift=mv?Math.pow(Math.max(0,cw),.85)*2.4:0;
   const hx=s*2.9,hy=3.3,len=7.4;
   const fx=hx+Math.sin(th)*len,fy=hy+Math.cos(th)*len-lift;
   g.lineCap='round';
   g.strokeStyle=L.skin;g.lineWidth=3.4;g.beginPath();g.moveTo(hx,hy);g.lineTo(fx,fy);g.stroke();
-  g.strokeStyle=L.bottom.c;g.lineWidth=4.5;g.beginPath();g.moveTo(hx,hy);g.lineTo(hx+(fx-hx)*B.cut,hy+(fy-hy)*B.cut);g.stroke();
-  if(B.cuff){const cx=hx+(fx-hx)*B.cut,cy=hy+(fy-hy)*B.cut;g.strokeStyle=shade(L.bottom.c,.25);g.lineWidth=4.9;g.beginPath();g.moveTo(cx,cy);g.lineTo(cx+(fx-hx)*-.07,cy+(fy-hy)*-.07);g.stroke()}
+  if(!bareBottom){
+   g.strokeStyle=L.bottom.c;g.lineWidth=4.5;g.beginPath();g.moveTo(hx,hy);g.lineTo(hx+(fx-hx)*B.cut,hy+(fy-hy)*B.cut);g.stroke();
+   if(B.cuff){const cx=hx+(fx-hx)*B.cut,cy=hy+(fy-hy)*B.cut;g.strokeStyle=shade(L.bottom.c,.25);g.lineWidth=4.9;g.beginPath();g.moveTo(cx,cy);g.lineTo(cx+(fx-hx)*-.07,cy+(fy-hy)*-.07);g.stroke()}
+  }
   const c=L.shoes.c,tilt=th*.5-(lift>0?.3:0);
   g.save();g.translate(fx,fy);g.rotate(tilt);
   if(SH==='boots'){g.fillStyle=shade(c,-.1);g.beginPath();g.roundRect(-2.5,-3.6,5,3.4,1);g.fill();g.fillStyle=c;g.beginPath();g.roundRect(-2.9,-1.6,6.6,3.6,[1.2,2.2,1.2,1.2]);g.fill();g.fillStyle='#16110c';g.fillRect(-3,1.4,6.8,1.2)}
   else if(SH==='sneakers'){g.fillStyle=c;g.beginPath();g.roundRect(-2.8,-2.4,6.4,3.8,[1.4,2.6,1.4,1.4]);g.fill();g.fillStyle='#f4f4f0';g.fillRect(-3,1,6.8,1.5);g.fillRect(-1.6,-1.4,2.6,.8)}
   else if(SH==='sandals'){g.fillStyle=L.skin;g.beginPath();g.ellipse(.7,.4,3.2,1.8,0,0,TAU);g.fill();g.strokeStyle=c;g.lineWidth=.9;g.beginPath();g.moveTo(-2.4,1.6);g.lineTo(3,1.6);g.moveTo(-1.2,-.6);g.lineTo(1.6,1.2);g.stroke()}
-  else{g.fillStyle=L.skin;g.beginPath();g.ellipse(.7,.4,3.1,1.9,0,0,TAU);g.fill()}
+  else{g.fillStyle=L.skin;g.beginPath();g.ellipse(.7,.4,3.1,1.9,0,0,TAU);g.fill();
+   g.strokeStyle=shade(L.skin,-.22);g.lineWidth=.6;g.beginPath();g.moveTo(2.2,-.2);g.lineTo(3.4,.2);g.stroke()}
   g.restore();
  }}
+function trunks(g){
+ const c=TRUNK;
+ g.fillStyle=c;
+ g.beginPath();
+ g.moveTo(-6.4,1.2);g.lineTo(6.4,1.2);
+ g.quadraticCurveTo(6.3,5.4,3.3,6.6);
+ g.quadraticCurveTo(0,4.4,-3.3,6.6);
+ g.quadraticCurveTo(-6.3,5.4,-6.4,1.2);
+ g.closePath();g.fill();
+ g.fillStyle=shade(c,.3);g.fillRect(-6.4,1,12.8,1.5);
+ g.fillStyle='rgba(255,255,255,.55)';g.fillRect(-4.9,1.35,1.5,.8);g.fillRect(3.4,1.35,1.5,.8);
+ g.fillStyle='rgba(0,0,0,.14)';g.beginPath();g.moveTo(0,3.4);g.quadraticCurveTo(1.6,5,3.3,6.6);g.quadraticCurveTo(1.2,5.4,0,4.6);g.closePath();g.fill();
+}
 function torso(g,L,T){
- const c=L.top.c,c2=L.top.c2||shade(c,-.28);
+ const bare=L.top.s==='none';
  g.fillStyle=L.skin;g.fillRect(-1.9,-10.6,3.8,2.8);
- if(T.pre)T.pre(g,c,c2);else{g.fillStyle=c;g.beginPath();g.roundRect(-6.7,-9.3,13.4,13,3.2);g.fill()}
- g.fillStyle='rgba(0,0,0,.09)';g.beginPath();g.roundRect(2.3,-9.3,4.4,13,[0,3.2,3.2,0]);g.fill();
- if(T.sl==='none'){g.fillStyle=L.skin;g.fillRect(-6.7,-9.3,2.2,2.6);g.fillRect(4.5,-9.3,2.2,2.6)}
- T.deco&&T.deco(g,c,c2);
- const B=L.bottom.c;g.fillStyle=B;g.fillRect(-6.5,2,13,2);g.fillStyle='#16110c';g.fillRect(-6.5,2.1,13,.8);g.fillStyle='#c9a23c';g.fillRect(-1,1.9,2,1.3)}
+ if(bare){
+  g.fillStyle=L.skin;g.beginPath();g.roundRect(-6.2,-9.3,12.4,13,3.4);g.fill();
+  g.fillStyle='rgba(0,0,0,.07)';g.beginPath();g.roundRect(2.2,-9.3,4,13,[0,3.4,3.4,0]);g.fill();
+  g.strokeStyle=shade(L.skin,-.15);g.lineWidth=.9;g.lineCap='round';
+  g.beginPath();g.moveTo(-3.4,-6.1);g.quadraticCurveTo(0,-5,3.4,-6.1);g.stroke();
+  g.beginPath();g.moveTo(0,-4.2);g.lineTo(0,1.1);g.stroke();
+  g.fillStyle=shade(L.skin,-.22);g.beginPath();g.arc(0,1.5,.7,0,TAU);g.fill();
+ }else{
+  const c=L.top.c,c2=L.top.c2||shade(c,-.28);
+  if(T.pre)T.pre(g,c,c2);else{g.fillStyle=c;g.beginPath();g.roundRect(-6.7,-9.3,13.4,13,3.2);g.fill()}
+  g.fillStyle='rgba(0,0,0,.09)';g.beginPath();g.roundRect(2.3,-9.3,4.4,13,[0,3.2,3.2,0]);g.fill();
+  if(T.sl==='none'){g.fillStyle=L.skin;g.fillRect(-6.7,-9.3,2.2,2.6);g.fillRect(4.5,-9.3,2.2,2.6)}
+  T.deco&&T.deco(g,c,c2);
+ }
+ if(L.bottom.s==='none')trunks(g);
+ else{const B=L.bottom.c;g.fillStyle=B;g.fillRect(-6.5,2,13,2);g.fillStyle='#16110c';g.fillRect(-6.5,2.1,13,.8);g.fillStyle='#c9a23c';g.fillRect(-1,1.9,2,1.3)}
+}
 function head(g,L,p,o){
  const hair=P.hair[L.hair.s],beard=P.beard[L.beard.s],must=P.mustache[L.mustache.s],hat=P.hat[L.hat.s],acc=P.acc[L.acc.s],hu=p.hurtT>0;
  if(hair.back)hair.back(g,L.hair.c);
@@ -314,9 +329,8 @@ function head(g,L,p,o){
  const ey=HY+.2,blink=(o.t%4.2)<.12;
  const grabbed=!!o.grabbed,tired=p.hp<50;
  for(const s of[-1,1]){
-  if(blink||hu){
-   g.strokeStyle='#2b2118';g.lineWidth=.9;g.beginPath();g.moveTo(s*2.6-1.4,ey);g.lineTo(s*2.6+1.4,ey+(hu?-.5*s:0));g.stroke();
-  }else if(grabbed){
+  if(blink||hu){g.strokeStyle='#2b2118';g.lineWidth=.9;g.beginPath();g.moveTo(s*2.6-1.4,ey);g.lineTo(s*2.6+1.4,ey+(hu?-.5*s:0));g.stroke()}
+  else if(grabbed){
    g.fillStyle='#fff';g.beginPath();g.ellipse(s*2.6+.5,ey,2.2,2.4,0,0,TAU);g.fill();
    g.fillStyle=L.eyes;g.beginPath();g.arc(s*2.6+1,ey+.2,.6,0,TAU);g.fill();
    g.fillStyle='#0b0d10';g.beginPath();g.arc(s*2.6+1.1,ey+.2,.3,0,TAU);g.fill();
@@ -367,11 +381,12 @@ function armTargets(p,mv,swim,o){
  }
  return{m,f,mAng,oAng,main,off}}
 function drawFigure(g,p,o,swim){
- const L=p.look||(p.look=defaults()),T=P.top[L.top.s]||P.top.tee,mv=p.sp>10;
+ const L=p.look||(p.look=defaults()),bareTop=L.top.s==='none';
+ const T=bareTop?{sl:'none'}:(P.top[L.top.s]||P.top.tee),mv=p.sp>10;
  const bob=swim?Math.sin(o.t*2.6)*.8:(mv?-Math.abs(Math.sin(p.ph))*1.3:Math.sin(o.t*1.8)*.3);
  g.translate(0,bob);
  const tg=armTargets(p,mv,swim,o);
- if(!swim)legs(g,L,p,mv,swim);
+ if(!swim)legs(g,L,p,mv);
  torso(g,L,T);
  const ho={t:o.t,icon:o.icon,grabbed:!!o.grabbed};
  let r=limb(g,L,-7,-7.4,tg.f[0],tg.f[1],T);
@@ -405,6 +420,7 @@ function preview(canvas,look,opt){opt=opt||{};const g=canvas.getContext('2d'),s=
 
 window.RaftPlayer={SKINS,HAIR_COLORS,CLOTH_COLORS,SLOTS,PARTS:P,HELD:H,
  registerPart:(slot,id,n,o)=>{if(P[slot])add(slot,id,n,o)},registerHeld:(id,def)=>{H[id]=def},
- defaults,sanitize,pack,unpack,randomLook,create,setLook,hold,hurt,act,setGrabbed,update,animate,netOut,netIn,draw,preview,
+ defaults,sanitize,pack,unpack,randomLook,create,setLook,hold,hurt,act,setGrabbed,isBarefoot,
+ update,animate,netOut,netIn,draw,preview,
  setIcon:fn=>{window.RaftPlayer._icon=fn}};
 })();
