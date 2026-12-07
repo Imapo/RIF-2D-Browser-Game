@@ -1,6 +1,6 @@
 /* ============================================================
    RIF — ЛУТ: ресурсы, одежда (сет аквалангиста), инструменты.
-   window.RaftLoot · tearInfo(k) — время разрыва и выход ткани.
+   window.RaftLoot · одежда на островах тоже рвётся.
    ============================================================ */
 (function(){
 'use strict';
@@ -37,7 +37,6 @@ const WEAR={
 const TOOL={t_spear:{n:'Примитивное копьё',tool:'spear'},t_hammer:{n:'Деревянная киянка',tool:'hammer'}};
 for(const k in WEAR){NAME[k]=WEAR[k].n;ALLW[k]=WEAR[k].w}
 for(const k in TOOL)NAME[k]=TOOL[k].n;
-/* Разрыв: длительность по размеру, выход ткани по типу */
 const TEAR_TIME={cap:1.2,beanie:1.3,straw:1.5,pirate:1.6,captain:1.4,
  tee:2,long:2.4,jacket:3,hoodie:3,vest:2.2,pants:2.6,shorts:1.6,rolled:2.4,
  boots:1.6,sneakers:1.5,sandals:1.1,work:1.1,mittens:1.3,fingerless:1};
@@ -246,11 +245,27 @@ function dropItem(c){if(!c)return;
  else spawnDropped(c,x,y);
  D.ui()}
 function requestDrop(i){const c=D.inv.takeAt(i);if(!c)return;dropItem(c)}
-/* изъять предмет из мира (для разрывания в руках) */
 function take(it){const i=items.indexOf(it);if(i<0)return null;items.splice(i,1);D.dirty();return{k:it.k,n:it.n||1,w:it.w}}
 function nearestWear(x,y,r){let best=null,bd=r;
  for(const it of items){if(it.hook||!WEAR[it.k])continue;const d=Math.hypot(it.x-x,it.y-y);if(d<bd){bd=d;best=it}}
  return best}
+/* одежда на островах: наведение, поиск, изъятие */
+function islandWearAt(px,py,tol){
+ const w=D.s2w(px,py),wt=tol/D.zoom();let best=null,bd=wt;
+ for(const isl of D.islands())for(let i=0;i<isl.loot.length;i++){const n=isl.loot[i];
+  if(n.taken||!WEAR[n.k])continue;
+  const nx=isl.x+n.ox,ny=isl.y+n.oy,d=Math.hypot(nx-w.x,ny-w.y);
+  if(d<bd){bd=d;best={isl,idx:i,x:nx,y:ny,n}}}
+ return best}
+function nearestIslandWear(x,y,r){let best=null,bd=r;
+ for(const isl of D.islands())for(let i=0;i<isl.loot.length;i++){const n=isl.loot[i];
+  if(n.taken||!WEAR[n.k])continue;
+  const nx=isl.x+n.ox,ny=isl.y+n.oy,d=Math.hypot(nx-x,ny-y);
+  if(d<bd){bd=d;best={isl,idx:i,x:nx,y:ny,n}}}
+ return best}
+function takeIslandWear(isl,idx){
+ const n=isl&&isl.loot[idx];if(!n||n.taken||!WEAR[n.k])return null;
+ n.taken=true;D.dirty();return{k:n.k,n:1,w:n.w||rollWear(n.k)}}
 function collect(it,p){
  p=p||D.me();const bag=D.bagFor(p.id),mine=p.id===meId();if(!bag)return false;
  if(isUnique(it.k)){
@@ -424,6 +439,7 @@ function reset(){items=[];lootTrail=[];IID=0;spawnT=1.2}
 function init(d){if(ready)return true;D=d;ready=true;return true}
 window.RaftLoot={NAME,WEAR,TOOL,icon,init,reset,seedFlow,spawnFlow,simTick,guestTick,trailTick,
  packState,unpackState,requestDrop,dropItem,dropNearPlayer,spawnDropped,netDrop,collect,take,nearestWear,tearInfo,
+ islandWearAt,nearestIslandWear,takeIslandWear,
  itemAt,hookItem,netHook,applyHook,hasActiveHook,hookedFor,islandLootAt,takeIslandLoot,netIslandLoot,
  isWear,isTool,isUnique,rollWear,toolOf:k=>TOOL[k]?TOOL[k].tool:null,
  drawTrail,drawFloating,drawDeck,drawHooked,drawHooks,drawIslandNodes,count:()=>items.length};
