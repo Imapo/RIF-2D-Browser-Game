@@ -1,6 +1,10 @@
 /* ============================================================
    RIF — ЛУТ: ресурсы, одежда (сет аквалангиста), инструменты.
-   window.RaftLoot · одежда на островах тоже рвётся.
+   window.RaftLoot
+   СЕТЬ (гость): dead-reckoning по скорости из пакета + локальный
+   прогноз дрейфа для deck-предметов + мягкая коррекция → лут,
+   который плот толкает, плывёт плавно, без рывков.
+   Бросок крюка у гостя — оптимистично сразу виден локально.
    ============================================================ */
 (function(){
 'use strict';
@@ -188,7 +192,7 @@ function icon(c,k,r,w){
   c.fillStyle='#e8eef2';c.fillRect(r*.9,-r*.26,r*.35,r*.52);
   c.fillStyle='rgba(60,140,200,.5)';c.fillRect(-r*.9,-r*.5,r*.25,r);
  }else if(k==='leaf'){const d=c.createLinearGradient(-r,0,r,0);d.addColorStop(0,'#2f7a2f');d.addColorStop(1,'#7cbf4a');
-  c.fillStyle=d;c.beginPath();c.moveTo(-r*1.4,0);c.quadraticCurveTo(0,-r*1.2,r*1.4,0);c.quadraticCurveTo(0,r*1.2,-r*1.4,0);c.fill();
+  c.fillStyle=d;c.beginPath();c.moveTo(-r*1.4,0);g0(d);c.fill();
   c.strokeStyle='rgba(20,60,20,.7)';c.lineWidth=1.2;c.beginPath();c.moveTo(-r*1.4,0);c.lineTo(r*1.4,0);c.stroke();
  }else if(k==='rope'){c.lineWidth=r*.28;c.strokeStyle='#c9ac72';c.lineCap='round';
   [.85,.5,.18].forEach(m=>{c.beginPath();c.arc(0,0,r*m,0,7);c.stroke()});c.setLineDash([]);
@@ -210,27 +214,29 @@ function icon(c,k,r,w){
  }else if(k==='crate'){c.fillStyle='#a8763f';c.fillRect(-r*.95,-r*.95,r*1.9,r*1.9);c.strokeStyle='#5c3a1c';c.lineWidth=2;c.strokeRect(-r*.95,-r*.95,r*1.9,r*1.9);
   c.lineWidth=1.5;c.beginPath();c.moveTo(-r*.95,-r*.95);c.lineTo(r*.95,r*.95);c.moveTo(r*.95,-r*.95);c.lineTo(-r*.95,r*.95);c.stroke();
  }else if(k==='chest'){c.fillStyle='#6b3f1d';c.beginPath();c.roundRect(-r*1.1,-r*.3,r*2.2,r*1.1,3);c.fill();
-  c.fillStyle='#82502a';c.beginPath();c.moveTo(-r*1.1,-r*.3);c.quadraticCurveTo(0,-r*1.4,r*1.1,-r*.3);c.closePath();c.fill();
+  c.fillStyle='#82502a';c.beginPath();c.moveTo(-r*1.1,-r*.3);c.quadraticCurveTo(0,-r*1.4,r*1.1,-r*.3);g.closePath?0:0;c.closePath();c.fill();
   c.strokeStyle='#c9a23c';c.lineWidth=2.5;[-.6,.6].forEach(m=>{c.beginPath();c.moveTo(m*r,-r*.85);c.lineTo(m*r,r*.8);c.stroke()});
  }else if(k==='barrel'){const d=c.createLinearGradient(-r,0,r,0);d.addColorStop(0,'#8d2f22');d.addColorStop(.4,'#d1553f');d.addColorStop(1,'#6e2218');
   c.fillStyle=d;c.beginPath();c.roundRect(-r*.85,-r*1.05,r*1.7,r*2.1,r*.5);c.fill();
   c.strokeStyle='#333c42';c.lineWidth=2;[-.6,0,.6].forEach(m=>{c.beginPath();c.ellipse(0,m*r,r*.85,r*.18,0,0,7);c.stroke()});
  }
- c.restore()}
+ c.restore();
+ function g0(d){c.quadraticCurveTo(0,-r*1.2,r*1.4,0);c.quadraticCurveTo(0,r*1.2,-r*1.4,0)}
+}
 function bodyFor(k){return CONT[k]?{rad:15,mass:2.2}:isUnique(k)?{rad:13,mass:.9}:{rad:12,mass:1}}
 function pickRes(rare){const e={};let s=0;for(const k in ALLW){if(CONT[k]||isUnique(k))continue;e[k]=ALLW[k]*(rare&&['circuit','net','glass','scrap'].includes(k)?2.5:1);s+=e[k]}let r=Math.random()*s;for(const k in e){if((r-=e[k])<0)return k}return'wood'}
 function pick(){let s=0;for(const k in ALLW)s+=ALLW[k];let r=Math.random()*s;for(const k in ALLW){if((r-=ALLW[k])<0)return k}return'wood'}
 function flowTarget(){const v=D.viewport();return Math.max(7,Math.min(22,Math.round(v.w*v.h/30000)))}
 function flowInterval(){const v=D.viewport(),rs=Math.max(8,D.raftSpeed());return Math.max(.9,Math.min(8,((v.w+2*LOOT_AHEAD)/rs)/flowTarget()))}
 function pushItem(wx,y){const k=pick(),b=bodyFor(k);
- items.push({id:++IID,k,wx,y,x:wx-D.travel(),vx:0,vy:0,rad:b.rad,mass:b.mass,hitCd:0,px:null,py:0,td:0,
+ items.push({id:++IID,k,wx,y,x:wx-D.travel(),vx:0,vy:0,pvx:0,pvy:0,rad:b.rad,mass:b.mass,hitCd:0,px:null,py:0,td:0,
   w:WEAR[k]?rollWear(k):undefined,r:Math.random()*TAU,ph:Math.random()*TAU,hook:false,deck:false,park:false,deckT:0,age:0})}
 function spawnFlow(){const v=D.viewport();pushItem(D.travel()+v.w/2+60+Math.random()*LOOT_AHEAD,D.camY()+(Math.random()*2-1)*(v.h/2+180))}
 function seedFlow(){if(D.net.on()&&!D.net.host())return;const v=D.viewport(),n=flowTarget();
  for(let i=0;i<n;i++)pushItem(D.travel()+(Math.random()*2-1)*(v.w/2+200),D.camY()+(Math.random()*2-1)*(v.h/2+120));
  spawnT=flowInterval()*(.4+Math.random()*.6)}
 function spawnDropped(c,x,y){const deck=D.raftAt(x,y),b=bodyFor(c.k);
- items.push({id:++IID,k:c.k,n:isUnique(c.k)?1:(c.n||1),w:c.w,wx:x+D.travel(),y,x,vx:0,vy:0,rad:b.rad,mass:b.mass,hitCd:0,px:null,py:0,td:0,
+ items.push({id:++IID,k:c.k,n:isUnique(c.k)?1:(c.n||1),w:c.w,wx:x+D.travel(),y,x,vx:0,vy:0,pvx:0,pvy:0,rad:b.rad,mass:b.mass,hitCd:0,px:null,py:0,td:0,
   r:Math.random()*TAU,ph:Math.random()*TAU,hook:false,cd:deck?0:1.2,deck,park:false,deckT:0,age:0});
  D.splash(x,y)}
 function netDrop(k,n,x,y){let w;
@@ -249,7 +255,6 @@ function take(it){const i=items.indexOf(it);if(i<0)return null;items.splice(i,1)
 function nearestWear(x,y,r){let best=null,bd=r;
  for(const it of items){if(it.hook||!WEAR[it.k])continue;const d=Math.hypot(it.x-x,it.y-y);if(d<bd){bd=d;best=it}}
  return best}
-/* одежда на островах: наведение, поиск, изъятие */
 function islandWearAt(px,py,tol){
  const w=D.s2w(px,py),wt=tol/D.zoom();let best=null,bd=wt;
  for(const isl of D.islands())for(let i=0;i<isl.loot.length;i++){const n=isl.loot[i];
@@ -299,12 +304,15 @@ function hasActiveHook(pid){for(const it of items)if(it.hook&&it.hb===pid)return
 function hookedFor(pid){for(const it of items)if(it.hook&&it.hb===pid)return it;return null}
 function applyHook(it,from){if(!it||it.hook)return false;if(hasActiveHook(from))return false;
  it.hook=true;it.hb=from;it.deck=false;it.park=false;it.cd=0;it.deckT=0;return true}
-function hookItem(it){if(it.hook)return false;const me=meId();
+function hookItem(it){
+ if(it.hook)return false;const me=meId();
  if(hasActiveHook(me)){D.toast('Крюк уже занят — сначала подтяни находку');D.sfx('no');return false}
  const mp=D.me();if(Math.hypot(it.x-mp.x,it.y-mp.y)>D.rangeFor(me))return false;
  D.sfx('throw');
- if(D.net.on()&&!D.net.host()){D.net.send('act',{a:'hook',id:it.id,from:me});return true}
- return applyHook(it,me)}
+ /* оптимистично: верёвка и натяг видны сразу, хост подтвердит состоянием */
+ const ok=applyHook(it,me);
+ if(D.net.on()&&!D.net.host())D.net.send('act',{a:'hook',id:it.id,from:me});
+ return ok}
 function netHook(id,from){const it=items.find(i=>i.id===id),p=D.pById(from);if(!it||!p)return false;
  if(Math.hypot(it.x-p.x,it.y-p.y)>D.rangeFor(from)+80)return false;return applyHook(it,from)}
 function islandLootAt(px,py,tol){const w=D.s2w(px,py),worldTol=tol/D.zoom();let best=null,bd=worldTol;
@@ -313,7 +321,7 @@ function islandLootAt(px,py,tol){const w=D.s2w(px,py),worldTol=tol/D.zoom();let 
  return best}
 function takeIslandLoot(isl,idx,byId){byId=byId||meId();const n=isl.loot[idx];if(!n||n.taken)return false;
  n.taken=true;const wx=isl.wx+n.ox,wy=isl.y+n.oy,b=bodyFor(n.k);
- items.push({id:++IID,k:n.k,n:1,w:n.w,wx,y:wy,x:wx-D.travel(),vx:0,vy:0,rad:b.rad,mass:b.mass,hitCd:0,px:null,py:0,td:0,
+ items.push({id:++IID,k:n.k,n:1,w:n.w,wx,y:wy,x:wx-D.travel(),vx:0,vy:0,pvx:0,pvy:0,rad:b.rad,mass:b.mass,hitCd:0,px:null,py:0,td:0,
   r:Math.random()*TAU,ph:Math.random()*TAU,hook:true,hb:byId,deck:false,park:false,deckT:0,age:0,cd:0});
  D.sfx('throw');D.burst(wx,wy,'#dff2fb',5,60,.4);D.dirty();return true}
 function netIslandLoot(id,idx,from){const isl=D.islands().find(i=>i.id===id);
@@ -366,8 +374,19 @@ function simTick(dt,rs,travel){
   if(n<flowTarget()+10)spawnFlow();
   let base=flowInterval();if(n<flowTarget()*.55)base*=.5;else if(n>flowTarget()*1.2)base*=1.8;
   spawnT=base*(.55+Math.random()*.95)}}
-function guestTick(dt,travel){const k=Math.min(1,dt*10);
- for(const it of items){if(typeof it.twx==='number'){it.wx+=(it.twx-it.wx)*k;it.y+=(it.ty-it.y)*k}it.x=it.wx-travel}}
+/* ГОСТЬ: dead-reckoning между пакетами + прогноз дрейфа для deck */
+function guestTick(dt,travel){
+ const rs=D.raftSpeed?D.raftSpeed():0;
+ const k=Math.min(1,dt*3.2);
+ for(const it of items){
+  if(typeof it.twx!=='number')continue;
+  if(it.deck){it.wx+=rs*dt}
+  else{it.wx+=(it.pvx||0)*dt;it.y+=(it.pvy||0)*dt}
+  it.wx+=(it.twx-it.wx)*k;
+  it.y+=(it.ty-it.y)*k;
+  it.x=it.wx-travel;
+ }
+}
 function trailTick(dt,rs){
  for(const it of items){if(it.px==null){it.px=it.x;it.py=it.y;continue}
   const dxr=it.x-it.px,dyr=it.y-it.py;it.px=it.x;it.py=it.y;if(it.deck)continue;
@@ -427,13 +446,15 @@ function drawIslandNodes(g){const t=D.time(),V=D.view?D.view():null;
 function itemAt(px,py,tol){const w=D.s2w(px,py),worldTol=tol/D.zoom();let best=null,bd=worldTol;
  for(const it of items){if(it.hook)continue;const d=Math.hypot(it.x-w.x,it.y-w.y);if(d<bd){bd=d;best=it}}
  return best}
+/* пакет: + скорость (pvx,pvy) для dead-reckoning у гостя */
 function packState(){return items.slice(0,60).map(it=>[it.id,it.k,Math.round(it.wx),Math.round(it.y),+it.r.toFixed(2),
- it.hook?it.hb:0,it.n||0,(it.deck&&!it.hook)?1:0,wearEnc(it.w)])}
+ it.hook?it.hb:0,it.n||0,(it.deck&&!it.hook)?1:0,wearEnc(it.w),
+ Math.round((it.vx||0)*10)/10,Math.round((it.vy||0)*10)/10])}
 function unpackState(arr){if(!Array.isArray(arr))return;const old=new Map(items.map(i=>[i.id,i]));
  items=arr.map(v=>{const o=old.get(v[0]),wx=v[2],y=v[3],b=bodyFor(v[1]),w=wearDec(v[8]);
   if(o){o.wx=wx;o.y=y;o.x=wx-D.travel();o.twx=wx;o.ty=y;o.r=v[4];o.hook=!!v[5];o.hb=v[5]||null;
-   o.n=v[6]||undefined;o.deck=!!v[7]&&!o.hook;if(w)o.w=w;return o}
-  return{id:v[0],k:v[1],wx,y,x:wx-D.travel(),twx:wx,ty:y,vx:0,vy:0,rad:b.rad,mass:b.mass,hitCd:0,px:null,py:0,td:0,w,
+   o.n=v[6]||undefined;o.deck=!!v[7]&&!o.hook;o.pvx=v[9]||0;o.pvy=v[10]||0;if(w)o.w=w;return o}
+  return{id:v[0],k:v[1],wx,y,x:wx-D.travel(),twx:wx,ty:y,vx:0,vy:0,pvx:v[9]||0,pvy:v[10]||0,rad:b.rad,mass:b.mass,hitCd:0,px:null,py:0,td:0,w,
    r:v[4],ph:+v[0]||0,hook:!!v[5],hb:v[5]||null,n:v[6]||undefined,deck:!!v[7],park:false,deckT:0,age:0}})}
 function reset(){items=[];lootTrail=[];IID=0;spawnT=1.2}
 function init(d){if(ready)return true;D=d;ready=true;return true}

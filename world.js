@@ -1,22 +1,23 @@
 /* ============================================================
-   RIF — мир: КАЛЬМАР-ЗАГАДКА + сетевая синхронизация.
-   • Хост авторитетен: во время захвата сам двигает жертву и шлёт
-     абсолютную позицию gp — гость лишь реконсиляется (нет спирали).
-   • Гость: общие часы + буфер снапшотов (интерполяция 120 мс).
-   • События we: spawn/grab/scare/warn/lose/bite/stab — мгновенно.
+   RIF — мир: КАЛЬМАР-ЗАГАДКА, слышащий шаги плота.
+   СЕТЬ (гость): буфер снапшотов + интерполяция + ЭКСТРАПОЛЯЦИЯ
+   по скорости за границей буфера + покадровое сглаживание.
+   Движение непрерывно при любом джиттере/задержке реле.
+   Хост авторитетен; захват тянет жертву сам и шлёт gp.
+   События we: spawn/grab/scare/warn/lose/bite/stab.
    ============================================================ */
 (function(){
 'use strict';
 const TAU=Math.PI*2;
 const TENT_HP=50,SPEAR_DMG=10,BITE_DMG=45,BITE_CD=5,MAW_R=46,GRAB_R=26,MELEE=140,MAX_TENT_LEN=178,HUNT_STAND=150;
 const HEAR_R=620,SRC_R=340,HEAR_ON=.5,HEAR_OFF=.16,HEAR_GRACE=1.2;
-const INTERP=0.12;
+const INTERP=0.15;
 let D=null,ready=false,diff='normal',ui=null,styleDone=false;
 try{const v=localStorage.getItem('rif_threat');if(['calm','normal','storm'].includes(v))diff=v}catch(e){}
 let kr=null,cdHidden=5,hits=[],hitSeq=0,lastHit=0,pushes=[],pushSeq=0;
 let parts=[],shakeReq=0,pin=null;
 let ambientHeat=0,ambientX=0,ambientY=0,noiseFlash=0,earshot=0;
-let GT=0,clockOff=null,buf=[];
+let GT=0,clockOff=null,buf=[],lastVX=0,lastVY=0,lastVA=0;
 const hs=(a,b)=>{const h=Math.sin(a*127.1+b*311.7)*43758.5453;return h-Math.floor(h)};
 const dist=(a,b,c,d)=>Math.hypot(a-c,b-d);
 const clamp=(v,a,b)=>v<a?a:v>b?b:v;
@@ -302,34 +303,48 @@ function visTick(s,dt,full){
  if(s.frv<.002)s.frv=0;
  if(full!==false){depthTick(s,dt);cosmeticTick(s,dt)}
 }
-/* ---------- буфер снапшотов ---------- */
-function snapOf(s){return{t:0,x:s.x,y:s.y,a:s.a,tx:s.tx,ty:s.ty,ext:s.ext,slack:s.slack,conv:s.conv,
+/* ---------- буфер снапшотов: интерполяция + экстраполяция ---------- */
+function snapOf(s){return{x:s.x,y:s.y,a:s.a,tx:s.tx,ty:s.ty,ext:s.ext,slack:s.slack,conv:s.conv,
  angTip:s.angTip,jet:s.jet,z:s.z,reveal:s.reveal,frv:s.frv,tw:s.tw,hurt:s.hurt,breath:s.breath,biteT:s.biteT,
- st:s.st,ph:s.ph,mode:s.mode,fk:s.fk,bl:!!s.blinking,dr:!!s.dragging,vic:s.victim||'',hp:s.hp}}
-function pushBuf(s,tms){const q=snapOf(s);q.t=tms/1000;buf.push(q);if(buf.length>28)buf.shift()}
-function applySnap(q){
- kr.x=q.x;kr.y=q.y;kr.a=q.a;kr.tx=q.tx;kr.ty=q.ty;kr.ext=q.ext;kr.slack=q.slack;kr.conv=q.conv;
- kr.angTip=q.angTip;kr.jet=q.jet;kr.z=q.z;kr.reveal=q.reveal;kr.frv=q.frv;kr.tw=q.tw;kr.hurt=q.hurt;
- kr.breath=q.breath;kr.biteT=q.biteT;kr.st=q.st;kr.ph=q.ph;kr.mode=q.mode;kr.fk=q.fk;
- kr.blinking=q.bl;kr.dragging=q.dr;kr.victim=q.vic||null;kr.hp=q.hp;
- kr.nx=q.x;kr.ny=q.y;kr.na=q.a;kr.ntx=q.tx;kr.nty=q.ty;
+ st:s.st,ph:s.ph,mode:s.mode,fk:s.fk,bl:!!s.blinking,dr:!!s.dragging,vic:s.victim||'',hp:s.hp,t:0}}
+function pushBuf(s,tms){
+ const t=tms/1000;
+ if(buf.length){const p=buf[buf.length-1],ddt=Math.max(1e-3,t-p.t);
+  lastVX=(s.x-p.x)/ddt;lastVY=(s.y-p.y)/ddt;lastVA=angDiff(p.a,s.a)/ddt;
+  /* ограничиваем «взрывы» скорости на телепортах состояний */
+  const mv=Math.hypot(lastVX,lastVY);if(mv>420){lastVX*=420/mv;lastVY*=420/mv}
+  lastVA=clamp(lastVA,-6,6);
+ }
+ const q=snapOf(s);q.t=t;buf.push(q);if(buf.length>40)buf.shift();
 }
-function interpAt(rt){
- if(!kr||!buf.length)return;
- if(rt<=buf[0].t){applySnap(buf[0]);return}
- const last=buf[buf.length-1];
- if(rt>=last.t){applySnap(last);return}
- let i=0;while(i<buf.length-2&&buf[i+1].t<rt)i++;
- const a=buf[i],b=buf[i+1],f=clamp((rt-a.t)/((b.t-a.t)||1),0,1),s=kr;
- s.x=lerp(a.x,b.x,f);s.y=lerp(a.y,b.y,f);s.a=lerpAng(a.a,b.a,f);
- s.tx=lerp(a.tx,b.tx,f);s.ty=lerp(a.ty,b.ty,f);
- s.ext=lerp(a.ext,b.ext,f);s.slack=lerp(a.slack,b.slack,f);s.conv=lerp(a.conv,b.conv,f);
- s.angTip=lerpAng(a.angTip,b.angTip,f);s.jet=lerp(a.jet,b.jet,f);s.z=lerp(a.z,b.z,f);
- s.reveal=lerp(a.reveal,b.reveal,f);s.frv=lerp(a.frv,b.frv,f);s.tw=lerp(a.tw,b.tw,f);
- s.hurt=lerp(a.hurt,b.hurt,f);s.breath=lerp(a.breath,b.breath,f);s.biteT=lerp(a.biteT,b.biteT,f);
+function mixSnap(a,b,f){
+ const o={};
+ o.x=lerp(a.x,b.x,f);o.y=lerp(a.y,b.y,f);o.a=lerpAng(a.a,b.a,f);
+ o.tx=lerp(a.tx,b.tx,f);o.ty=lerp(a.ty,b.ty,f);
+ o.ext=lerp(a.ext,b.ext,f);o.slack=lerp(a.slack,b.slack,f);o.conv=lerp(a.conv,b.conv,f);
+ o.angTip=lerpAng(a.angTip,b.angTip,f);o.jet=lerp(a.jet,b.jet,f);o.z=lerp(a.z,b.z,f);
+ o.reveal=lerp(a.reveal,b.reveal,f);o.frv=lerp(a.frv,b.frv,f);o.tw=lerp(a.tw,b.tw,f);
+ o.hurt=lerp(a.hurt,b.hurt,f);o.breath=lerp(a.breath,b.breath,f);o.biteT=lerp(a.biteT,b.biteT,f);
  const d=f<.5?a:b;
- s.st=d.st;s.ph=d.ph;s.mode=d.mode;s.fk=d.fk;s.blinking=d.bl;s.dragging=d.dr;s.victim=d.vic||null;s.hp=d.hp;
- s.nx=s.x;s.ny=s.y;s.na=s.a;s.ntx=s.tx;s.nty=s.ty;
+ o.st=d.st;o.ph=d.ph;o.mode=d.mode;o.fk=d.fk;o.bl=d.bl;o.dr=d.dr;o.vic=d.vic;o.hp=d.hp;
+ return o;
+}
+function extrap(s,dtE){
+ const o=mixSnap(s,s,0);
+ o.x=s.x+lastVX*dtE;o.y=s.y+lastVY*dtE;o.a=s.a+lastVA*dtE;
+ return o;
+}
+/* целевое состояние на момент rt: внутри буфера — интерполяция,
+   за новейшим снапshotом — экстраполяция по скорости (до 0.5 с) */
+function sampleState(rt){
+ const n=buf.length;if(!n)return null;
+ const last=buf[n-1];
+ if(n===1)return last;
+ if(rt>=last.t){const dtE=clamp(rt-last.t,0,.5);return dtE>0?extrap(last,dtE):last}
+ if(rt<=buf[0].t)return buf[0];
+ let i=n-2;while(i>0&&buf[i].t>rt)i--;
+ const a=buf[i],b=buf[i+1];
+ return mixSnap(a,b,clamp((rt-a.t)/((b.t-a.t)||1),0,1));
 }
 function krakenTick(dt){
  const A=aggr(),sws=swimmers(),t=GT;
@@ -390,7 +405,6 @@ function krakenTick(dt){
    if(!done&&s.ph!=='back'){const v=grabCheck();if(v){startGrab(v);break}}
    if(done)finishFeel();
    break}
-  /* ХОСТ сам двигает жертву (локальную и удалённую) и шлёт gp */
   case 'grab':{
    const v=D.pById(s.victim);if(!v||v.hp<=0){release(false);retract();break}
    s.ext=1;s.slack=0;moveTip(s,v,420,dt);
@@ -463,9 +477,26 @@ function tick(dt){
   noiseFlash=Math.max(0,noiseFlash-dt*2.2);
   const nt=D.time()+(clockOff||0);GT=nt-INTERP;
   if(kr){
-   interpAt(GT);
+   const tgt=sampleState(GT);
+   if(tgt){
+    /* покадровое сглаживание к цели: убирает ступеньки пакетов */
+    const kp=Math.min(1,dt*22),ka=Math.min(1,dt*18),ks=Math.min(1,dt*14);
+    kr.x+=(tgt.x-kr.x)*kp;kr.y+=(tgt.y-kr.y)*kp;
+    kr.a+=angDiff(kr.a,tgt.a)*ka;
+    kr.tx+=(tgt.tx-kr.tx)*kp;kr.ty+=(tgt.ty-kr.ty)*kp;
+    kr.ext+=(tgt.ext-kr.ext)*ks;kr.slack+=(tgt.slack-kr.slack)*ks;
+    kr.conv+=(tgt.conv-kr.conv)*ks;kr.angTip+=angDiff(kr.angTip,tgt.angTip)*ka;
+    kr.jet+=(tgt.jet-kr.jet)*ks;kr.z+=(tgt.z-kr.z)*ks;kr.reveal+=(tgt.reveal-kr.reveal)*ks;
+    kr.frv+=(tgt.frv-kr.frv)*ks;kr.tw+=(tgt.tw-kr.tw)*ks;kr.hurt+=(tgt.hurt-kr.hurt)*ks;
+    kr.breath+=(tgt.breath-kr.breath)*ks;kr.biteT+=(tgt.biteT-kr.biteT)*ks;
+    kr.st=tgt.st;kr.ph=tgt.ph;kr.mode=tgt.mode;kr.fk=tgt.fk;
+    kr.blinking=tgt.bl;kr.dragging=tgt.dr;kr.victim=tgt.vic||null;kr.hp=tgt.hp;
+   }else if(kr.nx!=null){
+    const k=Math.min(1,dt*8);
+    kr.x+=(kr.nx-kr.x)*k;kr.y+=(kr.ny-kr.y)*k;kr.a+=angDiff(kr.a,kr.na)*k;
+    kr.tx+=(kr.ntx-kr.tx)*k;kr.ty+=(kr.nty-kr.ty)*k;
+   }
    visTick(kr,dt,false);
-   /* реконсиляция к абсолютной позиции жертвы от хоста — без спирали */
    if(kr.gp&&kr.gp[0]===D.me().id){
     const m=D.me(),k=Math.min(1,dt*14);
     m.x+=(kr.gp[1]-m.x)*k;m.y+=(kr.gp[2]-m.y)*k;m.vx=0;m.vy=0;
@@ -841,19 +872,15 @@ function applyState(s){
    buf.length=0;
   }
   if((kr.seedInt|0)!==si){kr.seedInt=si;kr.armLen=armLenOf(si)}
-  kr.nx=k[0];kr.ny=k[1];kr.na=k[2];
+  kr.nx=k[0];kr.ny=k[1];kr.na=k[2];kr.ntx=k[6];kr.nty=k[7];
   if(k[3]==='grab'&&kr.st!=='grab'){kr.reveal=0;inkAt(kr.x,kr.y,8,40);buf.length=0}
   kr.st=k[3];
   if(k[4]<kr.hp)kr.hurt=1;
-  kr.hp=k[4];kr.ntx=k[6];kr.nty=k[7];kr.victim=k[8]||null;kr.biteT=(k[9]|0)/10;
+  kr.hp=k[4];kr.victim=k[8]||null;kr.biteT=(k[9]|0)/10;
   kr.fk=k[10]|0;kr.ph=k[11]||null;kr.dragging=!!k[14];kr.mode=k[15]||'tile';
   kr.blinking=!!k[16];kr.z=k[19]/100;kr.frv=k[20]/100;
-  kr.conv=(k[22]!=null?k[22]:Math.round(kr.conv*100))/100;
-  kr.angTip=k[23]!=null?k[23]:kr.angTip;
-  kr.breath=k[24]!=null?k[24]:kr.breath;
-  kr.hurt=Math.max(kr.hurt||0,(k[25]|0)/100);
   pushBuf(kr,s.c!=null?s.c:Math.round(D.time()*1000));
-  if(buf.length===1)applySnap(buf[0]);
+  if(buf.length===1){const q=buf[0];kr.x=q.x;kr.y=q.y;kr.a=q.a;kr.tx=q.tx;kr.ty=q.ty}
  }else{kr=null;buf.length=0}
  if(typeof s.n==='number'&&kr)kr.heat=s.n/100;
  earshot=s.e?1:0;
