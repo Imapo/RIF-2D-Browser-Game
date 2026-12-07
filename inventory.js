@@ -1,9 +1,6 @@
 /* ============================================================
    RIF — ИНВЕНТАРЬ: пояс (1–5 + колесо), рюкзак, гардероб, RGB кожи.
-   window.RaftInv
-   • Пояс и рюкзак — ОДНО хозяйство: крафт видит и забирает из обоих.
-   • Подбор: сначала стопки, потом свободный пояс, потом рюкзак.
-   • Инструмент/оружие работает только в выбранном слоте пояса.
+   window.RaftInv · ПКМ по слоту → D.context(x,y,src,item)
    ============================================================ */
 (function(){
 'use strict';
@@ -27,8 +24,6 @@ const newArr=()=>new Array(SLOTS).fill(null);
 function firstEmpty(b){for(let i=0;i<b.length;i++)if(!b[i])return i;return -1}
 const mkItem=it=>({k:it.k,n:isUniq(it.k)?1:(it.n||1),w:it.w?{c:it.w.c,c2:it.w.c2}:undefined});
 const beltFree=()=>firstEmpty(belt),bagFree=()=>firstEmpty(slots);
-
-/* ---------- ресурсы: пояс + рюкзак как единый запас ---------- */
 function countIn(bag,k){let n=0;if(!bag)return 0;for(const s of bag)if(s&&s.k===k&&!s.w)n+=s.n;return n}
 function countBelt(k){return countIn(belt,k)}
 function countAll(k){return countIn(slots,k)+countIn(belt,k)}
@@ -45,7 +40,6 @@ function addIn(bag,k,n){if(!bag)return n;
  for(let i=0;i<bag.length&&left>0;i++)if(!bag[i]){const p=Math.min(STACK,left);bag[i]={k,n:p};left-=p}
  return left}
 function addItem(bag,it){if(!bag||!it)return 1;const i=firstEmpty(bag);if(i<0)return 1;bag[i]=mkItem(it);return 0}
-/* подбор: стопки → свободный пояс → свободный рюкзак */
 function addAny(it){
  if(!it)return it.n||1;
  if(isUniq(it.k)){
@@ -65,6 +59,20 @@ function placeNew(it,preferBelt){
  const b=firstEmpty(slots);if(b>=0){slots[b]=mkItem(it);changed();return true}
  const i=firstEmpty(belt);if(i>=0){belt[i]=mkItem(it);sel=i;changed();return true}
  return false}
+/* изъятие/возврат для разрывания и контекстного меню */
+function takeFrom(src){
+ if(!src)return null;
+ if(src.type==='grid')return takeAt(src.i);
+ if(src.type==='belt')return takeBelt(src.i);
+ if(src.type==='eq')return dropEquip(src.slot);
+ return null}
+function putBack(it,src){
+ if(!it)return false;
+ if(src&&src.type==='grid'&&!slots[src.i]){slots[src.i]=mkItem(it);changed();return true}
+ if(src&&src.type==='belt'&&!belt[src.i]){belt[src.i]=mkItem(it);changed();return true}
+ if(src&&src.type==='eq'&&!eq[src.slot]&&isWear(it.k)&&wearSlot(it.k)===src.slot){
+  eq[src.slot]={k:it.k,c:(it.w&&it.w.c)||'#c9a45a',c2:it.w&&it.w.c2};changed();return true}
+ return placeNew(it,false)}
 function totalIn(bag){let n=0;if(!bag)return 0;for(const s of bag)if(s)n+=s.n;return n}
 function takeAt(i){const s=slots[i];if(!s)return null;slots[i]=null;changed();return{k:s.k,n:s.n,w:s.w}}
 function takeBelt(i){const s=belt[i];if(!s)return null;belt[i]=null;changed();return{k:s.k,n:s.n,w:s.w}}
@@ -221,14 +229,14 @@ function render(){if(!ui)return;const s=sig();
   ui.belt.forEach((b,i)=>{const it=belt[i];
    b.className='ivSlot belt'+(it?' full':'')+(i===sel?' on':'');
    paintSlot(b,it,null,i+1);
-   b.title=it?nameOf(it.k)+(isTool(it.k)?(i===sel?' — в руках, работает':' — выбери слот '+(i+1)):''):'Пояс '+(i+1)+' — пусто'})}
+   b.title=it?nameOf(it.k)+(isTool(it.k)?(i===sel?' — в руках, работает':' — выбери слот '+(i+1)):'')+'\nПКМ — меню':'Пояс '+(i+1)+' — пусто'})}
  if(open&&s!==lastBagSig){lastBagSig=s;
   ui.grid.forEach((b,i)=>{const it=slots[i];
    b.className='ivSlot'+(it?' full':'')+(it&&isWear(it.k)?' wear':'');
-   paintSlot(b,it,null,null);b.title=it?nameOf(it.k):''});
+   paintSlot(b,it,null,null);b.title=it?nameOf(it.k)+'\nПКМ — меню':''});
   for(const e of EQ){const b=ui.eq[e.k];if(!b)continue;const it=eqItem(e.k);
    b.className='ivSlot eqSlot'+(it?' full':'');paintSlot(b,it,e,null);
-   b.title=it?nameOf(it.k)+' — надето':'Пусто: '+e.n;
+   b.title=(it?nameOf(it.k)+' — надето':'Пусто: '+e.n)+'\nПКМ — меню';
    const lb=ui.eqLb[e.k];if(lb)lb.textContent=it?nameOf(it.k):'—'}
   ui.cnt.textContent=slots.filter(Boolean).length+' / '+SLOTS;syncRgb();renderNear()}}
 function itemOf(src){return src.type==='grid'?slots[src.i]:src.type==='belt'?belt[src.i]:eqItem(src.slot)}
@@ -245,7 +253,7 @@ function targetAt(x,y){const el=document.elementFromPoint(x,y);if(!el)return{typ
   if(d==='give')return{type:'give',id:t.dataset.id,el:t};
   return{type:'world',el:t}}
  return(el.closest&&el.closest('.bagPanel'))?{type:'none'}:{type:'world'}}
-function beginDrag(e,src){const item=itemOf(src);if(!item)return;
+function beginDrag(e,src){if(e.button===2)return;const item=itemOf(src);if(!item)return;
  drag={src,item,x0:e.clientX,y0:e.clientY,moved:false,g:null};e.preventDefault();e.stopPropagation()}
 function moveDrag(e){if(!drag)return;
  if(!drag.moved&&Math.hypot(e.clientX-drag.x0,e.clientY-drag.y0)>7){drag.moved=true;drag.g=ghostShow(drag.item,e.clientX,e.clientY)}
@@ -289,12 +297,20 @@ function endDrag(e){if(!drag)return;const d=drag;drag=null;clearHot();if(d.g)d.g
    if(!it||!isWear(it.k)||wearSlot(it.k)!==t.slot){if(D){D.toast('Вещь не подходит к слоту');D.sfx('no')}return}
    equipFrom(d.src.i)}
   else if(D){D.toast('Сначала сними в рюкзак');D.sfx('no')}}}
+function bindSlot(b,src){
+ b.addEventListener('pointerdown',e=>beginDrag(e,src));
+ b.addEventListener('contextmenu',e=>{
+  e.preventDefault();e.stopPropagation();
+  const it=itemOf(src);
+  if(it&&D&&D.context)D.context(e.clientX,e.clientY,src,it);
+ });
+}
 function build(){
  injectStyle();
  const bar=document.createElement('div');bar.id='hotbar';
  const hs=document.createElement('div');hs.className='hbSlots';const beltBtns=[];
  for(let i=0;i<BELT;i++){const b=document.createElement('button');b.type='button';b.className='ivSlot belt';
-  b.dataset.drop='belt';b.dataset.i=i;b.addEventListener('pointerdown',e=>beginDrag(e,{type:'belt',i}));
+  b.dataset.drop='belt';b.dataset.i=i;bindSlot(b,{type:'belt',i});
   hs.appendChild(b);beltBtns.push(b)}
  const bag=document.createElement('button');bag.id='bagBtn';bag.type='button';bag.textContent='🎒';bag.title='Рюкзак и гардероб (B)';
  bar.appendChild(hs);bar.appendChild(bag);document.body.appendChild(bar);
@@ -311,18 +327,18 @@ function build(){
   '<section class="gridCol"><h5>Рюкзак</h5><div class="bagGrid" id="ivGrid"></div>'+
   '<h5>Передать другу</h5><div class="nearRow" id="ivNear"></div>'+
   '<div class="dropZone" id="ivZone" data-drop="world">🗑 Перетащи сюда или на воду, чтобы выбросить</div>'+
-  '<div class="bagHint">Пояс и рюкзак — общий запас: крафт считает и забирает ресурсы из обоих. Подобранные вещи идут сначала в свободный пояс. 🛠 работает только в выбранном слоте пояса (1–5 или колесо).</div>'+
+  '<div class="bagHint">ПКМ по предмету — меню «Выбросить» / «Разорвать». Пояс и рюкзак — общий запас для крафта. 🛠 работает только в выбранном слоте пояса (1–5 или колесо).</div>'+
   '</section></div>';
  wrap.appendChild(panel);document.body.appendChild(wrap);
  const eqList=panel.querySelector('#ivEq'),eqBtns={},eqLb={};
  for(const e of EQ){const row=document.createElement('div');row.className='eqRow';
   const b=document.createElement('button');b.type='button';b.className='ivSlot eqSlot';
-  b.dataset.drop='eq';b.dataset.slot=e.k;b.addEventListener('pointerdown',ev=>beginDrag(ev,{type:'eq',slot:e.k}));
+  b.dataset.drop='eq';b.dataset.slot=e.k;bindSlot(b,{type:'eq',slot:e.k});
   const lb=document.createElement('div');lb.className='lb';lb.innerHTML=e.n+'<b>—</b>';
   row.appendChild(b);row.appendChild(lb);eqList.appendChild(row);eqBtns[e.k]=b;eqLb[e.k]=lb.querySelector('b')}
  const gridEl=panel.querySelector('#ivGrid'),grid=[];
  for(let i=0;i<SLOTS;i++){const b=document.createElement('button');b.type='button';b.className='ivSlot';
-  b.dataset.drop='grid';b.dataset.i=i;b.addEventListener('pointerdown',e=>beginDrag(e,{type:'grid',i}));
+  b.dataset.drop='grid';b.dataset.i=i;bindSlot(b,{type:'grid',i});
   gridEl.appendChild(b);grid.push(b)}
  const pre=panel.querySelector('#ivPre');
  SKINS.forEach(c=>{const b=document.createElement('button');b.type='button';b.style.background=c;b.title=c;
@@ -352,7 +368,7 @@ function toggle(v){open=(v==null)?!open:!!v;if(!ui)return;
  if(open){lastBagSig='';render();syncRgb()}}
 function init(d){if(ready)return true;D=d;ready=true;build();return true}
 window.RaftInv={init,isReady:()=>ready,size:()=>SLOTS,beltSize:()=>BELT,newArr,slotsArray:()=>slots,getSlots,setSlots,
- getBelt,setBelt,getSel,setSel,selected,toBelt,takeBelt,placeNew,putBelt,beltFree,bagFree,
+ getBelt,setBelt,getSel,setSel,selected,toBelt,takeBelt,placeNew,putBelt,beltFree,bagFree,takeFrom,putBack,
  addIn,addItem,addAny,countIn,countBelt,countAll,takeIn,takeBeltRes,takeAll,totalIn,takeAt,render,setNear,
  getEquip,setEquip,getSkin,setSkin,equipFrom,unequipFirst,dropEquip,
  isWear,wearSlot,open:()=>toggle(true),close:()=>toggle(false),toggle};

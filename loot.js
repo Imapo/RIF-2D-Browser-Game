@@ -1,6 +1,6 @@
 /* ============================================================
    RIF — ЛУТ: ресурсы, одежда (сет аквалангиста), инструменты.
-   window.RaftLoot · киянка — деревянный боёк, не вантуз.
+   window.RaftLoot · tearInfo(k) — время разрыва и выход ткани.
    ============================================================ */
 (function(){
 'use strict';
@@ -37,6 +37,19 @@ const WEAR={
 const TOOL={t_spear:{n:'Примитивное копьё',tool:'spear'},t_hammer:{n:'Деревянная киянка',tool:'hammer'}};
 for(const k in WEAR){NAME[k]=WEAR[k].n;ALLW[k]=WEAR[k].w}
 for(const k in TOOL)NAME[k]=TOOL[k].n;
+/* Разрыв: длительность по размеру, выход ткани по типу */
+const TEAR_TIME={cap:1.2,beanie:1.3,straw:1.5,pirate:1.6,captain:1.4,
+ tee:2,long:2.4,jacket:3,hoodie:3,vest:2.2,pants:2.6,shorts:1.6,rolled:2.4,
+ boots:1.6,sneakers:1.5,sandals:1.1,work:1.1,mittens:1.3,fingerless:1};
+function tearInfo(k){
+ const w=WEAR[k];if(!w)return null;
+ if(w.diver)return{dur:5,min:0,max:0,note:'Резина и неопрен — ткани не будет'};
+ if(w.slot==='shoes')return{dur:TEAR_TIME[w.s]||1.5,min:0,max:0,note:'Обувь ткани не даёт'};
+ if(w.slot==='gloves')return{dur:TEAR_TIME[w.s]||1.1,min:1,max:1,note:'Максимум 1 ткань'};
+ if(w.slot==='hat')return{dur:TEAR_TIME[w.s]||1.4,min:1,max:2,note:'1–2 ткани'};
+ if(w.slot==='top')return{dur:TEAR_TIME[w.s]||2.4,min:1,max:3,note:'1–3 ткани'};
+ if(w.slot==='bottom')return{dur:TEAR_TIME[w.s]||2.2,min:1,max:3,note:'1–3 ткани'};
+ return{dur:2,min:1,max:2,note:'1–2 ткани'}}
 const CLOTH_COLORS=['#d9772b','#c0392b','#3b82c4','#2f8f5b','#e8c24a','#7a4fa0','#e9e6df','#2b2f36','#3b4a63','#8a6a3a','#2fa8e0','#5fd0c8'];
 const LOOT_AHEAD=380,LOOT_BACK=340;
 let D=null,ready=false,items=[],IID=0,spawnT=1.2,lootTrail=[];
@@ -61,7 +74,6 @@ function drawTool(c,k,r){
   c.strokeStyle='rgba(30,40,48,.65)';c.lineWidth=1;c.stroke();
   c.fillStyle='#c0392b';c.beginPath();c.moveTo(-r*1.15,r*.5);c.quadraticCurveTo(-r*1.4,r*.8,-r*1.5,r*.55);c.quadraticCurveTo(-r*1.3,r*.45,-r*1.15,r*.5);c.fill();
  }else{
-  /* КИЯНКА: деревянный цилиндрический боёк поперёк рукояти */
   c.rotate(-.42);
   const hg=c.createLinearGradient(-r*1.15,0,r*.5,0);hg.addColorStop(0,'#6b4a26');hg.addColorStop(.55,'#a9793f');hg.addColorStop(1,'#8a6132');
   c.strokeStyle=hg;c.lineWidth=r*.22;c.beginPath();c.moveTo(-r*1.15,r*.42);c.lineTo(r*.5,-r*.18);c.stroke();
@@ -234,6 +246,11 @@ function dropItem(c){if(!c)return;
  else spawnDropped(c,x,y);
  D.ui()}
 function requestDrop(i){const c=D.inv.takeAt(i);if(!c)return;dropItem(c)}
+/* изъять предмет из мира (для разрывания в руках) */
+function take(it){const i=items.indexOf(it);if(i<0)return null;items.splice(i,1);D.dirty();return{k:it.k,n:it.n||1,w:it.w}}
+function nearestWear(x,y,r){let best=null,bd=r;
+ for(const it of items){if(it.hook||!WEAR[it.k])continue;const d=Math.hypot(it.x-x,it.y-y);if(d<bd){bd=d;best=it}}
+ return best}
 function collect(it,p){
  p=p||D.me();const bag=D.bagFor(p.id),mine=p.id===meId();if(!bag)return false;
  if(isUnique(it.k)){
@@ -406,7 +423,7 @@ function unpackState(arr){if(!Array.isArray(arr))return;const old=new Map(items.
 function reset(){items=[];lootTrail=[];IID=0;spawnT=1.2}
 function init(d){if(ready)return true;D=d;ready=true;return true}
 window.RaftLoot={NAME,WEAR,TOOL,icon,init,reset,seedFlow,spawnFlow,simTick,guestTick,trailTick,
- packState,unpackState,requestDrop,dropItem,dropNearPlayer,spawnDropped,netDrop,collect,
+ packState,unpackState,requestDrop,dropItem,dropNearPlayer,spawnDropped,netDrop,collect,take,nearestWear,tearInfo,
  itemAt,hookItem,netHook,applyHook,hasActiveHook,hookedFor,islandLootAt,takeIslandLoot,netIslandLoot,
  isWear,isTool,isUnique,rollWear,toolOf:k=>TOOL[k]?TOOL[k].tool:null,
  drawTrail,drawFloating,drawDeck,drawHooked,drawHooks,drawIslandNodes,count:()=>items.length};
