@@ -59,6 +59,7 @@ function route(m,code){
    case 'give':D.actGive(d.from,d.to,d.k,d.n,d.w,d.belt);break;
    case 'drop':D.actDrop(d.k,d.n,+d.x||0,+d.y||0);break;
    case 'iloot':D.actIslandLoot(d.id|0,d.idx|0,d.from);break;
+   case 'itear':D.actIslandTear(d.id|0,d.idx|0,!!d.back);break;
    case 'noise':D.actNoise(+d.x||0,+d.y||0,+d.n||0);break;
    case 'strike':D.actStrike(d.from,+d.x||0,+d.y||0);break}
   return}}

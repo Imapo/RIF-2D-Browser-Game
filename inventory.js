@@ -1,17 +1,18 @@
 /* ============================================================
-   RIF — ИНВЕНТАРЬ: пояс (1–5 + колесо), рюкзак, гардероб, RGB кожи.
-   window.RaftInv · ПКМ по слоту → D.context(x,y,src,item)
+   RIF — ИНВЕНТАРЬ: пояс (1–5 + колесо), рюкзак-окно.
+   Окно перетаскивается за заголовок, масштабируется кнопками −/+
+   и тянется за угол; геометрия запоминается.
    ============================================================ */
 (function(){
 'use strict';
-const SLOTS=24,BELT=5,STACK=99;
+const SLOTS=24,BELT=5,STACK=99,GK='rif_bag_geom';
 const EQ=[{k:'hat',n:'Голова',ik:'w_hat_cap'},{k:'top',n:'Верх',ik:'w_top_tee'},
  {k:'bottom',n:'Низ',ik:'w_bot_pants'},{k:'shoes',n:'Обувь',ik:'w_shoes_boots'},{k:'gloves',n:'Руки',ik:'w_gloves_work'}];
 const SKINS=['#fde3cf','#f3cfa6','#e2ae82','#c58a58','#94623c','#603d27'];
 let D=null,ready=false,open=false;
 let slots=new Array(SLOTS).fill(null),belt=new Array(BELT).fill(null),sel=0;
 let eq={hat:null,top:null,bottom:null,shoes:null,gloves:null},rgb={r:243,g:207,b:166};
-let ui=null,drag=null,lastSig='',lastBagSig='',near=[];
+let ui=null,drag=null,winDrag=null,lastSig='',lastBagSig='',near=[],geom=null;
 const isWear=k=>!!(D&&D.isWear&&D.isWear(k)),isTool=k=>!!(D&&D.isTool&&D.isTool(k));
 const isUniq=k=>isWear(k)||isTool(k);
 const wearSlot=k=>({hat:'hat',top:'top',bot:'bottom',shoes:'shoes',gloves:'gloves'})[k.split('_')[1]]||null;
@@ -59,7 +60,6 @@ function placeNew(it,preferBelt){
  const b=firstEmpty(slots);if(b>=0){slots[b]=mkItem(it);changed();return true}
  const i=firstEmpty(belt);if(i>=0){belt[i]=mkItem(it);sel=i;changed();return true}
  return false}
-/* изъятие/возврат для разрывания и контекстного меню */
 function takeFrom(src){
  if(!src)return null;
  if(src.type==='grid')return takeAt(src.i);
@@ -147,57 +147,71 @@ function injectStyle(){if(document.getElementById('invStyle'))return;
 #bagModal{position:fixed;left:50%;bottom:calc(var(--invH) + 14px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);
  width:min(760px,calc(100vw - 16px));z-index:13;display:none;pointer-events:none;background:none}
 #bagModal.open{display:block}
-.bagPanel{pointer-events:auto;max-height:min(60dvh,460px);display:flex;flex-direction:column;overflow:hidden;border-radius:18px;
+.bagPanel{--ivS:1;position:relative;pointer-events:auto;max-height:min(60dvh,460px);display:flex;flex-direction:column;overflow:hidden;
+ border-radius:calc(18px*var(--ivS));
  background:linear-gradient(158deg,rgba(19,58,84,.94),rgba(7,28,45,.96) 55%,rgba(11,44,66,.94));color:#f2fbff;
  border:1px solid rgba(255,255,255,.22);box-shadow:0 20px 50px rgba(0,10,22,.5),inset 0 1px 0 rgba(255,255,255,.16);backdrop-filter:blur(14px) saturate(170%)}
-.bagHead{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid rgba(255,255,255,.16)}
-.bagHead h3{margin:0;font-size:14px;flex:1}
-.bagHead .cnt{font-size:10.5px;color:#cfe4ef;border:1px solid rgba(255,255,255,.24);border-radius:20px;padding:2px 8px}
-.bagHead button{width:28px;height:28px;border-radius:9px;border:1px solid rgba(255,255,255,.26);background:rgba(255,255,255,.14);color:#fff;cursor:pointer}
-.bagBody{display:flex;gap:10px;padding:10px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#e0922f rgba(255,255,255,.12)}
+.bagHead{display:flex;align-items:center;gap:calc(8px*var(--ivS));padding:calc(9px*var(--ivS)) calc(12px*var(--ivS));
+ border-bottom:1px solid rgba(255,255,255,.16);cursor:move;touch-action:none;user-select:none}
+.bagHead h3{margin:0;font-size:calc(14px*var(--ivS));flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.bagHead .cnt{font-size:calc(10.5px*var(--ivS));color:#cfe4ef;border:1px solid rgba(255,255,255,.24);border-radius:20px;padding:2px 8px;pointer-events:none}
+.winCtl{display:flex;align-items:center;gap:3px}
+.winCtl button,.bagHead .x{width:calc(26px*var(--ivS));height:calc(26px*var(--ivS));min-width:calc(26px*var(--ivS));
+ border-radius:8px;border:1px solid rgba(255,255,255,.26);background:rgba(255,255,255,.14);color:#fff;cursor:pointer;
+ font-size:calc(13px*var(--ivS));line-height:1;display:flex;align-items:center;justify-content:center;padding:0}
+.winCtl button:hover,.bagHead .x:hover{background:rgba(255,196,107,.28);border-color:rgba(255,196,107,.6)}
+.winCtl .sv{font:700 calc(10px*var(--ivS)) ui-monospace,monospace;color:#cfe4ef;min-width:calc(34px*var(--ivS));text-align:center;pointer-events:none}
+.bagResize{position:absolute;right:0;bottom:0;width:calc(20px*var(--ivS));height:calc(20px*var(--ivS));cursor:nwse-resize;touch-action:none;
+ background:linear-gradient(135deg,transparent 46%,rgba(255,196,107,.75) 46%,rgba(255,196,107,.75) 56%,transparent 56%,transparent 66%,rgba(255,196,107,.55) 66%,rgba(255,196,107,.55) 76%,transparent 76%);
+ border-bottom-right-radius:calc(16px*var(--ivS))}
+.bagResize:hover{background:linear-gradient(135deg,transparent 40%,rgba(255,214,160,.95) 40%,rgba(255,214,160,.95) 52%,transparent 52%,transparent 62%,rgba(255,214,160,.8) 62%,rgba(255,214,160,.8) 74%,transparent 74%)}
+.bagBody{display:flex;gap:calc(10px*var(--ivS));padding:calc(10px*var(--ivS));overflow-y:auto;scrollbar-width:thin;scrollbar-color:#e0922f rgba(255,255,255,.12)}
 .bagBody::-webkit-scrollbar{width:9px}
 .bagBody::-webkit-scrollbar-track{background:rgba(255,255,255,.1);border-radius:5px}
 .bagBody::-webkit-scrollbar-thumb{background:linear-gradient(180deg,#ffc46b,#e0922f);border-radius:5px;border:1px solid rgba(255,255,255,.2)}
-.eqCol{flex:0 0 190px;display:flex;flex-direction:column;gap:7px}
-.eqCol h5,.gridCol h5{margin:0 0 2px;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:#9fd8e8}
-.eqList{display:flex;flex-direction:column;gap:5px}
-.eqRow{display:flex;align-items:center;gap:7px}
-.eqRow .lb{font-size:10px;color:#cfe4ef;flex:1;min-width:0}
-.eqRow .lb b{display:block;color:#fff;font-size:10.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.eqSlot{width:42px;height:42px;min-width:42px}
-.skinBox{border:1px solid rgba(255,255,255,.18);border-radius:12px;padding:9px;background:linear-gradient(160deg,rgba(255,255,255,.1),rgba(255,255,255,.03))}
-.rgbRow{display:flex;align-items:center;gap:7px;margin-top:5px}
-.rgbRow .ch{width:14px;font:800 11px ui-monospace,monospace;text-align:center}
+.eqCol{flex:0 0 calc(190px*var(--ivS));display:flex;flex-direction:column;gap:calc(7px*var(--ivS))}
+.eqCol h5,.gridCol h5{margin:0 0 2px;font-size:calc(10.5px*var(--ivS));letter-spacing:.06em;text-transform:uppercase;color:#9fd8e8}
+.eqList{display:flex;flex-direction:column;gap:calc(5px*var(--ivS))}
+.eqRow{display:flex;align-items:center;gap:calc(7px*var(--ivS))}
+.eqRow .lb{font-size:calc(10px*var(--ivS));color:#cfe4ef;flex:1;min-width:0}
+.eqRow .lb b{display:block;color:#fff;font-size:calc(10.5px*var(--ivS));font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bagPanel .ivSlot{width:calc(46px*var(--ivS));height:calc(46px*var(--ivS));min-width:calc(46px*var(--ivS));border-radius:calc(13px*var(--ivS))}
+.bagPanel .ivSlot canvas{width:calc(34px*var(--ivS))!important;height:calc(34px*var(--ivS))!important}
+.bagPanel .eqSlot{width:calc(42px*var(--ivS));height:calc(42px*var(--ivS));min-width:calc(42px*var(--ivS))}
+.bagPanel .ivN{font-size:calc(10px*var(--ivS))}
+.bagPanel .ivTool{font-size:calc(9px*var(--ivS))}
+.skinBox{border:1px solid rgba(255,255,255,.18);border-radius:calc(12px*var(--ivS));padding:calc(9px*var(--ivS));background:linear-gradient(160deg,rgba(255,255,255,.1),rgba(255,255,255,.03))}
+.rgbRow{display:flex;align-items:center;gap:calc(7px*var(--ivS));margin-top:calc(5px*var(--ivS))}
+.rgbRow .ch{width:calc(14px*var(--ivS));font:800 calc(11px*var(--ivS)) ui-monospace,monospace;text-align:center}
 .rgbRow .ch.r{color:#ff8a7a}.rgbRow .ch.g{color:#8ff0bb}.rgbRow .ch.b{color:#8fd0ff}
-.rgbRow .num{width:30px;text-align:right;font:600 10.5px ui-monospace,monospace;color:#e6f3fa}
-.rgb{flex:1;min-width:0;height:18px;-webkit-appearance:none;appearance:none;background:transparent;cursor:pointer;margin:0}
+.rgbRow .num{width:calc(30px*var(--ivS));text-align:right;font:600 calc(10.5px*var(--ivS)) ui-monospace,monospace;color:#e6f3fa}
+.rgb{flex:1;min-width:0;height:calc(18px*var(--ivS));-webkit-appearance:none;appearance:none;background:transparent;cursor:pointer;margin:0}
 .rgb::-webkit-slider-runnable-track{height:7px;border-radius:4px;background:linear-gradient(90deg,var(--g0),var(--g1));border:1px solid rgba(255,255,255,.22)}
 .rgb::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;margin-top:-5px;border-radius:50%;background:#fff;border:2px solid var(--tc)}
 .rgb::-moz-range-track{height:7px;border-radius:4px;background:linear-gradient(90deg,var(--g0),var(--g1))}
 .rgb::-moz-range-thumb{width:13px;height:13px;border-radius:50%;background:#fff;border:2px solid var(--tc)}
 .rgb.r{--tc:#d9483c}.rgb.g{--tc:#2f8f5b}.rgb.b{--tc:#2fa8e0}
-.skinRow{display:flex;align-items:center;gap:7px;margin-top:8px;font:600 11px ui-monospace,monospace;color:#e6f3fa}
-.skinPrev{width:26px;height:26px;border-radius:8px;border:1px solid rgba(255,255,255,.45)}
-.skinPresets{display:flex;gap:4px;margin-top:7px;flex-wrap:wrap}
-.skinPresets button{width:20px;height:20px;border-radius:6px;border:1px solid rgba(255,255,255,.35);cursor:pointer;padding:0}
-.gridCol{flex:1;min-width:0;display:flex;flex-direction:column;gap:7px}
-.bagGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:5px}
-.bagGrid .ivSlot{width:100%;min-width:0;height:44px}
+.skinRow{display:flex;align-items:center;gap:calc(7px*var(--ivS));margin-top:calc(8px*var(--ivS));font:600 calc(11px*var(--ivS)) ui-monospace,monospace;color:#e6f3fa}
+.skinPrev{width:calc(26px*var(--ivS));height:calc(26px*var(--ivS));border-radius:8px;border:1px solid rgba(255,255,255,.45)}
+.skinPresets{display:flex;gap:4px;margin-top:calc(7px*var(--ivS));flex-wrap:wrap}
+.skinPresets button{width:calc(20px*var(--ivS));height:calc(20px*var(--ivS));border-radius:6px;border:1px solid rgba(255,255,255,.35);cursor:pointer;padding:0}
+.gridCol{flex:1;min-width:0;display:flex;flex-direction:column;gap:calc(7px*var(--ivS))}
+.bagGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(calc(44px*var(--ivS)),1fr));gap:calc(5px*var(--ivS))}
+.bagGrid .ivSlot{width:100%;min-width:0;height:calc(44px*var(--ivS))}
 .nearRow{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
-.nearChip{border:1px dashed rgba(143,224,255,.6);border-radius:10px;padding:5px 9px;font-size:10.5px;color:#dcecf5;background:rgba(47,168,224,.14)}
+.nearChip{border:1px dashed rgba(143,224,255,.6);border-radius:10px;padding:5px 9px;font-size:calc(10.5px*var(--ivS));color:#dcecf5;background:rgba(47,168,224,.14)}
 .nearChip.hot{background:rgba(47,168,224,.34);border-color:#8fe0ff}
-.dropZone{border:1px dashed rgba(255,138,122,.6);border-radius:11px;padding:8px;text-align:center;font-size:10.5px;color:#ffd9d3;background:rgba(217,72,60,.14)}
+.dropZone{border:1px dashed rgba(255,138,122,.6);border-radius:calc(11px*var(--ivS));padding:calc(8px*var(--ivS));text-align:center;font-size:calc(10.5px*var(--ivS));color:#ffd9d3;background:rgba(217,72,60,.14)}
 .dropZone.hot{background:rgba(217,72,60,.3);border-color:#ff8a7a}
-.bagHint{font-size:10px;color:#bcd8e6;line-height:1.4}
+.bagHint{font-size:calc(10px*var(--ivS));color:#bcd8e6;line-height:1.4}
 #dragGhost{position:fixed;z-index:80;pointer-events:none;display:none;width:44px;height:44px;border-radius:12px;align-items:center;justify-content:center;
  background:linear-gradient(150deg,rgba(255,255,255,.85),rgba(255,214,160,.6));border:1px solid #ffc46b;box-shadow:0 12px 26px rgba(0,20,40,.5);transform:translate(-50%,-50%) rotate(-4deg)}
 #dragGhost.on{display:flex}
-@media (max-width:720px){#bagModal{width:calc(100vw - 12px)}.bagPanel{max-height:min(66dvh,460px)}
- .bagBody{flex-direction:column;gap:8px}.eqCol{flex:0 0 auto}
+@media (max-width:720px){#bagModal{width:calc(100vw - 12px)}
+ .bagBody{flex-direction:column}.eqCol{flex:0 0 auto}
  .eqList{flex-direction:row;overflow-x:auto;padding-bottom:3px}
- .eqRow{flex-direction:column;gap:2px;min-width:56px}.eqRow .lb{font-size:9px;text-align:center}.eqRow .lb b{display:none}
+ .eqRow{flex-direction:column;gap:2px;min-width:calc(56px*var(--ivS))}.eqRow .lb{font-size:calc(9px*var(--ivS));text-align:center}.eqRow .lb b{display:none}
  .bagHint{display:none}}
-@media (max-width:420px){.ivSlot{width:42px;height:42px;min-width:42px}.ivSlot canvas{width:30px!important;height:30px!important}#bagBtn{width:42px;height:42px}}
 `;document.head.appendChild(st)}
 function grayify(cv){const c=cv.getContext('2d'),im=c.getImageData(0,0,cv.width,cv.height),d=im.data;
  for(let i=0;i<d.length;i+=4){if(!d[i+3])continue;const y=d[i]*.299+d[i+1]*.587+d[i+2]*.114,v=Math.min(255,y*.8+40);d[i]=d[i+1]=d[i+2]=v}
@@ -229,7 +243,7 @@ function render(){if(!ui)return;const s=sig();
   ui.belt.forEach((b,i)=>{const it=belt[i];
    b.className='ivSlot belt'+(it?' full':'')+(i===sel?' on':'');
    paintSlot(b,it,null,i+1);
-   b.title=it?nameOf(it.k)+(isTool(it.k)?(i===sel?' — в руках, работает':' — выбери слот '+(i+1)):'')+'\nПКМ — меню':'Пояс '+(i+1)+' — пусто'})}
+   b.title=it?nameOf(it.k)+(isWear(it.k)?(i===sel?' — выбрана, держи G чтобы разорвать':' — выбери слот '+(i+1)):(isTool(it.k)?(i===sel?' — в руках, работает':' — выбери слот '+(i+1)):''))+'\nПКМ — меню':'Пояс '+(i+1)+' — пусто'})}
  if(open&&s!==lastBagSig){lastBagSig=s;
   ui.grid.forEach((b,i)=>{const it=slots[i];
    b.className='ivSlot'+(it?' full':'')+(it&&isWear(it.k)?' wear':'');
@@ -239,6 +253,47 @@ function render(){if(!ui)return;const s=sig();
    b.title=(it?nameOf(it.k)+' — надето':'Пусто: '+e.n)+'\nПКМ — меню';
    const lb=ui.eqLb[e.k];if(lb)lb.textContent=it?nameOf(it.k):'—'}
   ui.cnt.textContent=slots.filter(Boolean).length+' / '+SLOTS;syncRgb();renderNear()}}
+/* ---------- геометрия окна ---------- */
+function loadGeom(){try{const g=JSON.parse(localStorage.getItem(GK)||'null');
+ if(g&&typeof g==='object')geom={x:g.x,y:g.y,w:g.w,h:g.h,s:g.s}}catch(e){}}
+function saveGeom(){try{localStorage.setItem(GK,JSON.stringify(geom||{}))}catch(e){}}
+function applyGeom(){
+ if(!ui)return;
+ const s=clamp((geom&&geom.s)||1,.7,1.7);
+ ui.panel.style.setProperty('--ivS',s);
+ ui.sval.textContent=Math.round(s*100)+'%';
+ const W=innerWidth,H=innerHeight;
+ if(geom&&geom.x!=null&&geom.y!=null){
+  const ww=clamp(geom.w||760,300,Math.max(300,W-12));
+  ui.wrap.style.width=ww+'px';
+  ui.wrap.style.left=clamp(geom.x,4,Math.max(4,W-ww-4))+'px';
+  ui.wrap.style.top=clamp(geom.y,4,Math.max(4,H-70))+'px';
+  ui.wrap.style.bottom='auto';ui.wrap.style.transform='none';
+  ui.panel.style.maxHeight=clamp(geom.h||440,180,Math.max(180,H-20))+'px';
+ }else{
+  ui.wrap.style.width='';ui.wrap.style.left='';ui.wrap.style.top='';
+  ui.wrap.style.bottom='';ui.wrap.style.transform='';ui.panel.style.maxHeight='';
+ }
+}
+function beginWin(e,mode){
+ if(!ui)return;
+ const r=ui.panel.getBoundingClientRect();
+ geom=geom||{};
+ if(geom.x==null){geom.x=r.left;geom.y=r.top}
+ if(!geom.w)geom.w=r.width;
+ if(!geom.h)geom.h=r.height;
+ winDrag={mode,px:e.clientX,py:e.clientY,x:geom.x,y:geom.y,w:geom.w,h:geom.h};
+ try{e.currentTarget.setPointerCapture(e.pointerId)}catch(err){}
+ e.preventDefault();e.stopPropagation()}
+function moveWin(e){
+ if(!winDrag)return;
+ const dx=e.clientX-winDrag.px,dy=e.clientY-winDrag.py;
+ if(winDrag.mode==='move'){geom.x=winDrag.x+dx;geom.y=winDrag.y+dy}
+ else{geom.w=Math.max(300,winDrag.w+dx);geom.h=Math.max(180,winDrag.h+dy)}
+ applyGeom()}
+function endWin(){if(!winDrag)return;winDrag=null;saveGeom()}
+function scaleBy(d){geom=geom||{};geom.s=clamp((geom.s||1)+d,.7,1.7);applyGeom();saveGeom()}
+function dock(){geom=null;saveGeom();applyGeom()}
 function itemOf(src){return src.type==='grid'?slots[src.i]:src.type==='belt'?belt[src.i]:eqItem(src.slot)}
 function ghostShow(item,x,y){let g=document.getElementById('dragGhost');
  if(!g){g=document.createElement('div');g.id='dragGhost';document.body.appendChild(g)}
@@ -253,7 +308,7 @@ function targetAt(x,y){const el=document.elementFromPoint(x,y);if(!el)return{typ
   if(d==='give')return{type:'give',id:t.dataset.id,el:t};
   return{type:'world',el:t}}
  return(el.closest&&el.closest('.bagPanel'))?{type:'none'}:{type:'world'}}
-function beginDrag(e,src){if(e.button===2)return;const item=itemOf(src);if(!item)return;
+function beginDrag(e,src){if(e.button===2||winDrag)return;const item=itemOf(src);if(!item)return;
  drag={src,item,x0:e.clientX,y0:e.clientY,moved:false,g:null};e.preventDefault();e.stopPropagation()}
 function moveDrag(e){if(!drag)return;
  if(!drag.moved&&Math.hypot(e.clientX-drag.x0,e.clientY-drag.y0)>7){drag.moved=true;drag.g=ghostShow(drag.item,e.clientX,e.clientY)}
@@ -279,15 +334,11 @@ function endDrag(e){if(!drag)return;const d=drag;drag=null;clearHot();if(d.g)d.g
   else unequipFirst(d.src.slot);return}
  const t=targetAt(e.clientX,e.clientY);
  if(t.type==='none')return;
- if(t.type==='give'){let it=null;
-  if(d.src.type==='grid')it=takeAt(d.src.i);
-  else if(d.src.type==='belt')it=takeBelt(d.src.i);
-  else it=dropEquip(d.src.slot);
+ if(t.type==='give'){const it=takeFrom(d.src);
   if(it&&D&&D.give)D.give(t.id,it,d.src.type==='belt');return}
  if(t.type==='world'){
   if(d.src.type==='grid'){if(D)D.requestDrop(d.src.i)}
-  else if(d.src.type==='belt'){const it=takeBelt(d.src.i);if(it&&D&&D.dropItem)D.dropItem(it)}
-  else{const it=dropEquip(d.src.slot);if(it&&D&&D.dropItem)D.dropItem(it)}return}
+  else{const it=takeFrom(d.src);if(it&&D&&D.dropItem)D.dropItem(it)}return}
  if(t.type==='grid'||t.type==='belt'){
   if(d.src.type==='eq'){if(t.type==='grid')unequipTo(d.src.slot,t.i);
    else if(D){D.toast('Сначала сними в рюкзак');D.sfx('no')}}
@@ -302,11 +353,9 @@ function bindSlot(b,src){
  b.addEventListener('contextmenu',e=>{
   e.preventDefault();e.stopPropagation();
   const it=itemOf(src);
-  if(it&&D&&D.context)D.context(e.clientX,e.clientY,src,it);
- });
-}
+  if(it&&D&&D.context)D.context(e.clientX,e.clientY,src,it)})}
 function build(){
- injectStyle();
+ injectStyle();loadGeom();
  const bar=document.createElement('div');bar.id='hotbar';
  const hs=document.createElement('div');hs.className='hbSlots';const beltBtns=[];
  for(let i=0;i<BELT;i++){const b=document.createElement('button');b.type='button';b.className='ivSlot belt';
@@ -316,7 +365,11 @@ function build(){
  bar.appendChild(hs);bar.appendChild(bag);document.body.appendChild(bar);
  const wrap=document.createElement('div');wrap.id='bagModal';
  const panel=document.createElement('div');panel.className='bagPanel';
- panel.innerHTML='<div class="bagHead"><h3>🎒 Рюкзак и гардероб</h3><span class="cnt" id="ivCnt">0 / '+SLOTS+'</span><button type="button" id="ivClose">✕</button></div>'+
+ panel.innerHTML='<div class="bagHead" id="ivHead" title="Потяни заголовок, чтобы переместить окно"><h3>🎒 Рюкзак и гардероб</h3>'+
+  '<span class="cnt" id="ivCnt">0 / '+SLOTS+'</span>'+
+  '<div class="winCtl"><button type="button" id="ivSm" title="Уменьшить">−</button><span class="sv" id="ivSv">100%</span>'+
+  '<button type="button" id="ivSp" title="Увеличить">+</button><button type="button" id="ivDock" title="Вернуть окно на место">⤓</button></div>'+
+  '<button type="button" class="x" id="ivClose" title="Закрыть">✕</button></div>'+
   '<div class="bagBody"><aside class="eqCol"><h5>Надето</h5><div class="eqList" id="ivEq"></div>'+
   '<div class="skinBox"><h5 style="width:100%">Цвет кожи · RGB</h5>'+
   '<div class="rgbRow"><span class="ch r">R</span><input class="rgb r" id="ivR" type="range" min="0" max="255" value="243"><span class="num" id="ivRn">243</span></div>'+
@@ -327,9 +380,10 @@ function build(){
   '<section class="gridCol"><h5>Рюкзак</h5><div class="bagGrid" id="ivGrid"></div>'+
   '<h5>Передать другу</h5><div class="nearRow" id="ivNear"></div>'+
   '<div class="dropZone" id="ivZone" data-drop="world">🗑 Перетащи сюда или на воду, чтобы выбросить</div>'+
-  '<div class="bagHint">ПКМ по предмету — меню «Выбросить» / «Разорвать». Пояс и рюкзак — общий запас для крафта. 🛠 работает только в выбранном слоте пояса (1–5 или колесо).</div>'+
-  '</section></div>';
+  '<div class="bagHint">ПКМ по предмету — меню. Пояс и рюкзак — общий запас для крафта. Одежду в выбранном слоте пояса можно разорвать, удерживая G. Окно тянется за угол и масштабируется кнопками −/+.</div>'+
+  '</section></div><div class="bagResize" id="ivResize" title="Потяни, чтобы изменить размер"></div>';
  wrap.appendChild(panel);document.body.appendChild(wrap);
+ const head=panel.querySelector('#ivHead'),resize=panel.querySelector('#ivResize');
  const eqList=panel.querySelector('#ivEq'),eqBtns={},eqLb={};
  for(const e of EQ){const row=document.createElement('div');row.className='eqRow';
   const b=document.createElement('button');b.type='button';b.className='ivSlot eqSlot';
@@ -345,14 +399,28 @@ function build(){
   b.onclick=()=>{setSkin(c);if(D)D.sfx('up')};pre.appendChild(b)});
  ui={bar,belt:beltBtns,bag,wrap,panel,grid,eq:eqBtns,eqLb,near:panel.querySelector('#ivNear'),
   cnt:panel.querySelector('#ivCnt'),hex:panel.querySelector('#ivHex'),prev:panel.querySelector('#ivPrev'),zone:panel.querySelector('#ivZone'),
+  sval:panel.querySelector('#ivSv'),
   r:panel.querySelector('#ivR'),g:panel.querySelector('#ivG'),b:panel.querySelector('#ivB'),
   rn:panel.querySelector('#ivRn'),gn:panel.querySelector('#ivGn'),bn:panel.querySelector('#ivBn')};
  const onRgb=()=>{rgb={r:clamp(parseInt(ui.r.value,10)||0,0,255),g:clamp(parseInt(ui.g.value,10)||0,0,255),b:clamp(parseInt(ui.b.value,10)||0,0,255)};syncRgb();changed()};
  ui.r.oninput=onRgb;ui.g.oninput=onRgb;ui.b.oninput=onRgb;
  bag.onclick=()=>toggle();panel.querySelector('#ivClose').onclick=()=>toggle(false);
+ panel.querySelector('#ivSm').onclick=()=>scaleBy(-.1);
+ panel.querySelector('#ivSp').onclick=()=>scaleBy(.1);
+ panel.querySelector('#ivDock').onclick=()=>{dock();if(D)D.toast('Окно вернулось на место')};
+ head.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;beginWin(e,'move')});
+ head.addEventListener('pointermove',moveWin);
+ head.addEventListener('pointerup',endWin);
+ head.addEventListener('pointercancel',endWin);
+ head.addEventListener('dblclick',e=>{if(e.target.closest('button'))return;dock()});
+ resize.addEventListener('pointerdown',e=>beginWin(e,'size'));
+ resize.addEventListener('pointermove',moveWin);
+ resize.addEventListener('pointerup',endWin);
+ resize.addEventListener('pointercancel',endWin);
  document.addEventListener('pointermove',moveDrag,{passive:true});
  document.addEventListener('pointerup',endDrag);
  document.addEventListener('pointercancel',()=>{if(drag){if(drag.g)drag.g.classList.remove('on');drag=null;clearHot()}});
+ addEventListener('resize',applyGeom);
  addEventListener('keydown',e=>{
   if(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))return;
   if(e.code==='Escape'&&open)toggle(false);
@@ -362,10 +430,10 @@ function build(){
   if(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))return;
   if(open&&e.target.closest&&e.target.closest('.bagPanel'))return;
   if(Math.abs(e.deltaY)<2)return;setSel((sel+(e.deltaY>0?1:-1)+BELT)%BELT)},{passive:true});
- syncRgb();render()}
+ applyGeom();syncRgb();render()}
 function toggle(v){open=(v==null)?!open:!!v;if(!ui)return;
  ui.wrap.classList.toggle('open',open);ui.bag.classList.toggle('on',open);
- if(open){lastBagSig='';render();syncRgb()}}
+ if(open){lastBagSig='';applyGeom();render();syncRgb()}}
 function init(d){if(ready)return true;D=d;ready=true;build();return true}
 window.RaftInv={init,isReady:()=>ready,size:()=>SLOTS,beltSize:()=>BELT,newArr,slotsArray:()=>slots,getSlots,setSlots,
  getBelt,setBelt,getSel,setSel,selected,toBelt,takeBelt,placeNew,putBelt,beltFree,bagFree,takeFrom,putBack,

@@ -59,7 +59,7 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
 .up small{display:block;color:var(--mut);margin:1px 0 3px;font-size:11px}
 .up em{font-style:normal;font-size:10.5px;margin-right:6px;white-space:nowrap}
 .ok{color:var(--ok)}.no{color:var(--no)}
-#ctxMenu{position:fixed;z-index:70;display:none;min-width:184px;padding:6px;border-radius:13px;
+#ctxMenu{position:fixed;z-index:70;display:none;min-width:190px;padding:6px;border-radius:13px;
  background:linear-gradient(158deg,rgba(19,58,84,.97),rgba(7,28,45,.98));border:1px solid rgba(255,255,255,.22);
  box-shadow:0 18px 44px rgba(0,10,22,.6),inset 0 1px 0 rgba(255,255,255,.16);backdrop-filter:blur(14px) saturate(170%)}
 #ctxMenu.open{display:block;animation:ctxIn .12s ease-out}
@@ -186,13 +186,13 @@ body.in-intro #leftcol,body.in-intro #topbtns,body.in-intro #shop,body.in-intro 
    <div class="card"><h4>🎮 Управление<span class="hint">как играть</span></h4><div class="legend">
     <div><b>Движение:</b> WASD / стрелки, на телефоне — джойстик слева. Клик мышью НЕ двигает персонажа.</div>
     <div><b>Пояс:</b> <b>1–5</b> и колесо мыши. 🛠 работает только в выбранном слоте.</div>
-    <div><b>🖱 ПКМ:</b> по предмету в рюкзаке, поясе, гардеробе или по находке рядом — меню. «Выбросить» есть у всего, у одежды ещё «Разорвать».</div>
-    <div><b>✂️ Разрыв:</b> наведи на одежду рядом с игроком и <b>держите G</b>. Игрок берёт её в руки и рвёт: круговой индикатор, звук ткани. Отпусти G / двинься / Esc — прервать.</div>
-    <div><b>🧵 Выход:</b> верх и низ — 1–3 ткани, шапки — 1–2, перчатки — 1, обувь — ничего. Ласты и части акваланга рвутся 5 секунд и не дают ткани.</div>
+    <div><b>🎒 Окно рюкзака:</b> тяни за заголовок — переместить, за правый нижний угол — изменить размер, кнопки <b>−/+</b> — масштаб, <b>⤓</b> или двойной клик по заголовку — вернуть на место. Положение запоминается.</div>
+    <div><b>🖱 ПКМ:</b> по предмету в рюкзаке, поясе, гардеробе, по находке в воде <b>и на острове</b> — меню. «Выбросить» есть у всего, у одежды ещё «Разорвать».</div>
+    <div><b>✂️ Разрыв, держи G:</b> одежда в <b>выбранном слоте пояса</b>, одежда под курсором или рядом — в воде, на палубе <b>и на острове</b>. Круговой индикатор, звук ткани, ворс.</div>
+    <div><b>🧵 Выход:</b> верх и низ — 1–3 ткани, шапки — 1–2, перчатки — 1, обувь — ничего. Ласты и части акваланга рвутся 5 секунд и ткани не дают.</div>
     <div><b>🗡 Копьё:</b> ЛКМ — выпад в сторону курсора, работает и в воде; урон наносит наконечник.</div>
     <div><b>🔨 Киянка:</b> подсвечивает досягаемые плиты; зелёная клетка — построить, зажать ЛКМ на плите 4 с — разобрать.</div>
     <div><b>🤿 Акваланг:</b> 5 частей по −20% к замерзанию; полный сет отменяет холод.</div>
-    <div><b>🩴 Ласты:</b> в воде +50% скорости, по плоту −50%, ноги разводятся в стороны и чавкают.</div>
    </div></div>
    <div class="card"><h4>🦑 Угроза</h4><select class="sel" id="threatSel"><option value="calm">Спокойно</option><option value="normal">Обычно</option><option value="storm">Шторм</option></select></div>
    <div class="card"><h4>⌨️ Захват клавиш</h4><div class="row"><button class="btn primary grow" id="fs">🔒 Захват клавиш</button><span class="val" id="fsState">выкл</span></div></div>
@@ -264,7 +264,7 @@ function rs(){DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.
  g.setTransform(DPR,0,0,DPR,0,0);recalcZoom();if(INTRO&&INTRO.isReady())INTRO.resize()}
 addEventListener('resize',rs);
 const TS=44,RAFT_SPEED=26,ISL_GAP=[2700,4700],LOST_WARN=620,LOST_HURT=1150;
-const TILE_COST={wood:4,rope:1},HOLD_DEL=4,REACH=150,SWING_EVERY=.55,TEAR_REACH=104;
+const TILE_COST={wood:4,rope:1},HOLD_DEL=4,REACH=150,SWING_EVERY=.55,TEAR_REACH=110;
 const S={tiles:new Set(),got:0,anchored:false};
 for(let x=-1;x<=1;x++)for(let y=0;y<=1;y++)S.tiles.add(x+','+y);
 let travel=0,islands=[],islSeq=1,nextIsl=1150;
@@ -298,6 +298,12 @@ function hoverWear(){
  if(!it||!LOOT.isWear(it.k))return null;
  if(Math.hypot(it.x-ME.x,it.y-ME.y)>TEAR_REACH)return null;
  return it}
+function hoverIslandWear(){
+ if(!mouse.has||!lReady())return null;
+ const h=LOOT.islandWearAt(mouse.x,mouse.y,28);
+ if(!h)return null;
+ if(Math.hypot(h.x-ME.x,h.y-ME.y)>TEAR_REACH)return null;
+ return h}
 const invProxy={
  addIn:(bag,k,n)=>bag===bagFor(ME.id)?INV.addAny({k,n}):INV.addIn(bag,k,n),
  addItem:(bag,it)=>bag===bagFor(ME.id)?INV.addAny(it):INV.addItem(bag,it),
@@ -372,7 +378,20 @@ function drawParts(){for(const p of parts){const a=Math.max(0,p.life/p.max);g.gl
 function hurtPlayer(a,kx,ky){ME.hp-=a;ME.vx+=kx;ME.vy+=ky;shake=Math.max(shake,9);spawnParts(ME.x,ME.y,'#c0392b',12,false);fx.push({x:ME.x,y:ME.y-16,t:0,txt:'−'+a})}
 function knockPlayer(id,kx,ky){if(id!==ME.id)return;ME.vx+=kx;ME.vy+=ky;shake=Math.max(shake,7)}
 function splash(x,y){sfx('splash');fx.push({x,y,t:0,ring:1})}
-/* ---------- КОНТЕКСТНОЕ МЕНЮ (ПКМ) ---------- */
+/* ---------- островная находка: крюк / разрыв ---------- */
+function islandById(id){return islands.find(i=>i.id===id)||null}
+function hookIsland(id,idx){
+ const isl=islandById(id);if(!isl||!isl.loot[idx]||isl.loot[idx].taken)return;
+ const n=isl.loot[idx],wx=isl.x+n.ox,wy=isl.y+n.oy;
+ if(Math.hypot(ME.x-wx,ME.y-wy)>range()){toast('Подойди ближе к находке');sfx('no');return}
+ if(LOOT.hasActiveHook(ME.id)){toast('Крюк уже занят');sfx('no');return}
+ if(NET.on&&!NET.host){isl.loot[idx].taken=true;NET.send('act',{a:'iloot',id,idx,from:ME.id})}
+ else LOOT.takeIslandLoot(isl,idx)}
+function islandTearNet(id,idx,back){
+ if(NET.on&&!NET.host)NET.send('act',{a:'itear',id,idx,from:ME.id,back:!!back})}
+function restoreIslandNode(id,idx){
+ const isl=islandById(id);if(isl&&isl.loot[idx]){isl.loot[idx].taken=false;dirty=true}}
+/* ---------- КОНТЕКСТНОЕ МЕНЮ ---------- */
 const ctxEl=document.getElementById('ctxMenu');
 let ctxOpen=false;
 function closeCtx(){ctxOpen=false;ctxEl.classList.remove('open');ctxEl.innerHTML=''}
@@ -394,6 +413,12 @@ function openCtx(x,y,src,item){
  if(src.type==='world'){
   add('🪝 Зацепить крюком','',()=>{if(!LOOT.hookItem(item))toast('Слишком далеко — подплыви ближе')});
   if(wear)add('✂️ Разорвать','tear',()=>{const it=LOOT.take(item);if(it)startTear(it,{type:'world'},false)});
+ }else if(src.type==='island'){
+  add('🪝 Зацепить крюком','',()=>hookIsland(src.id,src.idx));
+  if(wear)add('✂️ Разорвать','tear',()=>{
+   const isl=islandById(src.id);if(!isl)return;
+   const it=LOOT.takeIslandWear(isl,src.idx);
+   if(it){islandTearNet(src.id,src.idx,false);startTear(it,{type:'island',id:src.id,idx:src.idx},false)}});
  }else{
   if(src.type==='eq')add('👕 Снять','',()=>INV.unequipFirst(src.slot));
   else if(wear&&src.type==='grid')add('👕 Надеть','',()=>INV.equipFrom(src.i));
@@ -422,6 +447,7 @@ function cancelTear(silent){
  if(!tear)return;
  const it=tear.item,src=tear.src;tear=null;ME.tear=null;
  if(src.type==='world'){if(lReady())LOOT.dropItem(it)}
+ else if(src.type==='island'){restoreIslandNode(src.id,src.idx);islandTearNet(src.id,src.idx,true)}
  else if(!INV.putBack(it,src)){if(lReady())LOOT.dropItem(it)}
  if(!silent){toast('Разрыв прерван — вещь цела');sfx('no')}}
 function finishTear(){
@@ -440,9 +466,24 @@ function finishTear(){
   fx.push({x:ME.x,y:ME.y-20,t:0,txt:'нет ткани'});
  }
  ui()}
-function tearTarget(){
- const h=hoverWear();if(h)return h;
- return lReady()?LOOT.nearestWear(ME.x,ME.y,TEAR_REACH):null}
+/* приоритет: выбранный слот пояса → под курсором (вода/остров) → ближайшее */
+function beginTearByG(){
+ if(!lReady())return;
+ const selItem=INV.selected(),si=INV.getSel();
+ if(selItem&&LOOT.isWear(selItem.k)){
+  const it=INV.takeFrom({type:'belt',i:si});
+  if(it){startTear(it,{type:'belt',i:si},true);return}}
+ const hw=hoverWear();
+ if(hw){const t=LOOT.take(hw);if(t){startTear(t,{type:'world'},true);return}}
+ const hi=hoverIslandWear();
+ if(hi){const t=LOOT.takeIslandWear(hi.isl,hi.idx);
+  if(t){islandTearNet(hi.isl.id,hi.idx,false);startTear(t,{type:'island',id:hi.isl.id,idx:hi.idx},true);return}}
+ const nw=LOOT.nearestWear(ME.x,ME.y,TEAR_REACH);
+ if(nw){const t=LOOT.take(nw);if(t){startTear(t,{type:'world'},true);return}}
+ const ni=LOOT.nearestIslandWear(ME.x,ME.y,TEAR_REACH);
+ if(ni){const t=LOOT.takeIslandWear(ni.isl,ni.idx);
+  if(t){islandTearNet(ni.isl.id,ni.idx,false);startTear(t,{type:'island',id:ni.isl.id,idx:ni.idx},true);return}}
+ toast('Нет одежды для разрыва: выбери её в поясе или подойди ближе');sfx('no')}
 function affordAll(cost){for(const k in cost)if(INV.countAll(k)<cost[k])return false;return true}
 function planPay(cost){
  const bag=bagFor(ME.id),plan={bagTake:{},beltTake:{}};
@@ -537,10 +578,7 @@ addEventListener('keydown',e=>{
  keys[e.code]=1;
  if(e.code==='Escape'){if(!keyLocked){closeModal();closeShop();closeCtx();hold=null}if(tear)cancelTear();return}
  if(mode!=='play')return;
- if(e.code==='KeyG'&&!e.repeat&&!tear){
-  const it=tearTarget();
-  if(it){const taken=LOOT.take(it);if(taken)startTear(taken,{type:'world'},true)}
-  else{toast('Рядом нет одежды, которую можно разорвать');sfx('no')}}
+ if(e.code==='KeyG'&&!e.repeat&&!tear)beginTearByG();
  if((e.ctrlKey||e.metaKey)&&['KeyS','KeyW','KeyD','KeyA','KeyP','KeyF'].includes(e.code))e.preventDefault();
  if(e.code.startsWith('Arrow')||e.code==='Space')e.preventDefault()},true);
 addEventListener('keyup',e=>{keys[e.code]=0;if(e.code==='KeyG'&&tear&&tear.hold)cancelTear()});
@@ -552,8 +590,14 @@ cv.addEventListener('contextmenu',e=>{
  closeCtx();
  const it=LOOT.itemAt(e.clientX,e.clientY,30);
  if(it&&Math.hypot(it.x-ME.x,it.y-ME.y)<=Math.max(TEAR_REACH,range())){openCtx(e.clientX,e.clientY,{type:'world'},it);return}
+ const hi=LOOT.islandWearAt(e.clientX,e.clientY,30);
+ if(hi&&Math.hypot(hi.x-ME.x,hi.y-ME.y)<=Math.max(TEAR_REACH,range())){
+  openCtx(e.clientX,e.clientY,{type:'island',id:hi.isl.id,idx:hi.idx},{k:hi.n.k,n:1,w:hi.n.w});return}
  const il=LOOT.islandLootAt(e.clientX,e.clientY,30);
- if(il){toast('Находку на острове сначала подцепи крюком');sfx('no')}});
+ if(il){const n=il.isl.loot[il.idx];
+  if(Math.hypot(il.isl.x+n.ox-ME.x,il.isl.y+n.oy-ME.y)<=Math.max(TEAR_REACH,range())){
+   openCtx(e.clientX,e.clientY,{type:'island',id:il.isl.id,idx:il.idx},{k:n.k,n:1,w:n.w});return}
+  toast('Подойди ближе к находке');sfx('no')}});
 cv.addEventListener('pointerdown',e=>{
  if(mode!=='play'||!lReady())return;
  if(e.button===2)return;
@@ -573,12 +617,7 @@ cv.addEventListener('pointerdown',e=>{
     else buildTile(tx,ty,ME.id);
     return}}}
  const il=LOOT.islandLootAt(e.clientX,e.clientY,34);
- if(il){const n=il.isl.loot[il.idx],wx=il.isl.x+n.ox,wy=il.isl.y+n.oy;
-  if(Math.hypot(ME.x-wx,ME.y-wy)<=range()){
-   if(LOOT.hasActiveHook(ME.id)){toast('Крюк уже занят');sfx('no');return}
-   if(NET.on&&!NET.host){il.isl.loot[il.idx].taken=true;NET.send('act',{a:'iloot',id:il.isl.id,idx:il.idx,from:ME.id})}
-   else LOOT.takeIslandLoot(il.isl,il.idx);return}
-  toast('Подойди ближе к находке');return}
+ if(il){hookIsland(il.isl.id,il.idx);return}
  const it=LOOT.itemAt(e.clientX,e.clientY,e.pointerType==='touch'?46:34);
  if(it){if(!LOOT.hookItem(it))toast('Слишком далеко — подплыви ближе');return}
  if(e.pointerType==='touch'){
@@ -714,17 +753,20 @@ function drawOverlay(){
   const px=(ME.x-cam.x)*ZOOM+W/2,py=(ME.y-cam.y)*ZOOM+H/2;
   g.save();g.setLineDash([7,9]);g.lineWidth=1.4;g.strokeStyle='rgba(255,196,107,.22)';
   g.beginPath();g.arc(px,py,REACH*ZOOM,0,TAU);g.stroke();g.restore()}
- /* подсказка над одеждой рядом с игроком */
  if(!tear&&!hold){
-  const hw=hoverWear();
-  if(hw){
-   const X=(hw.x-cam.x)*ZOOM+W/2,Y=(hw.y-cam.y)*ZOOM+H/2-30*ZOOM;
+  const hw=hoverWear(),hi=hw?null:hoverIslandWear();
+  const tgt=hw?{x:hw.x,y:hw.y}:hi?{x:hi.x,y:hi.y}:null;
+  if(tgt){
+   const X=(tgt.x-cam.x)*ZOOM+W/2,Y=(tgt.y-cam.y)*ZOOM+H/2-30*ZOOM;
    const pu=.72+.28*Math.sin(tm*4.2);
-   g.save();g.globalAlpha=pu;
-   label(X,Y,'Нажмите и держите G, чтобы разорвать','#b6ffd4');
-   g.restore();
+   g.save();g.globalAlpha=pu;label(X,Y,'Нажмите и держите G, чтобы разорвать','#b6ffd4');g.restore();
    g.save();g.strokeStyle='rgba(95,208,200,'+(.4+pu*.35).toFixed(2)+')';g.lineWidth=2;
-   g.beginPath();g.ellipse((hw.x-cam.x)*ZOOM+W/2,(hw.y-cam.y)*ZOOM+H/2,20*ZOOM,11*ZOOM,0,0,TAU);g.stroke();g.restore()}}
+   g.beginPath();g.ellipse(X,(tgt.y-cam.y)*ZOOM+H/2,20*ZOOM,11*ZOOM,0,0,TAU);g.stroke();g.restore()}
+  const sb=INV.selected();
+  if(!tgt&&sb&&LOOT.isWear(sb.k)){
+   const X=(ME.x-cam.x)*ZOOM+W/2,Y=(ME.y-cam.y)*ZOOM+H/2-46*ZOOM;
+   g.save();g.globalAlpha=.72+.28*Math.sin(tm*4.2);
+   label(X,Y,'В руках одежда · держи G, чтобы разорвать','#b6ffd4');g.restore()}}
  if(hold){
   const X=(hold.tx*TS-cam.x)*ZOOM+W/2,Y=(hold.ty*TS-cam.y)*ZOOM+H/2,R=Math.max(15,21*ZOOM);
   const left=Math.max(0,1-hold.t/HOLD_DEL);
@@ -735,7 +777,6 @@ function drawOverlay(){
   g.strokeStyle='#ff8a7a';g.beginPath();g.arc(X,Y,R,-Math.PI/2,-Math.PI/2+TAU*left);g.stroke();
   g.fillStyle='#ffd9d3';g.font='700 '+Math.max(11,12*ZOOM)+'px system-ui';g.textAlign='center';g.textBaseline='middle';
   g.fillText(Math.ceil(HOLD_DEL-hold.t),X,Y);g.restore()}
- /* круговой индикатор разрыва — над игроком */
  if(tear){
   const X=(ME.x-cam.x)*ZOOM+W/2,Y=(ME.y-cam.y)*ZOOM+H/2-44*ZOOM,R=Math.max(16,22*ZOOM);
   const u=clamp(tear.t/tear.dur,0,1);
@@ -747,8 +788,7 @@ function drawOverlay(){
   lg.addColorStop(0,'#5fd0c8');lg.addColorStop(1,'#ffc46b');
   g.strokeStyle=lg;g.beginPath();g.arc(X,Y,R,-Math.PI/2,-Math.PI/2+TAU*u);g.stroke();
   g.font='700 '+Math.max(12,14*ZOOM)+'px system-ui';g.textAlign='center';g.textBaseline='middle';
-  g.fillStyle='#eaf6fb';g.fillText('✂',X,Y);
-  g.restore();
+  g.fillStyle='#eaf6fb';g.fillText('✂',X,Y);g.restore();
   label(X,Y-R-16,'Рвём: '+(NAME[tear.item.k]||'')+' · '+Math.max(0,tear.dur-tear.t).toFixed(1)+' с','#b6ffd4')}
  const hv=hammer?hoverTile():null;
  if(hv&&!hold){
@@ -760,7 +800,7 @@ function drawOverlay(){
  else if(hold)msg='Разбор… отпусти ЛКМ, чтобы прервать';
  else if(hammer)msg='🔨 Подсвечены плиты в радиусе досягаемости · наведи курсор на плитку';
  else if(holdsTool(ME.id,'spear'))msg='🗡 ЛКМ — выпад копьём (работает и в воде)';
- else msg='ПКМ по предмету — меню · держи G у одежды — разорвать на тряпки';
+ else msg='ПКМ по предмету — меню · держи G у одежды (в воде, на острове или в поясе) — разорвать';
  if(msg){g.save();g.font='600 12px system-ui';g.textAlign='center';
   g.fillStyle='rgba(0,20,40,.6)';g.fillText(msg,W/2+1,H-103);
   g.fillStyle=tear?'#b6ffd4':(hold?'#ffd9d3':'#ffd76a');g.fillText(msg,W/2,H-104);g.restore()}}
@@ -819,7 +859,9 @@ function unpackSy(d){if(!d||!Array.isArray(d.tiles))return;
  if(Array.isArray(d.isl)){const map=new Map(islands.map(i=>[i.id,i]));
   islands=d.isl.map(v=>{const ex=map.get(v[0]),i=ex||makeIsland(v[0],v[1],v[2],v[3]);
    i.wx=v[1];i.y=v[2];i.x=i.wx-travel;applyIslMask(i,v[4]|0);return i});
-  islSeq=Math.max(islSeq,...islands.map(i=>i.id+1),1)}
+  islSeq=Math.max(islSeq,...islands.map(i=>i.id+1),1);
+  if(tear&&tear.src.type==='island'){const s=islandById(tear.src.id);
+   if(!s||!s.loot[tear.src.idx])cancelTear(true)}}
  ui()}
 function onEv(d){const x=+d.x||0,y=+d.y||0,mine=d.who===ME.id;
  if(d.got){sfx('barrel');if(mine)toast(NAME[d.k]+': '+(Object.keys(d.got).map(k=>'+'+d.got[k]+' '+(NAME[k]||k)).join(', ')||'пусто'));
@@ -839,7 +881,6 @@ function update(dt){
  const rs=raftSpeed();travel+=rs*dt;genIslands();
  const res=PLR?PLR.update(ME,dt,env):{spd:0,foot:0};
  if(res.foot&&!tear)emitStep(res.foot,res.onRaft,res.isl,res.spd,res.bare,res.fins);
- /* РАЗРЫВ: прогресс, звук, ворс, прерывание */
  if(tear){
   const moving=Math.hypot(ME.vx,ME.vy)>26;
   const ok=(!tear.hold||keys.KeyG)&&!moving&&ME.hp>0;
@@ -936,7 +977,6 @@ function sfx(n,k,q){
  if(!AC||muted||volume<=0||AC.state!=='running')return;const t=AC.currentTime;
  const gate=(n==='step'||n==='slap'||n==='squelch')?.055:(n==='tear'?.08:(n==='swing'?.12:(n==='hammer'?.1:(n==='no'?.8:.06))));
  if(lastS[n]&&t-lastS[n]<gate)return;lastS[n]=t;
- /* рвущаяся ткань: короткий шум с падающим фильтром */
  if(n==='tear'){
   const j=Math.random();
   burst(t,.1,2600+j*1400,1.1,.13,'bandpass',700+j*400);
@@ -1039,7 +1079,7 @@ document.getElementById('saveBtn').onclick=()=>{if(!guardSolo())return;const arr
  const inp=document.getElementById('saveName'),name=(inp.value.trim()||'RIF '+fmt(Date.now())).slice(0,28);
  arr.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,5),name,ts:Date.now(),data:snapshot()});
  if(writeSlots(arr)){inp.value='';toast('Сохранено: '+name);renderSlots()}};
-document.getElementById('expBtn').onclick=()=>{const p={app:'rif',v:28,ts:Date.now(),auto:(()=>{try{return JSON.parse(localStorage.getItem(SK)||'null')}catch(e){return null}})(),slots:readSlots()};
+document.getElementById('expBtn').onclick=()=>{const p={app:'rif',v:29,ts:Date.now(),auto:(()=>{try{return JSON.parse(localStorage.getItem(SK)||'null')}catch(e){return null}})(),slots:readSlots()};
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)],{type:'application/json'}));
  a.download='rif-saves-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)};
 document.getElementById('impBtn').onclick=()=>document.getElementById('impFile').click();
@@ -1080,7 +1120,7 @@ function startGame(after){if(mode==='play'){if(after)after();return}
  if(MUS)MUS.start();if(introOK&&INTRO)INTRO.reset();
  genIslands();if(lReady()&&(!NET.on||NET.host))LOOT.seedFlow();
  applyLook();applyHold();stat();
- setTimeout(()=>{if(after)after();else toast('ПКМ по вещи — меню · держи G у одежды — разорвать на тряпки')},420)}
+ setTimeout(()=>{if(after)after();else toast('ПКМ по вещи — меню · держи G у одежды (пояс, вода, остров) — разорвать')},420)}
 function toIntro(){if(!introOK){toast('Заставка недоступна');return}
  mode='intro';document.body.classList.add('in-intro');introEl.classList.remove('hide');
  keys={};joy=null;hold=null;closeCtx();if(tear)cancelTear(true);closeShop();setAlert('');if(INV)INV.close();
@@ -1125,6 +1165,8 @@ if(RNET){try{RNET.init({inv:invProxy,upg:UPG,me:()=>ME,meId:()=>ME.id,time:()=>t
   if(NET.host)NET.send('ev',{k,x:0,y:0,who:to,nm:(pById(from)||{}).name||'Друг',n:n||1});ui()},
  actDrop:(k,n,x,y)=>{if(lReady())LOOT.netDrop(k,n,x,y)},
  actIslandLoot:(id,idx,from)=>{if(lReady())LOOT.netIslandLoot(id,idx,from)},
+ actIslandTear:(id,idx,back)=>{const isl=islandById(id);if(!isl||!isl.loot[idx])return;
+  isl.loot[idx].taken=!back;dirty=true;ui()},
  actNoise:(x,y,n)=>{if(canNoise())WORLD.noise(x,y,n)},
  actStrike:(from,x,y)=>{if(wReady())WORLD.strikeFrom(from,x,y)},
  playerMeta:p=>{const me=p===ME,col=/^#[0-9a-f]{6}$/i.test(p.col)?p.col:'#3b82c4';
