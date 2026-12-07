@@ -1,11 +1,13 @@
 /* ============================================================
    RIF — СЕТЬ: комнаты, presence, реле состояний и действий.
    window.RaftNet
+   Каналы: __p 10 Hz · st (кальмар+путь+часы) 10 Hz · lt (лут) 3 Hz ·
+   sy по dirty/2 s · we/act мгновенно.
    ============================================================ */
 (function(){
 'use strict';
 const RELAY_URL='wss://raft-2d-browser-game-server.onrender.com';
-const NET={on:false,host:true,ws:null,rp:{},t:0,s:0,pt:0};
+const NET={on:false,host:true,ws:null,rp:{},t:0,l:0,s:0,pt:0,lastSt:null};
 const INVS={},leaving=[];
 let D=null,ready=false;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -20,7 +22,7 @@ function join(code,asHost){
  code=(code||'').toLowerCase().replace(/[^a-z0-9]/g,'');
  if(!code){setStatus('Введите код комнаты');return}
  if(NET.ws){try{NET.ws.close()}catch(e){}}
- NET.host=asHost;NET.rp={};NET.t=0;NET.s=0;NET.pt=0;
+ NET.host=asHost;NET.rp={};NET.t=0;NET.l=0;NET.s=0;NET.pt=0;NET.lastSt=null;
  for(const k in INVS)if(k!==D.meId())delete INVS[k];
  setStatus('Подключение к серверу…');
  const ws=new WebSocket(RELAY_URL);NET.ws=ws;
@@ -32,6 +34,14 @@ function join(code,asHost){
  ws.onerror=()=>setStatus('Не удалось подключиться. Сервер на Render просыпается 30–50 секунд.')}
 function leave(){const ws=NET.ws;NET.ws=null;if(ws)try{ws.close()}catch(e){}
  NET.on=false;NET.rp={};for(const k in INVS)if(k!==D.meId())delete INVS[k];D.onLeft()}
+function unpackLt(d){
+ if(D.unpackLt)return D.unpackLt(d);
+ if(window.RaftLoot)window.RaftLoot.unpackState(d);
+}
+function applyWe(d){
+ if(D.actWe)return D.actWe(d);
+ if(window.RaftWorld&&window.RaftWorld.applyEvent)window.RaftWorld.applyEvent(d);
+}
 function route(m,code){
  if(!m||typeof m!=='object')return;const t=m.t,d=m.d;
  if(t==='joined'){NET.on=true;D.onConnected(code,m.players||1);return}
@@ -47,6 +57,8 @@ function route(m,code){
   if(NET.host){if(!INVS[id])INVS[id]=D.inv.newArr();D.upg.ensure(id)}
   return}
  if(t==='st'){if(NET.host)return;D.unpackSt(d);return}
+ if(t==='lt'){if(NET.host)return;unpackLt(d);return}
+ if(t==='we'){if(NET.host)return;applyWe(d);return}
  if(t==='sy'){if(NET.host)return;D.unpackSy(d);return}
  if(t==='ev'){if(NET.host||!d)return;D.onEv(d);return}
  if(t==='act'){
@@ -74,7 +86,13 @@ function tick(dt){
   if(q.tx==null)continue;const k=Math.min(1,dt*14),ox=q.x,oy=q.y;
   q.x+=(q.tx-q.x)*k;q.y+=(q.ty-q.y)*k;D.plrStep(q,dt,ox,oy)}
  const dn=Date.now();for(let i=leaving.length-1;i>=0;i--)if(dn-leaving[i].ts>4200)leaving.splice(i,1);
- if(NET.host){NET.t+=dt;if(NET.t>.16){NET.t=0;send('st',D.packSt())}
+ if(NET.host){
+  NET.t+=dt;
+  if(NET.t>.1){NET.t=0;const s=D.packSt();NET.lastSt=s;send('st',{tr:s.tr,w:s.w})}
+  NET.l+=dt;
+  if(NET.l>.35){NET.l=0;
+   const li=D.packLoot?D.packLoot():(NET.lastSt?NET.lastSt.i:null);
+   if(li)send('lt',li)}
   NET.s+=dt;if(D.pullDirty()||NET.s>2){NET.s=0;send('sy',D.packSy())}}}
 function renderPlayers(){
  const box=document.getElementById('players');if(!box)return;
