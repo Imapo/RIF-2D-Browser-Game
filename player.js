@@ -1,10 +1,7 @@
 /* ============================================================
-   RIF — ИГРОК: внешность, анимация, предметы в руках, поведение.
-   window.RaftPlayer
-   ─ Скорость относительно опоры (ground speed): на острове и в
-     воде вычитает дрейф, поэтому «стояние» не анимирует ходьбу.
-   ─ Сеть: presence несёт g (ground speed), a (seq действия),
-     te (состояние разрыва) — анимации видны обоим клиентам.
+   RIF — ИГРОК: гардероб, инструменты в руках, тепло, ласты,
+   шаги, крюк из руки, анимация разрывания ткани.
+   Ласты: ноги разводятся в стороны и не заплетаются.
    ============================================================ */
 (function(){
 'use strict';
@@ -168,7 +165,7 @@ function loadLook(){try{return unpack(localStorage.getItem(LK))||defaults()}catc
 function saveLook(L){try{localStorage.setItem(LK,pack(L))}catch(e){}}
 function create(base,isMe){
  const p=Object.assign({id:'me',name:'Игрок',x:0,y:0,vx:0,vy:0,hp:100,cold:0,sw:false,f:1,col:'#d9772b',
-  ph:0,sp:0,gsp:0,lostT:0,act:null,hurtT:0,hold:{main:null,off:'hook'},_apT:0,grabbed:false,hookOut:false,hookAim:0,tear:null,trail:[]},base||{});
+  ph:0,sp:0,lostT:0,act:null,hurtT:0,hold:{main:null,off:'hook'},_apT:0,grabbed:false,hookOut:false,hookAim:0,tear:null,trail:[]},base||{});
  p.look=isMe?loadLook():defaults();p.col=p.look.top.s==='none'?p.look.skin:p.look.top.c;return p}
 function setLook(p,patch,persist){const L=p.look;
  for(const k in patch){const v=patch[k];if(k==='skin'||k==='eyes'){if(HEX.test(v))L[k]=v}else if(L[k]&&v){Object.assign(L[k],v)}}
@@ -176,17 +173,15 @@ function setLook(p,patch,persist){const L=p.look;
 function hold(p,h){p.hold={main:h.main||null,off:h.off===undefined?'hook':h.off}}
 function hurt(p){p.hurtT=.55}
 function act(p,kind,ang){if(Math.abs(Math.cos(ang))>.18)p.f=Math.cos(ang)>0?1:-1;
- p._aseq=(p._aseq||0)+1;
- p.act={kind,t:0,dur:kind==='throw'?.4:(kind==='thrust'?.44:.4),ang,done:false,seq:p._aseq}}
+ p.act={kind,t:0,dur:kind==='throw'?.4:(kind==='thrust'?.44:.4),ang,done:false}}
 function setGrabbed(p,g){p.grabbed=g}
 const diverCount=p=>{const L=p.look;if(!L)return 0;let n=0;for(const s in DIVER)if(L[s]&&L[s].s===DIVER[s])n++;return n};
 const hasFins=p=>!!(p.look&&p.look.shoes&&p.look.shoes.s==='fins');
 const isBarefoot=p=>{const s=p&&p.look&&p.look.shoes?p.look.shoes.s:'none';return s==='none'||s==='barefoot'};
 const fullDiver=p=>diverCount(p)>=5;
-/* spOv — принудительная скорость (для удалённых игроков из presence.g) */
-function animate(p,dt,drivePhase,spOv){
- const sp=spOv!=null?spOv:(p.tx!=null?Math.hypot(p.tx-p.x,p.ty-p.y)*14:Math.hypot(p.vx,p.vy));
- p.sp=sp;p.gsp=sp;
+function animate(p,dt,drivePhase){
+ const sp=p.tx!=null?Math.hypot(p.tx-p.x,p.ty-p.y)*14:Math.hypot(p.vx,p.vy);
+ p.sp=sp;
  if(drivePhase){if(p.sw)p.ph+=dt*(sp>10?7:2.2);else p.ph+=(Math.min(sp,PH_CAP)/(hasFins(p)?30:24))*Math.PI*dt}
  if(p.hurtT>0)p.hurtT-=dt;
  if(p.act){p.act.t+=dt;if(p.act.t>=p.act.dur)p.act=null}}
@@ -216,39 +211,20 @@ function update(p,dt,env){
   else if(p.lostT<=0){env.setAlert('🛶 Плот уплывает — догоняй!');p.lostT=2.4}}
  else if(dR<env.LOST_WARN*.8)env.setAlert('');
  if(p.hp<=0){p.hp=50;p.cold=0;p.x=p.y=p.vx=p.vy=0;if(p.trail)p.trail.length=0;env.setAlert('');env.toast('Вы потеряли сознание и очнулись на плоту');env.sfx('no')}
- /* скорость относительно опоры: остров и вода движутся вместе с дрейфом */
- const gvx=onRaft?p.vx:(p.vx+CUR_DRIFT);
- const spdNow=Math.hypot(gvx,p.vy);
- let foot=0;
+ const spdNow=Math.hypot(p.vx,p.vy);let foot=0;
  if(sw)p.ph+=dt*(spdNow>10?7:2.2);
  else if(moving&&spdNow>6){const stride=(onRaft?STRIDE_RAFT:STRIDE_ISLE)*(fins?1.5:1),prev=p.ph;
   p.ph+=(Math.min(spdNow,PH_CAP)/stride)*Math.PI*dt;
   for(const off of[0,Math.PI]){const A=(prev+off-Math.PI/2)/TAU,B=(p.ph+off-Math.PI/2)/TAU;
    if(Math.floor(B)>Math.floor(A))foot=off===0?1:-1}}
- animate(p,dt,false,spdNow);
+ animate(p,dt,false);
  return{onRaft,isl,sw,spd:spdNow,mv:moving,foot,bare:isBarefoot(p),fins,cold:p.cold,diver:dn}}
-/* presence: hold + look + ground speed + seq действия + разрыв */
-function netOut(p){
- const o={h:(p.hold.main||'')+','+(p.hold.off||''),g:Math.round((p.gsp||p.sp||0)*10)/10};
- if(p.act)o.a=[p.act.kind,p.act.seq,Math.round(p.act.ang*100)/100];
- if(p.tear)o.te=[p.tear.k,Math.round(clamp(p.tear.u||0,0,1)*100),
-  ((p.tear.w&&p.tear.w.c)||'c9a45a').replace('#',''),
-  ((p.tear.w&&p.tear.w.c2)||'').replace('#','')];
- const n=Date.now();if(!p._apT||n-p._apT>2500){p._apT=n;o.ap=pack(p.look)}
- return o}
+function netOut(p){const o={h:(p.hold.main||'')+','+(p.hold.off||'')},n=Date.now();if(!p._apT||n-p._apT>2500){p._apT=n;o.ap=pack(p.look)}return o}
 function netIn(q,d){
  if(typeof d.ap==='string'){const L=unpack(d.ap);if(L){q.look=L;q.col=L.top.s==='none'?L.skin:L.top.c}}
  if(!q.look){q.look=defaults();q.look.top.c=HEX.test(d.c)?d.c:'#3b82c4';q.col=q.look.top.c}
  if(typeof d.h==='string'){const a=d.h.split(',');q.hold={main:heldDef(a[0])?a[0]:null,off:heldDef(a[1])?a[1]:null}}
  if(!q.hold)q.hold={main:null,off:'hook'};
- if(typeof d.g==='number')q.gsp=d.g;
- if(Array.isArray(d.a)){
-  if(q._aseq!==d.a[1]){q._aseq=d.a[1];
-   q.act={kind:d.a[0],t:0,dur:d.a[0]==='throw'?.4:(d.a[0]==='thrust'?.44:.4),ang:d.a[2],done:false,seq:d.a[1]}}
- }
- if(Array.isArray(d.te)){
-  q.tear={k:d.te[0],u:(d.te[1]|0)/100,w:{c:'#'+(d.te[2]||'c9a45a'),c2:d.te[3]?'#'+d.te[3]:undefined}};
- }else q.tear=null;
  if(q.ph==null){q.ph=0;q.sp=0;q.hurtT=0}
  if(!q.trail)q.trail=[]}
 function trailTick(p,t){
@@ -284,6 +260,7 @@ function limb(g,L,sx,sy,hx,hy,T){
   g.strokeStyle=dv?'#5fd0c8':shade(gl.c,-.3);g.lineWidth=1.1;g.beginPath();g.arc(r.hx,r.hy,gl.s==='mittens'?2.6:2.3,0,TAU);g.stroke();
   if(gl.s==='fingerless'){g.fillStyle=skin;g.beginPath();g.arc(r.hx+Math.cos(Math.atan2(r.hy-r.ey,r.hx-r.ex))*1.8,r.hy+Math.sin(Math.atan2(r.hy-r.ey,r.hx-r.ex))*1.8,1.1,0,TAU);g.fill()}}
  return r}
+/* ЛАСТЫ: широкий развод ног, малый мах, лопасти наружу — не заплетаются */
 function legs(g,L,p,mv){
  const bareBottom=L.bottom.s==='none',B=bareBottom?{cut:0,cuff:0}:(P.bottom[L.bottom.s]||P.bottom.pants),SH=L.shoes.s;
  const fins=SH==='fins';
@@ -400,10 +377,11 @@ function armTargets(p,mv,swim,o){
  }
  if(p.hookOut){const a=p.hookAim||0,la=Math.atan2(Math.sin(a),Math.cos(a)*p.f);
   f=[so[0]+Math.cos(la)*8.6,so[1]+Math.sin(la)*8.6+1.6-(swim?3:0)];oAng=la}
+ /* РВЁМ ТКАНЬ: обе руки перед грудью и разводятся в стороны */
  if(p.tear){
-  const u=clamp(p.tear.u||0,0,1),sp2=2.4+u*5.4,j=Math.sin(o.t*25)*(.35+u*1.1);
-  m=[3.4+sp2,-4.4+j*.5-(swim?3:0)];
-  f=[-3.4-sp2,-4.4-j*.5-(swim?3:0)];
+  const u=clamp(p.tear.u||0,0,1),sp=2.4+u*5.4,j=Math.sin(o.t*25)*(.35+u*1.1);
+  m=[3.4+sp,-4.4+j*.5-(swim?3:0)];
+  f=[-3.4-sp,-4.4-j*.5-(swim?3:0)];
   mAng=-.12-u*.1;oAng=.12+u*.1;
  }
  return{m,f,mAng,oAng,main,off}}
@@ -424,20 +402,21 @@ function drawHeld(g,p,o,swim){
  const T=bareTop?{sl:'none'}:(P.top[L.top.s]||P.top.tee),mv=p.sp>10;
  g.translate(0,bobOf(p,swim,o.t));
  const tg=armTargets(p,mv,swim,o);
+ /* разрываемая вещь: две половины расходятся, между ними нити */
  if(p.tear){
-  const u=clamp(p.tear.u||0,0,1),sp2=2.4+u*5.4,y=-4.4-(swim?3:0),jit=Math.sin(o.t*25)*(.35+u*1.1);
+  const u=clamp(p.tear.u||0,0,1),sp=2.4+u*5.4,y=-4.4-(swim?3:0),jit=Math.sin(o.t*25)*(.35+u*1.1);
   if(o.icon){
    for(const sg of[-1,1]){
-    g.save();g.translate(sg*sp2,y+sg*jit*.5);g.rotate(sg*u*.24);
+    g.save();g.translate(sg*sp,y+sg*jit*.5);g.rotate(sg*u*.24);
     g.beginPath();g.rect(sg<0?-22:0,-22,22,44);g.clip();
     g.globalAlpha=1-u*.15;o.icon(g,p.tear.k,8.4*(1-u*.1),p.tear.w);g.restore()}
    g.save();g.globalAlpha=.35+u*.5;g.strokeStyle='#eef3f7';g.lineWidth=.55;g.lineCap='round';
    for(let i=0;i<5;i++){const yy=y-4.4+i*2.2;
-    g.beginPath();g.moveTo(-sp2+2.4,yy);
-    g.quadraticCurveTo(0,yy+Math.sin(o.t*17+i*1.4)*(1.1+u*1.6),sp2-2.4,yy);g.stroke()}
+    g.beginPath();g.moveTo(-sp+2.4,yy);
+    g.quadraticCurveTo(0,yy+Math.sin(o.t*17+i*1.4)*(1.1+u*1.6),sp-2.4,yy);g.stroke()}
    g.restore()}
-  const rm=ik(7,-7.4,tg.m[0],tg.m[1],5.4,5.2,-1),rf=ik(-7,-7.4,tg.f[0],tg.f[1],5.4,5.2,1);
   g.fillStyle=L.gloves.s!=='none'?(L.gloves.s==='divergloves'?'#16323f':L.gloves.c):L.skin;
+  const rm=ik(7,-7.4,tg.m[0],tg.m[1],5.4,5.2,-1),rf=ik(-7,-7.4,tg.f[0],tg.f[1],5.4,5.2,1);
   g.beginPath();g.arc(rm.hx,rm.hy,2.2,0,TAU);g.fill();
   g.beginPath();g.arc(rf.hx,rf.hy,2.2,0,TAU);g.fill();
   return}
@@ -484,8 +463,7 @@ function draw(g,p,o){
   g.fillStyle='rgba(0,20,40,.6)';g.fillText(o.name,1,y+1);g.fillStyle='#fff';g.fillText(o.name,0,y)}
  g.restore()}
 function preview(canvas,look,opt){opt=opt||{};const g=canvas.getContext('2d'),s=opt.scale||8,p=create({f:opt.f||1,sw:!!opt.sw,hold:opt.hold||{main:null,off:'hook'},ph:opt.ph||0,sp:opt.walk?20:0});
- p.look=sanitize(look);if(opt.act)p.act={kind:opt.act,t:opt.actT||.3,dur:opt.act==='throw'?.4:.42,ang:opt.ang||0};
- g.save();g.clearRect(0,0,canvas.width,canvas.height);g.translate(canvas.width/2,canvas.height*.62);g.scale(s,s);
+ p.look=sanitize(look);g.save();g.clearRect(0,0,canvas.width,canvas.height);g.translate(canvas.width/2,canvas.height*.62);g.scale(s,s);
  draw(g,p,{x:0,y:0,t:opt.t||0,names:false});g.restore()}
 window.RaftPlayer={SKINS,HAIR_COLORS,CLOTH_COLORS,SLOTS,PARTS:P,HELD:H,DIVER,SPEAR_LEN,
  registerPart:(slot,id,n,o)=>{if(P[slot])add(slot,id,n,o)},registerHeld:(id,def)=>{H[id]=def},

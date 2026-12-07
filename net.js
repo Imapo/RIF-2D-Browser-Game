@@ -1,8 +1,8 @@
 /* ============================================================
    RIF — СЕТЬ: комнаты, presence, реле состояний и действий.
    window.RaftNet
-   Каналы: __p 10 Hz · st (кальмар+путь+часы) 10 Hz · lt (лут) 3 Hz ·
-   sy по dirty/2 s · we/act мгновенно.
+   Трафик: presence 10 Hz · кальмар+путь+часы 10 Hz (компактно) ·
+   лут 3 Hz · полный sy по dirty/2 s · события we/act мгновенно.
    ============================================================ */
 (function(){
 'use strict';
@@ -90,9 +90,7 @@ function tick(dt){
   NET.t+=dt;
   if(NET.t>.1){NET.t=0;const s=D.packSt();NET.lastSt=s;send('st',{tr:s.tr,w:s.w})}
   NET.l+=dt;
-  if(NET.l>.35){NET.l=0;
-   const li=D.packLoot?D.packLoot():(NET.lastSt?NET.lastSt.i:null);
-   if(li)send('lt',li)}
+  if(NET.l>.35){NET.l=0;send('lt',NET.lastSt?NET.lastSt.i:D.packSt().i)}
   NET.s+=dt;if(D.pullDirty()||NET.s>2){NET.s=0;send('sy',D.packSy())}}}
 function renderPlayers(){
  const box=document.getElementById('players');if(!box)return;

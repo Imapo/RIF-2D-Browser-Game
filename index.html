@@ -1221,17 +1221,10 @@ if(INV){try{INV.init({NAME,icon:ICON,toast,sfx,isWear:LOOT.isWear,isTool:LOOT.is
  context:(x,y,src,item)=>openCtx(x,y,src,item),
  onChanged:()=>{dirty=true;applyLook();applyHold();ui()}})}catch(e){}}
 if(INV&&ME.look){INV.setEquip(eqFromLook(ME.look));INV.setSkin(ME.look.skin||'#f3cfa6')}
-/* ---------- deps для RNET: добавлены packLoot / unpackLt / actWe ---------- */
 if(RNET){try{RNET.init({inv:invProxy,upg:UPG,me:()=>ME,meId:()=>ME.id,time:()=>tm,toast,ui:()=>ui(),
  packPresence:()=>PLR?PLR.netOut(ME):{},
  plrNetIn:(q,d)=>{if(PLR)PLR.netIn(q,d)},
- /* удалённая анимация: скорость берём из presence.g, чтобы ноги не
-    дёргались от округления позиции и не «шли» стоя на острове */
- plrStep:(q,dt,ox,oy)=>{
-  if(!PLR)return;
-  q.x+=(q.tx-q.x)*0; /* позиция уже интерполирована в net.tick */
-  PLR.animate(q,dt,true,q.gsp!=null?q.gsp:Math.hypot(q.x-ox,q.y-oy)/Math.max(dt,1e-4));
- },
+ plrStep:(q,dt,ox,oy)=>{if(PLR&&Math.hypot(q.x-ox,q.y-oy)>0.01)PLR.animate(q,dt,true)},
  peerJoined:q=>{spawnParts(q.x,q.y,q.col,26,true);fx.push({x:q.x,y:q.y-14,t:0,txt:q.name+' на плоту'})},
  peerLeft:q=>{spawnParts(q.x,q.y,q.col,44,false);splash(q.x,q.y)},
  onConnected:(code,players)=>{if(!NET.host){if(lReady())LOOT.reset();islands=[]}else if(lReady()&&LOOT.count()===0)LOOT.seedFlow();
@@ -1243,11 +1236,7 @@ if(RNET){try{RNET.init({inv:invProxy,upg:UPG,me:()=>ME,meId:()=>ME.id,time:()=>t
  onRoster:()=>{stat();if(modal.classList.contains('open'))RNET.renderPlayers()},
  onLeft:()=>{loadAuto();RNET.setStatus('Вы вышли из комнаты');RNET.renderPlayers();stat();toast('Комната покинута')},
  onEv:d=>onEv(d),
- packSt,unpackSt,packSy,unpackSy,
- packLoot:()=>lReady()?LOOT.packState():[],
- unpackLt:d=>{if(lReady())LOOT.unpackState(d)},
- actWe:d=>{if(wReady())WORLD.applyEvent(d)},
- pullDirty:()=>{const d=dirty;dirty=false;return d},
+ packSt,unpackSt,packSy,unpackSy,pullDirty:()=>{const d=dirty;dirty=false;return d},
  actHook:(id,from)=>{if(lReady())LOOT.netHook(id,from)},
  actBuy:d=>hostApply('hook',d.from,d.bagTake,false,null),
  actCraft:d=>hostApply('craft',d.from,d.bagTake,d.grantBelt,d.r),
