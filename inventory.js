@@ -1,10 +1,10 @@
 /* ============================================================
    RIF — ИНВЕНТАРЬ: пояс (1–5 + колесо), рюкзак-окно, гардероб.
    window.RaftInv
-   • Надеть можно ЛЮБЫМ способом: перетащить в слот гардероба из
-     рюкзака ИЛИ из пояса, клик ПКМ → «Надеть» (рюкзак и пояс).
-   • Снять — перетащить из гардероба в рюкзак ИЛИ в пояс, ПКМ → «Снять».
-   • Окно тянется за заголовок/угол, масштаб −/+, геометрия помнится.
+   • Колесо мыши листает пояс ТОЛЬКО когда курсор над свободной
+     водой (целевой канвас игры); над панелями и окнами — нет.
+   • Разрыв клавишей G по выбранному слоту пояса УБРАН (случайные
+     разрывы); из инвентаря разрыв только через ПКМ → «Разорвать».
    ============================================================ */
 (function(){
 'use strict';
@@ -86,7 +86,6 @@ function setBelt(a){belt.length=0;for(let i=0;i<BELT;i++)belt.push(a&&a[i]?{k:a[
 const getSel=()=>sel;
 function setSel(i){sel=clamp(i|0,0,BELT-1);changed()}
 const selected=()=>belt[sel]||null;
-/* ---------- перекладывание пояс <-> рюкзак ---------- */
 function toBelt(i){const s=slots[i];if(!s)return false;
  let t=firstEmpty(belt);if(t<0)t=sel;
  const old=belt[t];belt[t]=s;slots[i]=old||null;sel=t;changed();
@@ -96,7 +95,6 @@ function beltToBag(i){const s=belt[i];if(!s)return false;
  if(b<0){if(D){D.toast('Рюкзак полон');D.sfx('no')}return false}
  slots[b]=s;belt[i]=null;changed();
  if(D)D.sfx('pick',s.k);return true}
-/* ---------- гардероб: надеть/снять откуда угодно ---------- */
 const getEquip=()=>JSON.parse(JSON.stringify(eq));
 function setEquip(o){eq={hat:null,top:null,bottom:null,shoes:null,gloves:null};
  if(o)for(const s of EQ)if(o[s.k]&&o[s.k].k)eq[s.k]={k:o[s.k].k,c:o[s.k].c,c2:o[s.k].c2};changed()}
@@ -412,7 +410,7 @@ function build(){
   '<section class="gridCol"><h5>Рюкзак</h5><div class="bagGrid" id="ivGrid"></div>'+
   '<h5>Передать другу</h5><div class="nearRow" id="ivNear"></div>'+
   '<div class="dropZone" id="ivZone" data-drop="world">🗑 Перетащи сюда или на воду, чтобы выбросить</div>'+
-  '<div class="bagHint">ПКМ по предмету — меню («Надеть», «Выбросить», «Разорвать»). Одежду можно надеть перетаскиванием в слот слева — из рюкзака ИЛИ из пояса. Снять — перетащить из слота обратно куда угодно.</div>'+
+  '<div class="bagHint">ПКМ по предмету — меню («Надеть», «В пояс / В рюкзак», «Выбросить», «Разорвать»). Одежду надевай перетаскиванием в слот слева — из рюкзака или из пояса. Разрыв клавишей G работает только по вещи рядом с игроком (вода, палуба, остров). Окно тянется за угол и масштабируется −/+.</div>'+
   '</section></div><div class="bagResize" id="ivResize" title="Потяни, чтобы изменить размер"></div>';
  wrap.appendChild(panel);document.body.appendChild(wrap);
  const head=panel.querySelector('#ivHead'),resize=panel.querySelector('#ivResize');
@@ -457,10 +455,12 @@ function build(){
   if(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))return;
   if(e.code==='Escape'&&open)toggle(false);
   const m=/^Digit([1-5])$/.exec(e.code);if(m&&!e.ctrlKey&&!e.metaKey)setSel(+m[1]-1)});
+ /* колесо листает пояс ТОЛЬКО над свободной водой (целевой канвас игры) */
  addEventListener('wheel',e=>{
   if(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))return;
-  if(open&&e.target.closest&&e.target.closest('.bagPanel'))return;
-  if(Math.abs(e.deltaY)<2)return;setSel((sel+(e.deltaY>0?1:-1)+BELT)%BELT)},{passive:true});
+  if(D&&D.wheelOk&&!D.wheelOk(e))return;
+  if(Math.abs(e.deltaY)<2)return;
+  setSel((sel+(e.deltaY>0?1:-1)+BELT)%BELT)},{passive:true});
  applyGeom();syncRgb();render()}
 function toggle(v){open=(v==null)?!open:!!v;if(!ui)return;
  ui.wrap.classList.toggle('open',open);ui.bag.classList.toggle('on',open);

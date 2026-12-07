@@ -204,11 +204,11 @@ body.in-intro #leftcol,body.in-intro #topbtns,body.in-intro #shop,body.in-intro 
   <div class="pane on" id="pane-game">
    <div class="card"><h4>🎮 Как играть<span class="hint">клавиши — во вкладке «Управление»</span></h4><div class="legend">
     <div><b>Движение:</b> ваши клавиши из вкладки «⌨️ Управление» (по умолчанию WASD / стрелки). На телефоне — джойстик слева. Клик мышью НЕ двигает персонажа.</div>
-    <div><b>Пояс:</b> цифры 1–5 и колесо мыши. 🛠 инструмент и оружие работают только в выбранном слоте.</div>
+    <div><b>Пояс:</b> цифры 1–5 всегда; колесо мыши — только когда курсор над свободной водой (над панелями и окнами оно листает их, а не пояс).</div>
     <div><b>🎒 Рюкзак:</b> кнопка 🎒 или назначенная клавиша. Окно тянется за заголовок и угол, масштаб −/+.</div>
     <div><b>🖱 ПКМ:</b> по предмету в рюкзаке, поясе, гардеробе, по находке в воде и на острове — меню: «Надеть», «В пояс / В рюкзак», «Выбросить», у одежды ещё «Разорвать».</div>
     <div><b>🧥 Одежда:</b> надеть можно перетаскиванием в слот гардероба — из рюкзака ИЛИ из пояса; снять — перетащить из гардероба куда угодно.</div>
-    <div><b>✂️ Разрыв:</b> удерживай назначенную клавишу (по умолчанию G) у одежды — в поясе, в воде, на палубе или на острове.</div>
+    <div><b>✂️ Разрыв:</b> наведи курсор на одежду рядом с игроком (в воде, на палубе, на острове) и удерживай клавишу разрыва (по умолчанию G). Из инвентаря — только ПКМ → «Разорвать».</div>
     <div><b>🧵 Выход ткани:</b> верх и низ 1–3, шапки 1–2, перчатки 1, обувь 0. Ласты и части акваланга рвутся 5 с и ткани не дают.</div>
     <div><b>🗡 Копьё:</b> ЛКМ — выпад в сторону курсора, работает и в воде; урон наносит наконечник.</div>
     <div><b>🔨 Киянка:</b> подсвечивает досягаемые плиты; зелёная клетка — построить, зажать ЛКМ на плите 4 с — разобрать.</div>
@@ -225,7 +225,7 @@ body.in-intro #leftcol,body.in-intro #topbtns,body.in-intro #shop,body.in-intro 
    <div class="card"><h4>⌨️ Назначения клавиш<span class="hint">«+» затем клавиша</span></h4>
     <div id="bindList"></div>
     <div class="row tight" style="margin-top:10px"><button class="btn ghost grow" id="bindReset">Сбросить управление</button></div>
-    <div class="note">У действия может быть несколько клавиш. Одна клавиша живёт только в одном действии: при назначении она снимается с другого. Цифры 1–5, колесо мыши, Esc и ПКМ фиксированы.</div>
+    <div class="note">У действия может быть несколько клавиш. Одна клавиша живёт только в одном действии: при назначении она снимается с другого. Цифры 1–5, Esc и ПКМ фиксированы; колесо мыши листает пояс только над водой.</div>
    </div>
    <div class="card"><h4>🖥 Захват клавиш<span class="hint">полный экран</span></h4>
     <div class="row"><button class="btn primary grow" id="fs">🔒 Захват клавиш</button><span class="val" id="fsState">выкл</span></div>
@@ -260,7 +260,7 @@ body.in-intro #leftcol,body.in-intro #topbtns,body.in-intro #shop,body.in-intro 
  <div class="ibottom"><div class="ibtns">
   <button class="ibtn play" id="playBtn"><span>▶ Играть<small id="playMeta">новый плот</small></span></button>
   <button class="ibtn net" id="netBtn">👥 Вместе</button><button class="ibtn" id="setBtn2">⚙️ Настройки</button></div>
-  <div class="chips"><span class="chip"><b>WASD</b> движение</span><span class="chip"><b>ПКМ</b> меню</span><span class="chip"><b>G</b> разорвать</span><span class="chip">🧥 <b>надеть</b></span></div>
+  <div class="chips"><span class="chip"><b>WASD</b> движение</span><span class="chip"><b>ПКМ</b> меню</span><span class="chip"><b>G</b> разорвать рядом</span><span class="chip">🧥 <b>надеть</b></span></div>
   <div class="ihint">нажми на воду — будет плюх</div></div>
 </div></div>
 <script src="intro.js"></script><script src="music.js"></script><script src="inventory.js"></script>
@@ -379,6 +379,8 @@ function hoverIslandWear(){
  if(!h)return null;
  if(Math.hypot(h.x-ME.x,h.y-ME.y)>TEAR_REACH)return null;
  return h}
+/* колесо листает пояс только над свободной водой */
+function wheelOk(e){const t=e.target;return !!t&&(t===cv||t===document.body||t===document.documentElement)}
 const invProxy={
  addIn:(bag,k,n)=>bag===bagFor(ME.id)?INV.addAny({k,n}):INV.addIn(bag,k,n),
  addItem:(bag,it)=>bag===bagFor(ME.id)?INV.addAny(it):INV.addItem(bag,it),
@@ -465,7 +467,7 @@ function islandTearNet(id,idx,back){
  if(NET.on&&!NET.host)NET.send('act',{a:'itear',id,idx,from:ME.id,back:!!back})}
 function restoreIslandNode(id,idx){
  const isl=islandById(id);if(isl&&isl.loot[idx]){isl.loot[idx].taken=false;dirty=true}}
-/* ---------- КОНТЕКСТНОЕ МЕНЮ (ПКМ) ---------- */
+/* ---------- КОНТЕКСТНОЕ МЕНЮ ---------- */
 const ctxEl=document.getElementById('ctxMenu');
 let ctxOpen=false;
 function closeCtx(){ctxOpen=false;ctxEl.classList.remove('open');ctxEl.innerHTML=''}
@@ -494,7 +496,6 @@ function openCtx(x,y,src,item){
    const it=LOOT.takeIslandWear(isl,src.idx);
    if(it){islandTearNet(src.id,src.idx,false);startTear(it,{type:'island',id:src.id,idx:src.idx},false)}});
  }else{
-  /* слоты рюкзака / пояса / гардероба */
   if(src.type==='eq'){
    add('👕 Снять в рюкзак','',()=>INV.unequipFirst(src.slot));
   }else if(wear){
@@ -512,7 +513,7 @@ function openCtx(x,y,src,item){
  sfx('pick','cloth')}
 addEventListener('pointerdown',e=>{if(ctxOpen&&!(e.target.closest&&e.target.closest('#ctxMenu')))closeCtx()},true);
 addEventListener('blur',()=>{closeCtx();keys={};joy=null;mouseDown=false;hold=null;if(tear)cancelTear(true)});
-/* ---------- РАЗРЫВ ТКАНИ ---------- */
+/* ---------- РАЗРЫВ ТКАНИ (только по вещи рядом с игроком) ---------- */
 function startTear(it,src,holdKey){
  const info=LOOT.tearInfo(it.k);
  if(!info){toast('Это нельзя разорвать');sfx('no');return false}
@@ -545,12 +546,9 @@ function finishTear(){
   fx.push({x:ME.x,y:ME.y-20,t:0,txt:'нет ткани'});
  }
  ui()}
+/* G больше НЕ рвёт вещь из выбранного слота пояса — только то, что рядом */
 function beginTearByG(){
  if(!lReady())return;
- const selItem=INV.selected(),si=INV.getSel();
- if(selItem&&LOOT.isWear(selItem.k)){
-  const it=INV.takeFrom({type:'belt',i:si});
-  if(it){startTear(it,{type:'belt',i:si},true);return}}
  const hw=hoverWear();
  if(hw){const t=LOOT.take(hw);if(t){startTear(t,{type:'world'},true);return}}
  const hi=hoverIslandWear();
@@ -561,7 +559,7 @@ function beginTearByG(){
  const ni=LOOT.nearestIslandWear(ME.x,ME.y,TEAR_REACH);
  if(ni){const t=LOOT.takeIslandWear(ni.isl,ni.idx);
   if(t){islandTearNet(ni.isl.id,ni.idx,false);startTear(t,{type:'island',id:ni.isl.id,idx:ni.idx},true);return}}
- toast('Нет одежды для разрыва: выбери её в поясе или подойди ближе');sfx('no')}
+ toast('Рядом нет одежды: наведи курсор на вещь в воде, на палубе или на острове');sfx('no')}
 function affordAll(cost){for(const k in cost)if(INV.countAll(k)<cost[k])return false;return true}
 function planPay(cost){
  const bag=bagFor(ME.id),plan={bagTake:{},beltTake:{}};
@@ -849,12 +847,7 @@ function drawOverlay(){
    const pu=.72+.28*Math.sin(tm*4.2);
    g.save();g.globalAlpha=pu;label(X,Y,'Держите '+keyName(BIND.tear[0]||'KeyG')+', чтобы разорвать','#b6ffd4');g.restore();
    g.save();g.strokeStyle='rgba(95,208,200,'+(.4+pu*.35).toFixed(2)+')';g.lineWidth=2;
-   g.beginPath();g.ellipse(X,(tgt.y-cam.y)*ZOOM+H/2,20*ZOOM,11*ZOOM,0,0,TAU);g.stroke();g.restore()}
-  const sb=INV.selected();
-  if(!tgt&&sb&&LOOT.isWear(sb.k)){
-   const X=(ME.x-cam.x)*ZOOM+W/2,Y=(ME.y-cam.y)*ZOOM+H/2-46*ZOOM;
-   g.save();g.globalAlpha=.72+.28*Math.sin(tm*4.2);
-   label(X,Y,'В руках одежда · держи '+keyName(BIND.tear[0]||'KeyG')+', чтобы разорвать','#b6ffd4');g.restore()}}
+   g.beginPath();g.ellipse(X,(tgt.y-cam.y)*ZOOM+H/2,20*ZOOM,11*ZOOM,0,0,TAU);g.stroke();g.restore()}}
  if(hold){
   const X=(hold.tx*TS-cam.x)*ZOOM+W/2,Y=(hold.ty*TS-cam.y)*ZOOM+H/2,R=Math.max(15,21*ZOOM);
   const left=Math.max(0,1-hold.t/HOLD_DEL);
@@ -888,7 +881,7 @@ function drawOverlay(){
  else if(hold)msg='Разбор… отпусти ЛКМ, чтобы прервать';
  else if(hammer)msg='🔨 Подсвечены плиты в радиусе досягаемости · наведи курсор на плитку';
  else if(holdsTool(ME.id,'spear'))msg='🗡 ЛКМ — выпад копьём (работает и в воде)';
- else msg='ПКМ по предмету — меню · держи '+keyName(BIND.tear[0]||'G')+' у одежды — разорвать';
+ else msg='ПКМ по предмету — меню · наведи на одежду рядом и держи '+keyName(BIND.tear[0]||'G')+' — разорвать';
  if(msg){g.save();g.font='600 12px system-ui';g.textAlign='center';
   g.fillStyle='rgba(0,20,40,.6)';g.fillText(msg,W/2+1,H-103);
   g.fillStyle=tear?'#b6ffd4':(hold?'#ffd9d3':'#ffd76a');g.fillText(msg,W/2,H-104);g.restore()}}
@@ -1166,7 +1159,7 @@ document.getElementById('saveBtn').onclick=()=>{if(!guardSolo())return;const arr
  const inp=document.getElementById('saveName'),name=(inp.value.trim()||'RIF '+fmt(Date.now())).slice(0,28);
  arr.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,5),name,ts:Date.now(),data:snapshot()});
  if(writeSlots(arr)){inp.value='';toast('Сохранено: '+name);renderSlots()}};
-document.getElementById('expBtn').onclick=()=>{const p={app:'rif',v:31,ts:Date.now(),auto:(()=>{try{return JSON.parse(localStorage.getItem(SK)||'null')}catch(e){return null}})(),slots:readSlots()};
+document.getElementById('expBtn').onclick=()=>{const p={app:'rif',v:32,ts:Date.now(),auto:(()=>{try{return JSON.parse(localStorage.getItem(SK)||'null')}catch(e){return null}})(),slots:readSlots()};
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)],{type:'application/json'}));
  a.download='rif-saves-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)};
 document.getElementById('impBtn').onclick=()=>document.getElementById('impFile').click();
@@ -1208,7 +1201,7 @@ function startGame(after){if(mode==='play'){if(after)after();return}
  if(MUS)MUS.start();if(introOK&&INTRO)INTRO.reset();
  genIslands();if(lReady()&&(!NET.on||NET.host))LOOT.seedFlow();
  applyLook();applyHold();stat();
- setTimeout(()=>{if(after)after();else toast('ПКМ по одежде в поясе или рюкзаке — «Надеть» · перетащи её в слот гардероба')},420)}
+ setTimeout(()=>{if(after)after();else toast('Разрыв (G) теперь только по одежде рядом с игроком — случайных потерь больше нет')},420)}
 function toIntro(){if(!introOK){toast('Заставка недоступна');return}
  mode='intro';document.body.classList.add('in-intro');introEl.classList.remove('hide');
  keys={};joy=null;hold=null;closeCtx();if(tear)cancelTear(true);closeShop();setAlert('');if(INV)INV.close();
@@ -1222,6 +1215,7 @@ function loop(n){const dt=Math.min(.05,(n-last)/1000);last=n;tm+=dt;
  requestAnimationFrame(loop)}
 rs();
 if(INV){try{INV.init({NAME,icon:ICON,toast,sfx,isWear:LOOT.isWear,isTool:LOOT.isTool,
+ wheelOk:e=>wheelOk(e),
  requestDrop:i=>{if(lReady())LOOT.requestDrop(i)},dropItem:c=>{if(lReady())LOOT.dropItem(c)},
  give:(to,it,belt)=>giveItem(to,it,belt),
  context:(x,y,src,item)=>openCtx(x,y,src,item),
@@ -1235,7 +1229,7 @@ if(RNET){try{RNET.init({inv:invProxy,upg:UPG,me:()=>ME,meId:()=>ME.id,time:()=>t
  peerLeft:q=>{spawnParts(q.x,q.y,q.col,44,false);splash(q.x,q.y)},
  onConnected:(code,players)=>{if(!NET.host){if(lReady())LOOT.reset();islands=[]}else if(lReady()&&LOOT.count()===0)LOOT.seedFlow();
   dirty=true;applyLook();RNET.setStatus((NET.host?'Вы хозяин · ':'Вы гость · ')+code+' · игроков: '+players);
-  toast(NET.host?'Комната создана: '+code:'Подключено: '+code);
+  toast(NET.host?'Комната создана: '+code:'Подключено к комнате '+code);
   if(mode==='intro')startGame(()=>{closeModal();toast('Плот общий; рюкзак и гардероб личные')});
   RNET.renderPlayers();stat()},
  onRosterMsg:(p,j)=>{RNET.setStatus((NET.host?'Хозяин':'Гость')+' · игроков: '+p);toast(j?'Игрок подключился!':'Игрок отключился')},
