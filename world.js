@@ -1,8 +1,8 @@
 /* ============================================================
    RIF — мир: КАЛЬМАР-ЗАГАДКА, слышащий шаги плота.
-   СЕТЬ (гость): буфер снапшотов + интерполяция + ЭКСТРАПОЛЯЦИЯ
-   по скорости за границей буфера + покадровое сглаживание.
-   Движение непрерывно при любом джиттере/задержке реле.
+   СЕТЬ (гость): буфер снапшотов строится НАПРЯМУЮ из массива k
+   (а не из сглаженного kr) → интерполяция/экстраполяция реально
+   двигает тварь; поверх — покадровое сглаживание.
    Хост авторитетен; захват тянет жертву сам и шлёт gp.
    События we: spawn/grab/scare/warn/lose/bite/stab.
    ============================================================ */
@@ -303,19 +303,24 @@ function visTick(s,dt,full){
  if(s.frv<.002)s.frv=0;
  if(full!==false){depthTick(s,dt);cosmeticTick(s,dt)}
 }
-/* ---------- буфер снапшотов: интерполяция + экстраполяция ---------- */
-function snapOf(s){return{x:s.x,y:s.y,a:s.a,tx:s.tx,ty:s.ty,ext:s.ext,slack:s.slack,conv:s.conv,
- angTip:s.angTip,jet:s.jet,z:s.z,reveal:s.reveal,frv:s.frv,tw:s.tw,hurt:s.hurt,breath:s.breath,biteT:s.biteT,
- st:s.st,ph:s.ph,mode:s.mode,fk:s.fk,bl:!!s.blinking,dr:!!s.dragging,vic:s.victim||'',hp:s.hp,t:0}}
-function pushBuf(s,tms){
- const t=tms/1000;
- if(buf.length){const p=buf[buf.length-1],ddt=Math.max(1e-3,t-p.t);
-  lastVX=(s.x-p.x)/ddt;lastVY=(s.y-p.y)/ddt;lastVA=angDiff(p.a,s.a)/ddt;
-  /* ограничиваем «взрывы» скорости на телепортах состояний */
+/* ---------- буфер снапшотов: строится ИЗ ПАКЕТА (массив k) ---------- */
+function pushBufK(k,tms){
+ const q={t:tms/1000,
+  x:k[0],y:k[1],a:k[2],tx:k[6],ty:k[7],
+  ext:(k[5]|0)/100,slack:(k[13]|0)/100,
+  conv:(k[22]!=null?k[22]:10)/100,
+  angTip:(k[23]!=null?k[23]:k[2]),
+  jet:(k[12]|0)/100,z:(k[19]|0)/100,reveal:(k[18]|0)/100,frv:(k[20]|0)/100,
+  tw:(k[17]|0)/100,hurt:(k[25]!=null?k[25]:0)/100,
+  breath:(k[24]!=null?k[24]:0),biteT:(k[9]|0)/10,
+  st:k[3],ph:k[11]||null,mode:k[15]||'tile',fk:k[10]|0,
+  bl:!!k[16],dr:!!k[14],vic:k[8]||'',hp:k[4]};
+ if(buf.length){const p=buf[buf.length-1],ddt=Math.max(1e-3,q.t-p.t);
+  lastVX=(q.x-p.x)/ddt;lastVY=(q.y-p.y)/ddt;lastVA=angDiff(p.a,q.a)/ddt;
   const mv=Math.hypot(lastVX,lastVY);if(mv>420){lastVX*=420/mv;lastVY*=420/mv}
   lastVA=clamp(lastVA,-6,6);
  }
- const q=snapOf(s);q.t=t;buf.push(q);if(buf.length>40)buf.shift();
+ buf.push(q);if(buf.length>40)buf.shift();
 }
 function mixSnap(a,b,f){
  const o={};
@@ -334,8 +339,6 @@ function extrap(s,dtE){
  o.x=s.x+lastVX*dtE;o.y=s.y+lastVY*dtE;o.a=s.a+lastVA*dtE;
  return o;
 }
-/* целевое состояние на момент rt: внутри буфера — интерполяция,
-   за новейшим снапshotом — экстраполяция по скорости (до 0.5 с) */
 function sampleState(rt){
  const n=buf.length;if(!n)return null;
  const last=buf[n-1];
@@ -479,7 +482,6 @@ function tick(dt){
   if(kr){
    const tgt=sampleState(GT);
    if(tgt){
-    /* покадровое сглаживание к цели: убирает ступеньки пакетов */
     const kp=Math.min(1,dt*22),ka=Math.min(1,dt*18),ks=Math.min(1,dt*14);
     kr.x+=(tgt.x-kr.x)*kp;kr.y+=(tgt.y-kr.y)*kp;
     kr.a+=angDiff(kr.a,tgt.a)*ka;
@@ -491,6 +493,7 @@ function tick(dt){
     kr.breath+=(tgt.breath-kr.breath)*ks;kr.biteT+=(tgt.biteT-kr.biteT)*ks;
     kr.st=tgt.st;kr.ph=tgt.ph;kr.mode=tgt.mode;kr.fk=tgt.fk;
     kr.blinking=tgt.bl;kr.dragging=tgt.dr;kr.victim=tgt.vic||null;kr.hp=tgt.hp;
+    kr.nx=kr.x;kr.ny=kr.y;
    }else if(kr.nx!=null){
     const k=Math.min(1,dt*8);
     kr.x+=(kr.nx-kr.x)*k;kr.y+=(kr.ny-kr.y)*k;kr.a+=angDiff(kr.a,kr.na)*k;
@@ -872,15 +875,19 @@ function applyState(s){
    buf.length=0;
   }
   if((kr.seedInt|0)!==si){kr.seedInt=si;kr.armLen=armLenOf(si)}
-  kr.nx=k[0];kr.ny=k[1];kr.na=k[2];kr.ntx=k[6];kr.nty=k[7];
   if(k[3]==='grab'&&kr.st!=='grab'){kr.reveal=0;inkAt(kr.x,kr.y,8,40);buf.length=0}
+  if(k[3]!==kr.st&&(k[3]==='retreat'||k[3]==='roam')&&buf.length)buf.length=0;
+  /* дискретные поля — сразу, для логики и UI */
   kr.st=k[3];
   if(k[4]<kr.hp)kr.hurt=1;
   kr.hp=k[4];kr.victim=k[8]||null;kr.biteT=(k[9]|0)/10;
   kr.fk=k[10]|0;kr.ph=k[11]||null;kr.dragging=!!k[14];kr.mode=k[15]||'tile';
-  kr.blinking=!!k[16];kr.z=k[19]/100;kr.frv=k[20]/100;
-  pushBuf(kr,s.c!=null?s.c:Math.round(D.time()*1000));
-  if(buf.length===1){const q=buf[0];kr.x=q.x;kr.y=q.y;kr.a=q.a;kr.tx=q.tx;kr.ty=q.ty}
+  kr.blinking=!!k[16];
+  /* цели для fallback и для буфера */
+  kr.nx=k[0];kr.ny=k[1];kr.na=k[2];kr.ntx=k[6];kr.nty=k[7];
+  pushBufK(k,s.c!=null?s.c:Math.round(D.time()*1000));
+  if(buf.length===1){kr.x=k[0];kr.y=k[1];kr.a=k[2];kr.tx=k[6];kr.ty=k[7];
+   kr.ext=(k[5]|0)/100;kr.slack=(k[13]|0)/100;kr.z=(k[19]|0)/100;kr.reveal=(k[18]|0)/100;kr.frv=(k[20]|0)/100}
  }else{kr=null;buf.length=0}
  if(typeof s.n==='number'&&kr)kr.heat=s.n/100;
  earshot=s.e?1:0;
