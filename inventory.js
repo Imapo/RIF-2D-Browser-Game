@@ -1,7 +1,10 @@
 /* ============================================================
-   RIF — ИНВЕНТАРЬ: пояс (1–5 + колесо), рюкзак-окно.
-   Окно перетаскивается за заголовок, масштабируется кнопками −/+
-   и тянется за угол; геометрия запоминается.
+   RIF — ИНВЕНТАРЬ: пояс (1–5 + колесо), рюкзак-окно, гардероб.
+   window.RaftInv
+   • Надеть можно ЛЮБЫМ способом: перетащить в слот гардероба из
+     рюкзака ИЛИ из пояса, клик ПКМ → «Надеть» (рюкзак и пояс).
+   • Снять — перетащить из гардероба в рюкзак ИЛИ в пояс, ПКМ → «Снять».
+   • Окно тянется за заголовок/угол, масштаб −/+, геометрия помнится.
    ============================================================ */
 (function(){
 'use strict';
@@ -83,10 +86,17 @@ function setBelt(a){belt.length=0;for(let i=0;i<BELT;i++)belt.push(a&&a[i]?{k:a[
 const getSel=()=>sel;
 function setSel(i){sel=clamp(i|0,0,BELT-1);changed()}
 const selected=()=>belt[sel]||null;
+/* ---------- перекладывание пояс <-> рюкзак ---------- */
 function toBelt(i){const s=slots[i];if(!s)return false;
  let t=firstEmpty(belt);if(t<0)t=sel;
  const old=belt[t];belt[t]=s;slots[i]=old||null;sel=t;changed();
- if(D){D.sfx('up');D.toast('В руках: '+nameOf(s.k))}return true}
+ if(D){D.sfx('up');D.toast('В пояс: '+nameOf(s.k))}return true}
+function beltToBag(i){const s=belt[i];if(!s)return false;
+ const b=firstEmpty(slots);
+ if(b<0){if(D){D.toast('Рюкзак полон');D.sfx('no')}return false}
+ slots[b]=s;belt[i]=null;changed();
+ if(D)D.sfx('pick',s.k);return true}
+/* ---------- гардероб: надеть/снять откуда угодно ---------- */
 const getEquip=()=>JSON.parse(JSON.stringify(eq));
 function setEquip(o){eq={hat:null,top:null,bottom:null,shoes:null,gloves:null};
  if(o)for(const s of EQ)if(o[s.k]&&o[s.k].k)eq[s.k]={k:o[s.k].k,c:o[s.k].c,c2:o[s.k].c2};changed()}
@@ -97,10 +107,23 @@ function equipFrom(i){const s=slots[i];if(!s||!isWear(s.k))return false;const sl
  const old=eq[slot];eq[slot]={k:s.k,c:(s.w&&s.w.c)||'#c9a45a',c2:s.w&&s.w.c2};
  slots[i]=old?{k:old.k,n:1,w:{c:old.c,c2:old.c2}}:null;changed();
  if(D){D.sfx('up');D.toast('Надето: '+nameOf(s.k))}return true}
+function equipFromBelt(i){const s=belt[i];if(!s||!isWear(s.k))return false;const slot=wearSlot(s.k);if(!slot)return false;
+ const old=eq[slot];eq[slot]={k:s.k,c:(s.w&&s.w.c)||'#c9a45a',c2:s.w&&s.w.c2};
+ belt[i]=old?{k:old.k,n:1,w:{c:old.c,c2:old.c2}}:null;changed();
+ if(D){D.sfx('up');D.toast('Надето: '+nameOf(s.k))}return true}
+function equipFromSrc(src){
+ if(!src)return false;
+ if(src.type==='grid')return equipFrom(src.i);
+ if(src.type==='belt')return equipFromBelt(src.i);
+ return false}
 function unequipTo(slot,i){const cur=eq[slot];if(!cur)return false;const t=slots[i];
  if(t&&(!isWear(t.k)||wearSlot(t.k)!==slot)){if(D)D.toast('Слот занят другой вещью');return false}
  if(t&&isWear(t.k))eq[slot]={k:t.k,c:(t.w&&t.w.c)||'#c9a45a',c2:t.w&&t.w.c2};else eq[slot]=null;
  slots[i]={k:cur.k,n:1,w:{c:cur.c,c2:cur.c2}};changed();if(D)D.sfx('pick',cur.k);return true}
+function unequipToBelt(slot,i){const cur=eq[slot];if(!cur)return false;const t=belt[i];
+ if(t&&(!isWear(t.k)||wearSlot(t.k)!==slot)){if(D)D.toast('Слот пояса занят другой вещью');return false}
+ if(t&&isWear(t.k))eq[slot]={k:t.k,c:(t.w&&t.w.c)||'#c9a45a',c2:t.w&&t.w.c2};else eq[slot]=null;
+ belt[i]={k:cur.k,n:1,w:{c:cur.c,c2:cur.c2}};sel=i;changed();if(D)D.sfx('pick',cur.k);return true}
 function unequipFirst(slot){const cur=eq[slot];if(!cur)return false;const i=firstEmpty(slots);
  if(i<0){if(D){D.toast('Рюкзак полон');D.sfx('no')}return false}
  eq[slot]=null;slots[i]={k:cur.k,n:1,w:{c:cur.c,c2:cur.c2}};changed();
@@ -212,6 +235,7 @@ function injectStyle(){if(document.getElementById('invStyle'))return;
  .eqList{flex-direction:row;overflow-x:auto;padding-bottom:3px}
  .eqRow{flex-direction:column;gap:2px;min-width:calc(56px*var(--ivS))}.eqRow .lb{font-size:calc(9px*var(--ivS));text-align:center}.eqRow .lb b{display:none}
  .bagHint{display:none}}
+@media (max-width:420px){.ivSlot{width:42px;height:42px;min-width:42px}.ivSlot canvas{width:30px!important;height:30px!important}#bagBtn{width:42px;height:42px}}
 `;document.head.appendChild(st)}
 function grayify(cv){const c=cv.getContext('2d'),im=c.getImageData(0,0,cv.width,cv.height),d=im.data;
  for(let i=0;i<d.length;i+=4){if(!d[i+3])continue;const y=d[i]*.299+d[i+1]*.587+d[i+2]*.114,v=Math.min(255,y*.8+40);d[i]=d[i+1]=d[i+2]=v}
@@ -243,7 +267,7 @@ function render(){if(!ui)return;const s=sig();
   ui.belt.forEach((b,i)=>{const it=belt[i];
    b.className='ivSlot belt'+(it?' full':'')+(i===sel?' on':'');
    paintSlot(b,it,null,i+1);
-   b.title=it?nameOf(it.k)+(isWear(it.k)?(i===sel?' — выбрана, держи G чтобы разорвать':' — выбери слот '+(i+1)):(isTool(it.k)?(i===sel?' — в руках, работает':' — выбери слот '+(i+1)):''))+'\nПКМ — меню':'Пояс '+(i+1)+' — пусто'})}
+   b.title=it?(nameOf(it.k)+(isWear(it.k)?' · перетащи в слот гардероба или ПКМ → «Надеть»':(isTool(it.k)?(i===sel?' — в руках, работает':' — выбери слот '+(i+1)):'')))+'\nПКМ — меню':'Пояс '+(i+1)+' — пусто'})}
  if(open&&s!==lastBagSig){lastBagSig=s;
   ui.grid.forEach((b,i)=>{const it=slots[i];
    b.className='ivSlot'+(it?' full':'')+(it&&isWear(it.k)?' wear':'');
@@ -337,17 +361,25 @@ function endDrag(e){if(!drag)return;const d=drag;drag=null;clearHot();if(d.g)d.g
  if(t.type==='give'){const it=takeFrom(d.src);
   if(it&&D&&D.give)D.give(t.id,it,d.src.type==='belt');return}
  if(t.type==='world'){
-  if(d.src.type==='grid'){if(D)D.requestDrop(d.src.i)}
-  else{const it=takeFrom(d.src);if(it&&D&&D.dropItem)D.dropItem(it)}return}
+  const it=takeFrom(d.src);
+  if(it&&D&&D.dropItem)D.dropItem(it);
+  else if(d.src.type==='grid'&&D)D.requestDrop(d.src.i);
+  return}
  if(t.type==='grid'||t.type==='belt'){
-  if(d.src.type==='eq'){if(t.type==='grid')unequipTo(d.src.slot,t.i);
-   else if(D){D.toast('Сначала сними в рюкзак');D.sfx('no')}}
-  else moveItem(d.src,t);return}
+  if(d.src.type==='eq'){
+   if(t.type==='grid')unequipTo(d.src.slot,t.i);
+   else unequipToBelt(d.src.slot,t.i)}
+  else moveItem(d.src,t);
+  return}
  if(t.type==='eq'){
-  if(d.src.type==='grid'){const it=slots[d.src.i];
-   if(!it||!isWear(it.k)||wearSlot(it.k)!==t.slot){if(D){D.toast('Вещь не подходит к слоту');D.sfx('no')}return}
-   equipFrom(d.src.i)}
-  else if(D){D.toast('Сначала сними в рюкзак');D.sfx('no')}}}
+  if(d.src.type==='grid'||d.src.type==='belt'){
+   const it=itemOf(d.src);
+   if(!it||!isWear(it.k)||wearSlot(it.k)!==t.slot){if(D){D.toast('Эта вещь не подходит к слоту');D.sfx('no')}return}
+   equipFromSrc(d.src);
+  }else if(d.src.type==='eq'&&d.src.slot!==t.slot){
+   if(D){D.toast('Перетащи снятую вещь в рюкзак или пояс');D.sfx('no')}}
+ }
+}
 function bindSlot(b,src){
  b.addEventListener('pointerdown',e=>beginDrag(e,src));
  b.addEventListener('contextmenu',e=>{
@@ -361,7 +393,7 @@ function build(){
  for(let i=0;i<BELT;i++){const b=document.createElement('button');b.type='button';b.className='ivSlot belt';
   b.dataset.drop='belt';b.dataset.i=i;bindSlot(b,{type:'belt',i});
   hs.appendChild(b);beltBtns.push(b)}
- const bag=document.createElement('button');bag.id='bagBtn';bag.type='button';bag.textContent='🎒';bag.title='Рюкзак и гардероб (B)';
+ const bag=document.createElement('button');bag.id='bagBtn';bag.type='button';bag.textContent='🎒';bag.title='Рюкзак и гардероб (клавиша — в настройках, «Управление»)';
  bar.appendChild(hs);bar.appendChild(bag);document.body.appendChild(bar);
  const wrap=document.createElement('div');wrap.id='bagModal';
  const panel=document.createElement('div');panel.className='bagPanel';
@@ -380,7 +412,7 @@ function build(){
   '<section class="gridCol"><h5>Рюкзак</h5><div class="bagGrid" id="ivGrid"></div>'+
   '<h5>Передать другу</h5><div class="nearRow" id="ivNear"></div>'+
   '<div class="dropZone" id="ivZone" data-drop="world">🗑 Перетащи сюда или на воду, чтобы выбросить</div>'+
-  '<div class="bagHint">ПКМ по предмету — меню. Пояс и рюкзак — общий запас для крафта. Одежду в выбранном слоте пояса можно разорвать, удерживая G. Окно тянется за угол и масштабируется кнопками −/+.</div>'+
+  '<div class="bagHint">ПКМ по предмету — меню («Надеть», «Выбросить», «Разорвать»). Одежду можно надеть перетаскиванием в слот слева — из рюкзака ИЛИ из пояса. Снять — перетащить из слота обратно куда угодно.</div>'+
   '</section></div><div class="bagResize" id="ivResize" title="Потяни, чтобы изменить размер"></div>';
  wrap.appendChild(panel);document.body.appendChild(wrap);
  const head=panel.querySelector('#ivHead'),resize=panel.querySelector('#ivResize');
@@ -424,7 +456,6 @@ function build(){
  addEventListener('keydown',e=>{
   if(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))return;
   if(e.code==='Escape'&&open)toggle(false);
-  if(e.code==='KeyB'&&!e.ctrlKey&&!e.metaKey)toggle();
   const m=/^Digit([1-5])$/.exec(e.code);if(m&&!e.ctrlKey&&!e.metaKey)setSel(+m[1]-1)});
  addEventListener('wheel',e=>{
   if(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))return;
@@ -436,8 +467,8 @@ function toggle(v){open=(v==null)?!open:!!v;if(!ui)return;
  if(open){lastBagSig='';applyGeom();render();syncRgb()}}
 function init(d){if(ready)return true;D=d;ready=true;build();return true}
 window.RaftInv={init,isReady:()=>ready,size:()=>SLOTS,beltSize:()=>BELT,newArr,slotsArray:()=>slots,getSlots,setSlots,
- getBelt,setBelt,getSel,setSel,selected,toBelt,takeBelt,placeNew,putBelt,beltFree,bagFree,takeFrom,putBack,
+ getBelt,setBelt,getSel,setSel,selected,toBelt,beltToBag,takeBelt,placeNew,putBelt,beltFree,bagFree,takeFrom,putBack,
  addIn,addItem,addAny,countIn,countBelt,countAll,takeIn,takeBeltRes,takeAll,totalIn,takeAt,render,setNear,
- getEquip,setEquip,getSkin,setSkin,equipFrom,unequipFirst,dropEquip,
+ getEquip,setEquip,getSkin,setSkin,equipFrom,equipFromBelt,equipFromSrc,unequipTo,unequipToBelt,unequipFirst,dropEquip,
  isWear,wearSlot,open:()=>toggle(true),close:()=>toggle(false),toggle};
 })();
