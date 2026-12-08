@@ -1916,7 +1916,9 @@ if(RNET){try{RNET.init({inv:invProxy,upg:UPG,me:()=>ME,meId:()=>ME.id,time:()=>t
  onEv:d=>onEv(d),
  packSt,unpackSt,packSy,unpackSy,
  packLoot:()=>lReady()?LOOT.packState():[],
- unpackLt:d=>{if(lReady())LOOT.unpackState(d)},
+ unpackLt:d=>{if(!lReady())return;
+  if(d&&Array.isArray(d.i))LOOT.unpackState(d.i,d.t);
+  else LOOT.unpackState(d)},
  actWe:d=>{if(wReady())WORLD.applyEvent(d)},
  actInv:d=>{
   if(!NET.host||!d)return;

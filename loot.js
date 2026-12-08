@@ -59,9 +59,12 @@ function tearInfo(k){
 const CLOTH_COLORS=['#d9772b','#c0392b','#3b82c4','#2f8f5b','#e8c24a','#7a4fa0','#e9e6df','#2b2f36','#3b4a63','#8a6a3a','#2fa8e0','#5fd0c8'];
 const LOOT_AHEAD=380,LOOT_BACK=340;
 let D=null,ready=false,items=[],IID=0,spawnT=1.2,lootTrail=[];
+let hookLock=false,hookLockT=0;
+const removedRecent=new Map();
 const clamp=(v,a,b)=>v<a?a:v>b?b:v;
 const lerp=(a,b,t)=>a+(b-a)*t;
 const LOOT_INTERP=0.12;
+let clockOffL=null;
 const meId=()=>{if(D.meId)return D.meId();const m=D.me();return m?m.id:'me'};
 const isWear=k=>!!WEAR[k],isTool=k=>!!TOOL[k],isUnique=k=>isWear(k)||isTool(k);
 function shadeHex(hex,k){const n=parseInt(hex.slice(1),16);let r=n>>16&255,g=n>>8&255,b=n&255;
@@ -334,6 +337,7 @@ function collect(it,p){
  return true}
 function collectById(id,pid){
  const it=items.find(i=>i.id===id);if(!it)return false;
+ if(!it.hook||it.hb!==pid)return false;
  const p=D.pById(pid);if(!p)return false;
  const ok=collect(it,p);
  if(ok){const i=items.indexOf(it);if(i>=0)items.splice(i,1);D.dirty()}
@@ -343,13 +347,16 @@ function hookedFor(pid){for(const it of items)if(it.hook&&it.hb===pid)return it;
 function applyHook(it,from){if(!it||it.hook)return false;if(hasActiveHook(from))return false;
  it.hook=true;it.hb=from;it.deck=false;it.park=false;it.cd=0;it.deckT=0;it.fly=0;return true}
 function hookItem(it){
- if(it.hook)return false;const me=meId();
- if(hasActiveHook(me)){D.toast('Крюк уже занят — сначала подтяни находку');D.sfx('no');return false}
+ if(it.hook)return false;
+ if(it.dying>0)return false;
+ const me=meId();
+ if(hookLock||hasActiveHook(me)){D.toast('Крюк занят — ждём подтверждение');D.sfx('no');return false}
  const mp=D.me();if(mp.eaten)return false;
  if(Math.hypot(it.x-mp.x,it.y-mp.y)>D.rangeFor(me))return false;
  D.sfx('throw');
  if(D.net.on()&&!D.net.host()){
   it.hook=true;it.hb=me;it.opt=1;it.optT=D.time();it.deck=false;it.park=false;
+  hookLock=true;hookLockT=D.time();
   D.net.send('act',{a:'hook',id:it.id,from:me});
   return true}
  return applyHook(it,me)}
@@ -426,39 +433,55 @@ function simTick(dt,rs,travel){
 function guestTick(dt,travel){
  const now=D.time?D.time():0;
  const rt=now-LOOT_INTERP;
+ const dead=[];
  for(const it of items){
   it.age+=dt;
-  if(it.fly>0)it.fly=Math.max(0,it.fly-dt);
+  /* фаза подбора: держим у тела и гасим */
+  if(it.dying!=null&&it.dying>0){
+   it.dying-=dt;
+   if(it.dying<=0){dead.push(it);removedRecent.set(it.id,now);if(hookLock)hookLock=false;continue}
+  }
+  if(it.fly>0){
+   it.fly=Math.max(0,it.fly-dt);
+   if(it.fly===0&&!it._spl){it._spl=1;if(D.splash)D.splash(it.x,it.y)}
+  }
   const t0=it.s0t!=null?it.s0t:now,t1=it.s1t!=null?it.s1t:now;
-  let wx,wy;
-  if(rt<=t1){
+  let bx,by;
+  if(rt<=t0){bx=it.s0wx;by=it.s0y}
+  else if(rt<=t1){
    const f=t1>t0?clamp((rt-t0)/(t1-t0),0,1):1;
-   wx=lerp(it.s0wx,it.s1wx,f);wy=lerp(it.s0y,it.s1y,f);
+   bx=lerp(it.s0wx,it.s1wx,f);by=lerp(it.s0y,it.s1y,f);
   }else{
    const dts=Math.max(1e-3,t1-t0);
    const vx=(it.s1wx-it.s0wx)/dts,vy=(it.s1y-it.s0y)/dts;
    const e=Math.min(rt-t1,.5);
-   wx=it.s1wx+vx*e;wy=it.s1y+vy*e;
+   bx=it.s1wx+vx*e;by=it.s1y+vy*e;
   }
-  /* пока крюк не подтверждён — тянем локально, анимация мгновенная */
-  if(it.opt&&it.hook){
-   const h=D.pById?D.pById(it.hb):null;
-   if(h){
-    const cx0=it.wx!=null?it.wx:wx,cy0=it.y!=null?it.y:wy;
-    const dx=h.x+travel-cx0,dy=h.y-cy0,d=Math.hypot(dx,dy)||1;
-    const sp=D.hookSpFor?D.hookSpFor(it.hb):260;
-    const stp=Math.min(d,sp*dt);
-    wx=cx0+dx/d*stp;wy=cy0+dy/d*stp;
+  let wx,wy;
+  if(it.dying>0){
+   const h=D.me();wx=h.x+travel;wy=h.y;
+  }else if(it.opt&&it.hook&&it.hb===meId()){
+   const h=D.me();
+   const cx0=it.wx!=null?it.wx:bx,cy0=it.y!=null?it.y:by;
+   const dx=h.x+travel-cx0,dy=h.y-cy0,d=Math.hypot(dx,dy)||1;
+   const sp=D.hookSpFor?D.hookSpFor(it.hb):260;
+   const stp=Math.min(d,sp*dt);
+   wx=cx0+dx/d*stp;wy=cy0+dy/d*stp;
+   if(d<16){
+    it.dying=.22;
+    if(D.burst)D.burst(wx-travel,wy,'#dff2fb',5,60,.35);
+    if(D.net.on()&&!D.net.host())D.net.send('act',{a:'collect',id:it.id,from:meId()});
    }
-  }
-  /* гаснущий офсет подтверждения — без телепорта в момент подхвата */
-  if(it.ox||it.oy){
-   wx+=it.ox;wy+=it.oy;
-   const f=Math.exp(-dt*6);it.ox*=f;it.oy*=f;
-   if(Math.abs(it.ox)<.2&&Math.abs(it.oy)<.2){it.ox=0;it.oy=0}
+  }else{
+   wx=bx+(it.ox||0);wy=by+(it.oy||0);
+   if(it.ox||it.oy){
+    const f=Math.exp(-dt*4);it.ox*=f;it.oy*=f;
+    if(Math.abs(it.ox)<.3&&Math.abs(it.oy)<.3){it.ox=0;it.oy=0}
+   }
   }
   it.wx=wx;it.y=wy;it.x=wx-travel;
  }
+ if(dead.length)items=items.filter(i=>dead.indexOf(i)<0);
 }
 function trailTick(dt,rs){
  for(const it of items){if(it.px==null){it.px=it.x;it.py=it.y;continue}
@@ -476,24 +499,46 @@ function drawTrail(g){if(!lootTrail.length)return;g.save();
  g.globalAlpha=1;g.restore()}
 function drawItem(g,it){
  const deck=it.deck,t=D.time(),fly=it.fly>0;
+ const fade=it.dying>0?clamp(it.dying/.22,0,1):1;
  const lift=fly?Math.sin(Math.min(1,(0.55-it.fly)/0.55)*Math.PI)*16:0;
  const x=D.sx(it.x),y=D.sy(it.y)-lift+(deck||fly?0:Math.sin(t*1.8+it.ph)*1.8);
  const r=CONT[it.k]?17:isUnique(it.k)?15:14,rot=it.r+(deck||fly?0:Math.sin(t*1.3+it.ph)*.035);
  g.save();g.translate(x,y);
+ if(fade<1){g.globalAlpha=fade;const sc=.7+.3*fade;g.scale(sc,sc)}
  if(fly){g.fillStyle='rgba(3,22,38,.3)';g.beginPath();g.ellipse(0,lift+4,r*.8,r*.34,0,0,TAU);g.fill()}
- if(deck||fly){g.save();g.rotate(rot);g.globalAlpha=.97;icon(g,it.k,r,it.w);g.restore()}
+ if(deck||fly){g.save();g.rotate(rot);g.globalAlpha=.97*fade;icon(g,it.k,r,it.w);g.restore()}
  else{const wl=r*.30,dep=r*1.5,SL=6,half=r*2.3;
   g.save();g.beginPath();g.rect(-half,-half*1.7,half*2,wl+half*1.7);g.clip();
-  g.rotate(rot);g.globalAlpha=.97;icon(g,it.k,r,it.w);g.restore();
+  g.rotate(rot);g.globalAlpha=.97*fade;icon(g,it.k,r,it.w);g.restore();
   for(let i=0;i<SL;i++){const y0=wl+dep*i/SL,y1=wl+dep*(i+1)/SL,f=(i+.5)/SL,a=.5*Math.pow(1-f,1.6);
    if(a<=.012)continue;const wob=Math.sin(t*2.1+it.ph+i*.8)*Math.pow(i/SL,1.5)*1.1;
    g.save();g.beginPath();g.rect(-half,y0-.4,half*2,y1-y0+.8);g.clip();
-   g.translate(wob,0);g.rotate(rot);g.globalAlpha=a;icon(g,it.k,r,it.w);g.restore()}}
+   g.translate(wob,0);g.rotate(rot);g.globalAlpha=a*fade;icon(g,it.k,r,it.w);g.restore()}}
+ g.globalAlpha=fade;
  if(it.n>1){g.font='700 11px system-ui';g.textAlign='center';g.fillStyle='rgba(0,20,40,.75)';g.fillText('×'+it.n,1,r+13);g.fillStyle='#ffd28a';g.fillText('×'+it.n,0,r+12)}
  g.globalAlpha=1;g.restore()}
 function drawFloating(g){for(const it of items)if(!it.deck&&!it.hook)drawItem(g,it)}
 function drawDeck(g){for(const it of items)if(it.deck&&!it.hook)drawItem(g,it)}
-function drawHooked(g){for(const it of items)if(it.hook)drawItem(g,it)}
+function drawHooked(g){
+ for(const it of items){
+  if(!it.hook)continue;
+  if(it.dying>0){drawItem(g,it);continue}
+  const h=D.pById(it.hb)||D.me();
+  const hand=D.handOf?D.handOf(h,'off'):null;
+  const x1=D.sx(hand?hand.x:h.x),y1=D.sy(hand?hand.y:h.y-8);
+  const x2=D.sx(it.x),y2=D.sy(it.y);
+  const sag=Math.min(20,Math.hypot(x2-x1,y2-y1)*.12);
+  g.strokeStyle='#d8c69a';g.lineWidth=2;g.beginPath();g.moveTo(x1,y1);
+  g.quadraticCurveTo((x1+x2)/2,(y1+y2)/2+sag,x2,y2);g.stroke();
+  const an=Math.atan2(y2-(y1+y2)/2-sag*.5,x2-(x1+x2)/2);
+  g.save();g.translate(x2,y2);g.rotate(an);
+  g.strokeStyle='#555e66';g.lineWidth=2.5;g.lineCap='round';
+  g.beginPath();g.moveTo(-6,0);g.lineTo(2,0);g.stroke();
+  g.beginPath();g.arc(2,0,5,-Math.PI*.5,Math.PI*.9);g.stroke();
+  g.restore();
+  drawItem(g,it);
+ }
+}
 function drawHooks(g){
  for(const it of items){
   if(!it.hook)continue;
@@ -520,60 +565,85 @@ function drawIslandNodes(g){const t=D.time(),V=D.view?D.view():null;
    g.beginPath();g.arc(n.ox,n.oy,16+pu*3.5,0,TAU);g.stroke();
    g.translate(n.ox,n.oy);icon(g,n.k,12,n.w);g.restore()}}}
 function itemAt(px,py,tol){const w=D.s2w(px,py),worldTol=tol/D.zoom();let best=null,bd=worldTol;
- for(const it of items){if(it.hook)continue;const d=Math.hypot(it.x-w.x,it.y-w.y);if(d<bd){bd=d;best=it}}
+ for(const it of items){if(it.hook||it.dying>0)continue;const d=Math.hypot(it.x-w.x,it.y-w.y);if(d<bd){bd=d;best=it}}
+ return best}
+function nearestWear(x,y,r){let best=null,bd=r;
+ for(const it of items){if(it.hook||it.dying>0||!WEAR[it.k])continue;const d=Math.hypot(it.x-x,it.y-y);if(d<bd){bd=d;best=it}}
  return best}
 function packState(){return items.slice(0,60).map(it=>[it.id,it.k,Math.round(it.wx),Math.round(it.y),+it.r.toFixed(2),
  it.hook?it.hb:0,it.n||0,(it.deck&&!it.hook)?1:0,wearEnc(it.w),
  Math.round((it.vx||0)*10)/10,Math.round((it.vy||0)*10)/10,
  it.fly>0?Math.round(it.fly*100):0])}
-function unpackState(arr){
+function unpackState(arr,tms){
  if(!Array.isArray(arr))return;
  const now=D.time?D.time():0;
+ /* шкала времени: метка хоста + сглаженная задержка канала */
+ let st=now;
+ if(typeof tms==='number'){
+  const raw=now-tms/1000;
+  if(clockOffL==null)clockOffL=raw;
+  st=tms/1000+clockOffL;
+  clockOffL+=(raw-clockOffL)*.15;
+  if(st>now)st=now;
+ }
  const old=new Map(items.map(i=>[i.id,i]));
+ const inArr=new Set();
  const next=[];
  for(const v of arr){
+  inArr.add(v[0]);
   const wx=v[2],y=v[3],b=bodyFor(v[1]),w=wearDec(v[8]),ih=!!v[5],ib=v[5]||null;
   const o=old.get(v[0]);
   if(o){
    o.s0wx=o.s1wx;o.s0y=o.s1y;o.s0t=o.s1t;
-   o.s1wx=wx;o.s1y=y;o.s1t=now;
+   o.s1wx=wx;o.s1y=y;o.s1t=st;
    o.r=v[4];o.n=v[6]||undefined;o.deck=!!v[7]&&!o.hook;
    if(w)o.w=w;
+   o.missT=null;
    if(o.opt){
     if(ih&&ib===meId()){
+     /* подтверждение: без телепорта — расхождение уходит в офсет */
      o.opt=0;o.hook=true;o.hb=ib;o.falseN=0;
-     o.ox=(o.wx!=null?o.wx:wx)-wx;o.oy=(o.y!=null?o.y:y)-y;
-    }else if(ih&&ib!==meId){
-     /* крюк достался другому — немедленный отказ без рывка */
-     o.opt=0;o.hook=ih;o.hb=ib;o.falseN=0;
-     o.ox=(o.wx!=null?o.wx:wx)-wx;o.oy=(o.y!=null?o.y:y)-y;
+     if(!(o.dying>0)){o.ox=(o.wx!=null?o.wx:wx)-wx;o.oy=(o.y!=null?o.y:y)-y}
+     hookLock=false;
+    }else if(ih&&ib!==meId()){
+     o.opt=0;o.hook=ih;o.hb=ib;
+     if(!(o.dying>0)){o.ox=(o.wx!=null?o.wx:wx)-wx;o.oy=(o.y!=null?o.y:y)-y}
     }else{
      o.falseN=(o.falseN||0)+1;
      if(now-(o.optT||0)>1.2&&o.falseN>=3){
       o.opt=0;o.hook=false;o.hb=null;
-      o.ox=(o.wx!=null?o.wx:wx)-wx;o.oy=(o.y!=null?o.y:y)-y;
+      o.ox=(o.wx!=null?o.wx:wx)-wx;o.oy=(o.y!=null?o.y:y)-y;hookLock=false;
      }
     }
    }else{
     if(o.hook!==ih||o.hb!==ib){o.ox=(o.wx!=null?o.wx:wx)-wx;o.oy=(o.y!=null?o.y:y)-y}
     o.hook=ih;o.hb=ib;
    }
-   o.miss=0;next.push(o);
+   next.push(o);
   }else{
+   if(ib&&removedRecent.has(v[0])&&now-removedRecent.get(v[0])<1)continue;
    next.push({id:v[0],k:v[1],wx,y,x:wx-D.travel(),
-    s0wx:wx,s0y:y,s0t:now,s1wx:wx,s1y:y,s1t:now,
+    s0wx:wx,s0y:y,s0t:st,s1wx:wx,s1y:y,s1t:st,
     vx:0,vy:0,rad:b.rad,mass:b.mass,hitCd:0,px:null,py:0,td:0,w,
     r:v[4],ph:+v[0]||0,hook:ih,hb:ib,n:v[6]||undefined,deck:!!v[7],park:false,deckT:0,age:0,
-    fly:(v[11]||0)/100,opt:0,ox:0,oy:0,miss:0});
+    fly:(v[11]||0)/100,opt:0,ox:0,oy:0,miss:0,missT:null,_spl:0});
   }
  }
- /* оптимистично подцепленные, ещё не подтверждённые — держим кратко */
  for(const o of old.values()){
-  if(o.opt&&now-(o.optT||0)<.35){
-   o.miss=(o.miss||0)+1;
-   o.s0wx=o.s1wx;o.s0y=o.s1y;o.s0t=o.s1t;o.s1t=now;
-   next.push(o)}
+  if(inArr.has(o.id))continue;
+  const mineHook=o.hb===meId()&&(o.opt||o.hook);
+  if(mineHook){
+   if(o.missT==null)o.missT=now;
+   if(now-o.missT<.35){
+    o.s0wx=o.s1wx;o.s0y=o.s1y;o.s0t=o.s1t;o.s1t=st;
+    next.push(o);continue}
+   removedRecent.set(o.id,now);
+   if(o.opt)hookLock=false;
+   continue}
+  if(o.opt)hookLock=false;
  }
+ if(hookLock&&now-hookLockT>1.5)hookLock=false;
+ if(removedRecent.size>40)removedRecent.clear();
  items=next;
 }
 function reset(){items=[];lootTrail=[];IID=0;spawnT=1.2}

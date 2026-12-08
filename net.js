@@ -166,7 +166,8 @@ function tick(dt){
   NET.t+=dt;
   if(NET.t>.1){NET.t=0;const s=D.packSt();NET.lastSt=s;send('st',{tr:s.tr,w:s.w})}
   NET.l+=dt;
-  if(NET.l>.1){NET.l=0;const li=D.packLoot?D.packLoot():(NET.lastSt?NET.lastSt.i:null);if(li)send('lt',li)}
+  if(NET.l>.1){NET.l=0;const li=D.packLoot?D.packLoot():(NET.lastSt?NET.lastSt.i:null);
+   if(li)send('lt',{t:Math.round(D.time()*1000),i:li})}
   NET.s+=dt;if(D.pullDirty()||NET.s>2){NET.s=0;send('sy',D.packSy())}}}
 function renderPlayers(){
  const box=document.getElementById('players');if(!box)return;
