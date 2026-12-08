@@ -1,10 +1,7 @@
 /* ============================================================
    RIF — мир: КАЛЬМАР-ЗАГАДКА, слышащий шаги плота.
-   СЕТЬ (гость): буфер снапшотов строится НАПРЯМУЮ из массива k
-   (а не из сглаженного kr) → интерполяция/экстраполяция реально
-   двигает тварь; поверх — покадровое сглаживание.
-   Хост авторитетен; захват тянет жертву сам и шлёт gp.
-   События we: spawn/grab/scare/warn/lose/bite/stab.
+   СЕТЬ (гость): буфер снапшотов из массива k, интерполяция +
+   экстраполяция, покадровое сглаживание. Хост авторитетен.
    ============================================================ */
 (function(){
 'use strict';
@@ -303,7 +300,6 @@ function visTick(s,dt,full){
  if(s.frv<.002)s.frv=0;
  if(full!==false){depthTick(s,dt);cosmeticTick(s,dt)}
 }
-/* ---------- буфер снапшотов: строится ИЗ ПАКЕТА (массив k) ---------- */
 function pushBufK(k,tms){
  const q={t:tms/1000,
   x:k[0],y:k[1],a:k[2],tx:k[6],ty:k[7],
@@ -844,7 +840,6 @@ function renderUI(){
   if(row){row.classList.toggle('on',pin===t.id);row.classList.toggle('alert',!!t.warn)}
  }
 }
-/* ---------- сеть ---------- */
 function netState(){
  return{
   c:Math.round(D.time()*1000),
@@ -877,13 +872,11 @@ function applyState(s){
   if((kr.seedInt|0)!==si){kr.seedInt=si;kr.armLen=armLenOf(si)}
   if(k[3]==='grab'&&kr.st!=='grab'){kr.reveal=0;inkAt(kr.x,kr.y,8,40);buf.length=0}
   if(k[3]!==kr.st&&(k[3]==='retreat'||k[3]==='roam')&&buf.length)buf.length=0;
-  /* дискретные поля — сразу, для логики и UI */
   kr.st=k[3];
   if(k[4]<kr.hp)kr.hurt=1;
   kr.hp=k[4];kr.victim=k[8]||null;kr.biteT=(k[9]|0)/10;
   kr.fk=k[10]|0;kr.ph=k[11]||null;kr.dragging=!!k[14];kr.mode=k[15]||'tile';
   kr.blinking=!!k[16];
-  /* цели для fallback и для буфера */
   kr.nx=k[0];kr.ny=k[1];kr.na=k[2];kr.ntx=k[6];kr.nty=k[7];
   pushBufK(k,s.c!=null?s.c:Math.round(D.time()*1000));
   if(buf.length===1){kr.x=k[0];kr.y=k[1];kr.a=k[2];kr.tx=k[6];kr.ty=k[7];
@@ -914,7 +907,7 @@ function applyEvent(e){
  renderUI();
 }
 const serialize=()=>({});
-function restore(){kr=null;cdHidden=5;ambientHeat=0;noiseFlash=0;earshot=0;parts.length=0;hits=[];lastHit=0;pushes=[];pushSeq=0;pin=null;buf.length=0;clockOff=null;if(ui)ui.sig=null;renderUI()}
+function restore(){kr=null;cdHidden=5;ambientHeat=0;noiseFlash=0;earshot=0;parts.length=0;hits=[];lastHit=0;pushes=[];pushSeq=0;pin=null;buf.length=0;clockOff=null;lastVX=lastVY=lastVA=0;if(ui)ui.sig=null;renderUI()}
 function setDifficulty(v){
  if(!['calm','normal','storm'].includes(v))return;
  diff=v;try{localStorage.setItem('rif_threat',v)}catch(e){}

@@ -503,7 +503,6 @@ function applyWorld(d){
  if(lReady())LOOT.reset();
  if(wReady())WORLD.restore();
  genIslands();if(lReady())LOOT.seedFlow();
- if(!solid(ME.x,ME.y)){const k=[...S.tiles][0];if(k){const[a,b]=k.split(',').map(Number);ME.x=a*TS;ME.y=b*TS}}
  dirty=true;ui()}
 function resetLocalWorld(){
  S.tiles=startTiles();S.got=0;S.anchored=false;
@@ -1665,6 +1664,7 @@ function enterPlay(after){
  stat();
  setTimeout(()=>{if(after)after();else toast('👤 '+ME.name+' · 🗺 '+curWorldName())},420)}
 function startSolo(charId,worldId){
+ if(RNET)RNET.hardLeave();          // ← рвём сокет и чищаем rp/INVS
  CUR={char:charId,world:worldId,mode:'solo'};playAcc=0;
  try{localStorage.setItem(LASTK,JSON.stringify({char:charId,world:worldId,mode:'solo'}))}catch(e){}
  applyChar(getChar(charId)||{});
@@ -1689,6 +1689,7 @@ function enterNet(){
  enterPlay(()=>{if(RNET)RNET.enter(code)})}
 function toMenu(){
  save();
+ if(RNET&&NET.on)RNET.hardLeave();
  if(tear)cancelTear(true);hold=null;closeCtx();closeShop();closeModal();if(INV)INV.close();
  mode='intro';document.body.classList.add('in-intro');introEl.classList.remove('hide');
  keys={};joy=null;

@@ -1,11 +1,9 @@
 /* ============================================================
    RIF — ЛУТ: ресурсы, одежда (сет аквалангиста), инструменты.
    window.RaftLoot
-   СЕТЬ (гость): dead-reckoning по скорости из пакета ПЛЮС
-   компенсация возраста снапшота (snapT) — цели пересчитываются
-   на текущий момент, поэтому палубный/толкаемый лут и крюк
-   идут плавно, без пилы «вперёд-назад».
-   Бросок крюка у гостя виден сразу (оптимистично).
+   ГОСТЬ: dead-reckoning + компенсация возраста снапшота.
+   Подцепленный крюком предмет тянется ЖЁСТКО (14/с) по факту
+   направления на держателя — без пилы при быстром натяжении.
    ============================================================ */
 (function(){
 'use strict';
@@ -372,20 +370,42 @@ function simTick(dt,rs,travel){
   if(n<flowTarget()+10)spawnFlow();
   let base=flowInterval();if(n<flowTarget()*.55)base*=.5;else if(n>flowTarget()*1.2)base*=1.8;
   spawnT=base*(.55+Math.random()*.95)}}
-/* ГОСТЬ: прогноз + компенсация возраста снапшота (snapT) */
+/* ГОСТЬ: прогноз + компенсация возраста; крюк — жёстко и по направлению */
 function guestTick(dt,travel){
  const rs=D.raftSpeed?D.raftSpeed():0;
  const now=D.time?D.time():0;
  for(const it of items){
   if(typeof it.twx!=='number')continue;
   const age=clamp(now-(it.snapT||now),0,1.2);
-  if(it.deck){it.wx+=rs*dt}
-  else{it.wx+=(it.pvx||0)*dt;it.y+=(it.pvy||0)*dt}
-  const cx=it.twx+(it.deck?rs*age:(it.pvx||0)*age);
-  const cy=it.ty+(it.deck?0:(it.pvy||0)*age);
-  const k=Math.min(1,dt*(it.hook?6:3.2));
-  it.wx+=(cx-it.wx)*k;
-  it.y+=(cy-it.y)*k;
+  if(it.hook){
+   /* тянем к держателю прямо сейчас — не ждём следующий пакет */
+   const h=D.pById?D.pById(it.hb):null;
+   if(h){
+    const hx=h.x+travel,hy=h.y;
+    const dx=hx-it.wx,dy=hy-it.y,d=Math.hypot(dx,dy)||1;
+    const sp=D.hookSpFor?D.hookSpFor(it.hb):260;
+    const step=Math.min(d,sp*dt);
+    it.wx+=dx/d*step;it.y+=dy/d*step;
+    const cx=it.twx+(dx/d*sp)*age,cy=it.ty+(dy/d*sp)*age;
+    const k=Math.min(1,dt*14);
+    it.wx+=(cx-it.wx)*k;it.y+=(cy-it.y)*k;
+   }else{
+    it.wx+=(it.pvx||0)*dt;it.y+=(it.pvy||0)*dt;
+    const k=Math.min(1,dt*10);
+    it.wx+=(it.twx+(it.pvx||0)*age-it.wx)*k;
+    it.y+=(it.ty+(it.pvy||0)*age-it.y)*k;
+   }
+  }else if(it.deck){
+   it.wx+=rs*dt;
+   const cx=it.twx+rs*age;
+   const k=Math.min(1,dt*4);
+   it.wx+=(cx-it.wx)*k;it.y+=(it.ty-it.y)*k;
+  }else{
+   it.wx+=(it.pvx||0)*dt;it.y+=(it.pvy||0)*dt;
+   const cx=it.twx+(it.pvx||0)*age,cy=it.ty+(it.pvy||0)*age;
+   const k=Math.min(1,dt*3.2);
+   it.wx+=(cx-it.wx)*k;it.y+=(cy-it.y)*k;
+  }
   it.x=it.wx-travel;
  }
 }
@@ -448,7 +468,6 @@ function drawIslandNodes(g){const t=D.time(),V=D.view?D.view():null;
 function itemAt(px,py,tol){const w=D.s2w(px,py),worldTol=tol/D.zoom();let best=null,bd=worldTol;
  for(const it of items){if(it.hook)continue;const d=Math.hypot(it.x-w.x,it.y-w.y);if(d<bd){bd=d;best=it}}
  return best}
-/* пакет: + скорость (pvx,pvy) для прогноза у гостя */
 function packState(){return items.slice(0,60).map(it=>[it.id,it.k,Math.round(it.wx),Math.round(it.y),+it.r.toFixed(2),
  it.hook?it.hb:0,it.n||0,(it.deck&&!it.hook)?1:0,wearEnc(it.w),
  Math.round((it.vx||0)*10)/10,Math.round((it.vy||0)*10)/10])}
