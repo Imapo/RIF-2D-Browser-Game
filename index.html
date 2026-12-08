@@ -420,6 +420,7 @@ const TILE_COST={wood:4,rope:1},HOLD_DEL=4,REACH=150,SWING_EVERY=.55,TEAR_REACH=
 const S={tiles:new Set(),got:0,anchored:false};
 for(let x=-1;x<=1;x++)for(let y=0;y<=1;y++)S.tiles.add(x+','+y);
 let travel=0,islands=[],islSeq=1,nextIsl=1150;
+let travelBias=0;
 const raftSpeed=()=>S.anchored?0:RAFT_SPEED;
 const myLv=()=>upReady()?UPG.levels():{hook:0};
 const range=()=>UPG.range(myLv());
@@ -1204,7 +1205,8 @@ function syncHooks(){
 function packSt(){return{tr:Math.round(travel),i:lReady()?LOOT.packState():[],w:wReady()?WORLD.netState():null}}
 function unpackSt(d){
  if(!d)return;
- if(fin(d.tr))travel+=(d.tr-travel)*.04;
+ if(fin(d.tr)){const df=d.tr-travel;
+ if(Math.abs(df)>400){travel=d.tr;travelBias=0}else travelBias=df}
  if(Array.isArray(d.i)&&lReady())LOOT.unpackState(d.i);
  if(d.w&&wReady()){
   const k=d.w.k;
@@ -1222,7 +1224,8 @@ function unpackSy(d){
  UPG.setLevels((d.lvs&&d.lvs[ME.id])||UPG.newLevels());
  applyLook();applyHold();
  S.tiles=new Set(d.tiles);S.got=d.got|0;S.anchored=!!d.an;
- if(fin(d.tr)){const df=d.tr-travel;travel+=Math.abs(df)>400?df:df*.12}
+ if(fin(d.tr)){const df=d.tr-travel;
+ if(Math.abs(df)>400){travel=d.tr;travelBias=0}else travelBias=df}
  if(fin(d.nx))nextIsl=d.nx;
  if(Array.isArray(d.isl)){const map=new Map(islands.map(i=>[i.id,i]));
   islands=d.isl.map(v=>{const ex=map.get(v[0]),i=ex||makeIsland(v[0],v[1],v[2],v[3]);
@@ -1259,7 +1262,11 @@ const env={keys:envKeys,joy:()=>joy,ptr:()=>null,view:()=>({W,H,ZOOM}),cam,raftA
 function update(dt){
  playAcc+=dt*1000;
  const rs=raftSpeed();
- if(!NET.on||NET.host)travel+=rs*dt;
+ travel+=rs*dt;                       // гость интегрирует дрейф сам — плавно
+ if(travelBias){                      // расхождение с хостом выбираем ПОСТЕПЕННО
+  const c=clamp(travelBias,-3.5*dt,3.5*dt);
+  travel+=c;travelBias-=c;
+ }
  genIslands();
  for(const p of allP()){
   if((p.immune||0)>0)p.immune=Math.max(0,p.immune-dt);

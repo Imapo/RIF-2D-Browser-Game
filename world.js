@@ -1033,8 +1033,7 @@ function applyEvent(e){
    else D.toast('🦑 Кальмар проглотил игрока!');break;
   case 'spit':
    if(e.b){burst(e.x,e.y,'#c9b79a',10,120,.5);D.sfx('crunch')}
-   else{burst(e.x,e.y,'#dff2fb',7,90,.4);D.sfx('spit');
-    if(D.spitItem)D.spitItem({k:e.k,w:e.w||null},e.x,e.y,e.vx||0,e.vy||0)}
+   else{burst(e.x,e.y,'#dff2fb',7,90,.4);D.sfx('spit')}
    break;
   case 'done':
    if(D.setEaten)D.setEaten(e.v,false,0);

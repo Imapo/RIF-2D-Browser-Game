@@ -60,6 +60,8 @@ const CLOTH_COLORS=['#d9772b','#c0392b','#3b82c4','#2f8f5b','#e8c24a','#7a4fa0',
 const LOOT_AHEAD=380,LOOT_BACK=340;
 let D=null,ready=false,items=[],IID=0,spawnT=1.2,lootTrail=[];
 const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+const lerp=(a,b,t)=>a+(b-a)*t;
+const LOOT_INTERP=0.12;
 const meId=()=>{if(D.meId)return D.meId();const m=D.me();return m?m.id:'me'};
 const isWear=k=>!!WEAR[k],isTool=k=>!!TOOL[k],isUnique=k=>isWear(k)||isTool(k);
 function shadeHex(hex,k){const n=parseInt(hex.slice(1),16);let r=n>>16&255,g=n>>8&255,b=n&255;
@@ -347,7 +349,7 @@ function hookItem(it){
  if(Math.hypot(it.x-mp.x,it.y-mp.y)>D.rangeFor(me))return false;
  D.sfx('throw');
  if(D.net.on()&&!D.net.host()){
-  /* БЕЗ оптимизма: крюк поставит хост, придёт по lt */
+  it.hook=true;it.hb=me;it.opt=1;it.optT=D.time();it.deck=false;it.park=false;
   D.net.send('act',{a:'hook',id:it.id,from:me});
   return true}
  return applyHook(it,me)}
@@ -422,49 +424,40 @@ function simTick(dt,rs,travel){
   spawnT=base*(.55+Math.random()*.95)}}
 /* ГОСТЬ: предсказание без локального сбора; крюк — мягкая коррекция */
 function guestTick(dt,travel){
- const rs=D.raftSpeed?D.raftSpeed():0;
  const now=D.time?D.time():0;
+ const rt=now-LOOT_INTERP;
  for(const it of items){
-  if(it.fly>0){
-   it.fly-=dt;
-   it.wx+=(it.pvx||0)*dt;it.y+=(it.pvy||0)*dt;
-   it.pvx*=Math.exp(-1.6*dt);it.pvy*=Math.exp(-1.6*dt);
-   it.r+=(it.spin||0)*dt;
-   it.x=it.wx-travel;
-   if(it.fly<=0){it.twx=it.wx;it.ty=it.y;it.snapT=now}
-   continue}
-  if(typeof it.twx!=='number')continue;
-  const age=clamp(now-(it.snapT||now),0,1.2);
-  if(it.hook){
-   const h=D.pById?D.pById(it.hb):null;
-   if(h&&!h.eaten){
-    const hx=h.x+travel,hy=h.y;
-    const dx=hx-it.wx,dy=hy-it.y,d=Math.hypot(dx,dy)||1;
-    const sp=D.hookSpFor?D.hookSpFor(it.hb):260;
-    const step=Math.min(d,sp*dt);
-    it.wx+=dx/d*step;it.y+=dy/d*step;
-    it.pvx=dx/d*sp;it.pvy=dy/d*sp;
-    const cx=it.twx+(dx/d*sp)*age,cy=it.ty+(dy/d*sp)*age;
-    const k=Math.min(1,dt*6);
-    it.wx+=(cx-it.wx)*k;it.y+=(cy-it.y)*k;
-   }else{
-    it.wx+=(it.pvx||0)*dt;it.y+=(it.pvy||0)*dt;
-    const k=Math.min(1,dt*8);
-    it.wx+=(it.twx+(it.pvx||0)*age-it.wx)*k;
-    it.y+=(it.ty+(it.pvy||0)*age-it.y)*k;
-   }
-  }else if(it.deck){
-   it.wx+=rs*dt;
-   const cx=it.twx+rs*age;
-   const k=Math.min(1,dt*1.5);
-   it.wx+=(cx-it.wx)*k;it.y+=(it.ty-it.y)*k;
+  it.age+=dt;
+  if(it.fly>0)it.fly=Math.max(0,it.fly-dt);
+  const t0=it.s0t!=null?it.s0t:now,t1=it.s1t!=null?it.s1t:now;
+  let wx,wy;
+  if(rt<=t1){
+   const f=t1>t0?clamp((rt-t0)/(t1-t0),0,1):1;
+   wx=lerp(it.s0wx,it.s1wx,f);wy=lerp(it.s0y,it.s1y,f);
   }else{
-   it.wx+=(it.pvx||0)*dt;it.y+=(it.pvy||0)*dt;
-   const cx=it.twx+(it.pvx||0)*age,cy=it.ty+(it.pvy||0)*age;
-   const k=Math.min(1,dt*2);
-   it.wx+=(cx-it.wx)*k;it.y+=(cy-it.y)*k;
+   const dts=Math.max(1e-3,t1-t0);
+   const vx=(it.s1wx-it.s0wx)/dts,vy=(it.s1y-it.s0y)/dts;
+   const e=Math.min(rt-t1,.5);
+   wx=it.s1wx+vx*e;wy=it.s1y+vy*e;
   }
-  it.x=it.wx-travel;
+  /* пока крюк не подтверждён — тянем локально, анимация мгновенная */
+  if(it.opt&&it.hook){
+   const h=D.pById?D.pById(it.hb):null;
+   if(h){
+    const cx0=it.wx!=null?it.wx:wx,cy0=it.y!=null?it.y:wy;
+    const dx=h.x+travel-cx0,dy=h.y-cy0,d=Math.hypot(dx,dy)||1;
+    const sp=D.hookSpFor?D.hookSpFor(it.hb):260;
+    const stp=Math.min(d,sp*dt);
+    wx=cx0+dx/d*stp;wy=cy0+dy/d*stp;
+   }
+  }
+  /* гаснущий офсет подтверждения — без телепорта в момент подхвата */
+  if(it.ox||it.oy){
+   wx+=it.ox;wy+=it.oy;
+   const f=Math.exp(-dt*6);it.ox*=f;it.oy*=f;
+   if(Math.abs(it.ox)<.2&&Math.abs(it.oy)<.2){it.ox=0;it.oy=0}
+  }
+  it.wx=wx;it.y=wy;it.x=wx-travel;
  }
 }
 function trailTick(dt,rs){
@@ -537,15 +530,51 @@ function unpackState(arr){
  if(!Array.isArray(arr))return;
  const now=D.time?D.time():0;
  const old=new Map(items.map(i=>[i.id,i]));
- items=arr.map(v=>{
-  const o=old.get(v[0]),wx=v[2],y=v[3],b=bodyFor(v[1]),w=wearDec(v[8]),fly=(v[11]||0)/100;
-  if(o){o.wx=wx;o.y=y;o.x=wx-D.travel();o.twx=wx;o.ty=y;o.r=v[4];o.hook=!!v[5];o.hb=v[5]||null;
-   o.n=v[6]||undefined;o.deck=!!v[7]&&!o.hook;o.pvx=v[9]||0;o.pvy=v[10]||0;o.snapT=now;
-   if(fly>0&&!(o.fly>0)){o.fly=fly;o.wx=wx;o.y=y;o.x=wx-D.travel()}
-   if(w)o.w=w;return o}
-  return{id:v[0],k:v[1],wx,y,x:wx-D.travel(),twx:wx,ty:y,vx:0,vy:0,pvx:v[9]||0,pvy:v[10]||0,
-   rad:b.rad,mass:b.mass,hitCd:0,px:null,py:0,td:0,w,
-   r:v[4],ph:+v[0]||0,hook:!!v[5],hb:v[5]||null,n:v[6]||undefined,deck:!!v[7],park:false,deckT:0,age:0,snapT:now,fly:fly}});
+ const next=[];
+ for(const v of arr){
+  const wx=v[2],y=v[3],b=bodyFor(v[1]),w=wearDec(v[8]),ih=!!v[5],ib=v[5]||null;
+  const o=old.get(v[0]);
+  if(o){
+   o.s0wx=o.s1wx;o.s0y=o.s1y;o.s0t=o.s1t;
+   o.s1wx=wx;o.s1y=y;o.s1t=now;
+   o.r=v[4];o.n=v[6]||undefined;o.deck=!!v[7]&&!o.hook;
+   if(w)o.w=w;
+   if(o.opt){
+    if(ih&&ib===meId()){
+     o.opt=0;o.hook=true;o.hb=ib;o.falseN=0;
+     o.ox=(o.wx!=null?o.wx:wx)-wx;o.oy=(o.y!=null?o.y:y)-y;
+    }else if(ih&&ib!==meId){
+     /* крюк достался другому — немедленный отказ без рывка */
+     o.opt=0;o.hook=ih;o.hb=ib;o.falseN=0;
+     o.ox=(o.wx!=null?o.wx:wx)-wx;o.oy=(o.y!=null?o.y:y)-y;
+    }else{
+     o.falseN=(o.falseN||0)+1;
+     if(now-(o.optT||0)>1.2&&o.falseN>=3){
+      o.opt=0;o.hook=false;o.hb=null;
+      o.ox=(o.wx!=null?o.wx:wx)-wx;o.oy=(o.y!=null?o.y:y)-y;
+     }
+    }
+   }else{
+    if(o.hook!==ih||o.hb!==ib){o.ox=(o.wx!=null?o.wx:wx)-wx;o.oy=(o.y!=null?o.y:y)-y}
+    o.hook=ih;o.hb=ib;
+   }
+   o.miss=0;next.push(o);
+  }else{
+   next.push({id:v[0],k:v[1],wx,y,x:wx-D.travel(),
+    s0wx:wx,s0y:y,s0t:now,s1wx:wx,s1y:y,s1t:now,
+    vx:0,vy:0,rad:b.rad,mass:b.mass,hitCd:0,px:null,py:0,td:0,w,
+    r:v[4],ph:+v[0]||0,hook:ih,hb:ib,n:v[6]||undefined,deck:!!v[7],park:false,deckT:0,age:0,
+    fly:(v[11]||0)/100,opt:0,ox:0,oy:0,miss:0});
+  }
+ }
+ /* оптимистично подцепленные, ещё не подтверждённые — держим кратко */
+ for(const o of old.values()){
+  if(o.opt&&now-(o.optT||0)<.35){
+   o.miss=(o.miss||0)+1;
+   o.s0wx=o.s1wx;o.s0y=o.s1y;o.s0t=o.s1t;o.s1t=now;
+   next.push(o)}
+ }
+ items=next;
 }
 function reset(){items=[];lootTrail=[];IID=0;spawnT=1.2}
 function init(d){if(ready)return true;D=d;ready=true;return true}
