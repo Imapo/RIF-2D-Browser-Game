@@ -231,7 +231,16 @@ function icon(c,k,r,w){
  c.restore()}
 function bodyFor(k){return CONT[k]?{rad:15,mass:2.2}:isUnique(k)?{rad:13,mass:.9}:{rad:12,mass:1}}
 function pickRes(rare){const e={};let s=0;for(const k in ALLW){if(CONT[k]||isUnique(k))continue;e[k]=ALLW[k]*(rare&&['circuit','net','glass','scrap'].includes(k)?2.5:1);s+=e[k]}let r=Math.random()*s;for(const k in e){if((r-=e[k])<0)return k}return'wood'}
-function pick(){let s=0;for(const k in ALLW)s+=ALLW[k];let r=Math.random()*s;for(const k in ALLW){if((r-=ALLW[k])<0)return k}return'wood'}
+function pickWear(){
+ const ks=Object.keys(WEAR).filter(k=>!WEAR[k].diver);
+ let s=0;for(const k of ks)s+=WEAR[k].w;
+ let r=Math.random()*s;
+ for(const k of ks){if((r-=WEAR[k].w)<0)return k}
+ return ks[0]}
+function pick(){let s=0;for(const k in ALLW)if(!isUnique(k))s+=ALLW[k];
+ let r=Math.random()*s;
+ for(const k in ALLW){if(isUnique(k))continue;if((r-=ALLW[k])<0)return k}
+ return'wood'}
 function flowTarget(){const v=D.viewport();return Math.max(7,Math.min(22,Math.round(v.w*v.h/30000)))}
 function flowInterval(){const v=D.viewport(),rs=Math.max(8,D.raftSpeed());return Math.max(.9,Math.min(8,((v.w+2*LOOT_AHEAD)/rs)/flowTarget()))}
 function pushItem(wx,y){const k=pick(),b=bodyFor(k);
@@ -315,6 +324,8 @@ function collect(it,p){
  if(CONT[it.k]){
   const n=CONT[it.k][0]+(Math.random()*(CONT[it.k][1]-CONT[it.k][0]+1)|0);
   const list=[];for(let i=0;i<n;i++)list.push({k:pickRes(it.k==='chest'),n:1});
+   if(it.k==='chest'&&list.length&&Math.random()<.35)
+   list[(Math.random()*list.length)|0]={k:pickWear(),n:1};
   const left=D.placePlayer(p.id,list);
   const got={};list.forEach(g=>got[g.k]=(got[g.k]||0)+1);
   const lost={};left.forEach(g=>lost[g.k]=(lost[g.k]||0)+1);

@@ -747,18 +747,24 @@ function beginTearByG(){
   if(t){islandTearNet(ni.isl.id,ni.idx,false);startTear(t,{type:'island',id:ni.isl.id,idx:ni.idx},true);return}}
  toast('Рядом нет одежды: наведи курсор на вещь в воде, на палубе или на острове');sfx('no')}
 /* ================= крафт ================= */
-function affordAll(cost){const rec=recOf(ME.id);for(const k in cost){
- let have=0;for(const s of rec.grid)if(s&&s.k===k&&!s.w)have+=s.n;
- for(const s of rec.belt)if(s&&s.k===k&&!s.w)have+=s.n;
- if(have<cost[k])return false}return true}
+function affordAll(cost){
+ for(const k in cost){
+  if(INV.countAll(k)<cost[k])return false;   // countAll = рюкзак + пояс
+ }
+ return true}
 function planPay(cost){
- const rec=recOf(ME.id),plan={bagTake:{},beltTake:{}};
- for(const k in cost){const need=cost[k];
-  let inBag=0;for(const s of rec.grid)if(s&&s.k===k&&!s.w)inBag+=s.n;
-  const b=Math.min(inBag,need);if(b>0)plan.bagTake[k]=b;
+ const plan={bagTake:{},beltTake:{}};
+ for(const k in cost){
+  const need=cost[k];
+  const inBag=INV.countIn(INV.getSlots(),k);
+  const b=Math.min(inBag,need);
+  if(b>0)plan.bagTake[k]=b;
   const rest=need-b;
-  if(rest>0){let inBelt=0;for(const s of rec.belt)if(s&&s.k===k&&!s.w)inBelt+=s.n;
-   if(inBelt<rest)return null;plan.beltTake[k]=rest}}
+  if(rest>0){
+   if(INV.countBelt(k)<rest)return null;
+   plan.beltTake[k]=rest;
+  }
+ }
  return plan}
 function hostApply(kind,from,bagTake,beltTake,grantBelt,rid){
  const rec=recOf(from);
@@ -784,12 +790,10 @@ function doCraft(rid){
  if(NET.on&&!NET.host){applyBeltPayLocal(plan)}
  toast('🛠 Создано: '+r.n+(grantBelt?' — в поясе':''));sfx('up');ui()}
 function applyBeltPayLocal(plan){
- const rec=recOf(ME.id);
- if(plan.bagTake)for(const k in plan.bagTake){let n=plan.bagTake[k];
-  for(let i=0;i<rec.grid.length&&n>0;i++){const s=rec.grid[i];if(s&&s.k===k&&!s.w){const t=Math.min(s.n,n);s.n-=t;n-=t;if(s.n<=0)rec.grid[i]=null}}}
- if(plan.beltTake)for(const k in plan.beltTake){let n=plan.beltTake[k];
-  for(let i=0;i<rec.belt.length&&n>0;i++){const s=rec.belt[i];if(s&&s.k===k&&!s.w){const t=Math.min(s.n,n);s.n-=t;n-=t;if(s.n<=0)rec.belt[i]=null}}}
- INV.refresh()}
+ for(const k in (plan.bagTake||{}))INV.takeIn(INV.getSlots(),k,plan.bagTake[k]);
+ for(const k in (plan.beltTake||{}))INV.takeBeltRes(k,plan.beltTake[k]);
+ INV.refresh();
+}
 function doHook(){
  const lv=myLv();if(lv.hook>=3)return;
  const cost=UPG.hookCost[lv.hook];
@@ -1966,9 +1970,7 @@ if(RNET){try{RNET.init({inv:invProxy,upg:UPG,me:()=>ME,meId:()=>ME.id,time:()=>t
    tag:p.eaten?'в пасти':(me?(NET.on?(NET.host?'хозяин':'гость'):'вы'):((p.hold&&p.hold.main)||'без инструмента'))}},
  setNick:v=>{ME.name=v;RNET.renderPlayers()}})}catch(e){}}
 try{UPG.init({NAME,icon:ICON,container:'#ups',meId:()=>ME.id,
- countRes:k=>{const rec=recOf(ME.id);let n=0;
-  for(const s of rec.grid)if(s&&s.k===k&&!s.w)n+=s.n;
-  for(const s of rec.belt)if(s&&s.k===k&&!s.w)n+=s.n;return n},
+ countRes:k=>INV.countAll(k),
  craft:rid=>doCraft(rid),buyHook:()=>doHook()})}catch(e){}
 if(LOOT){try{LOOT.init({TS,tiles:()=>S.tiles,raftAt,raftSpeed,travel:()=>travel,camY:()=>cam.y,time:()=>tm,view:()=>({W,H}),
  sx,sy,s2w,zoom:()=>ZOOM,viewport:()=>({w:W/ZOOM,h:H/ZOOM}),islands:()=>islands,me:()=>ME,meId:()=>ME.id,pById,bagFor,
