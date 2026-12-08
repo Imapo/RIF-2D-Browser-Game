@@ -1,26 +1,23 @@
 /* ============================================================
    RIF — мир: КАЛЬМАР-ЗАГАДКА, слышащий шаги плота.
-   • Силуэт целиком (мантия, плавники, голова, 8 рук и ОБА ловчих
-     щупальца) — один путь, одна заливка: цвет всегда единый.
-   • Ходит на разной глубине; патрулирует рядом с плотом.
-   • СЛУХ: шкала показывает ТО, что реально услышал кальмар.
-     Заполнилась — он немедленно разворачивается головой и плывёт
-     к плоту. Замолчал — короткий запас терпения, потом уплывает.
-   • Щупальце на палубе проявляется в полный цвет поверх тени.
-   • Тело остаётся загадкой до самого захвата.
+   СЕТЬ (гость): буфер снапшотов строится НАПРЯМУЮ из массива k
+   (а не из сглаженного kr) → интерполяция/экстраполяция реально
+   двигает тварь; поверх — покадровое сглаживание.
+   Хост авторитетен; захват тянет жертву сам и шлёт gp.
+   События we: spawn/grab/scare/warn/lose/bite/stab.
    ============================================================ */
 (function(){
 'use strict';
 const TAU=Math.PI*2;
 const TENT_HP=50,SPEAR_DMG=10,BITE_DMG=45,BITE_CD=5,MAW_R=46,GRAB_R=26,MELEE=140,MAX_TENT_LEN=178,HUNT_STAND=150;
 const HEAR_R=620,SRC_R=340,HEAR_ON=.5,HEAR_OFF=.16,HEAR_GRACE=1.2;
+const INTERP=0.15;
 let D=null,ready=false,diff='normal',ui=null,styleDone=false;
 try{const v=localStorage.getItem('rif_threat');if(['calm','normal','storm'].includes(v))diff=v}catch(e){}
-
 let kr=null,cdHidden=5,hits=[],hitSeq=0,lastHit=0,pushes=[],pushSeq=0;
 let parts=[],shakeReq=0,pin=null;
 let ambientHeat=0,ambientX=0,ambientY=0,noiseFlash=0,earshot=0;
-
+let GT=0,clockOff=null,buf=[],lastVX=0,lastVY=0,lastVA=0;
 const hs=(a,b)=>{const h=Math.sin(a*127.1+b*311.7)*43758.5453;return h-Math.floor(h)};
 const dist=(a,b,c,d)=>Math.hypot(a-c,b-d);
 const clamp=(v,a,b)=>v<a?a:v>b?b:v;
@@ -30,7 +27,8 @@ function mix(a,b,t){const p=h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16)),A=p(a)
 const ARMA=(()=>{const o=[];for(let i=0;i<10;i++)o.push(mix('#8a3a58','#200c1a',i/9));return o})();
 const ARMB=(()=>{const o=[];for(let i=0;i<10;i++)o.push(mix('#63263f','#160710',i/9));return o})();
 const FEELA=(()=>{const o=[];for(let i=0;i<13;i++)o.push(mix('#94405e','#2a0f1e',i/12));return o})();
-
+const ARMBASE=[98,110,86,118,116,88,108,96];
+const armLenOf=si=>ARMBASE.map((v,i)=>v*(0.88+hs(si,i*7+3)*0.24));
 function aggr(){const b={calm:.6,normal:1,storm:1.45}[diff]||1;return b*(.4+.6*Math.min(1,(D.got()||0)/110))}
 const enraged=()=>aggr()>1.15;
 const threshold=()=>diff==='storm'?2:diff==='calm'?8:4;
@@ -44,11 +42,10 @@ function tickParts(dt){for(let i=parts.length-1;i>=0;i--){const p=parts[i];
  p.vx*=f;p.vy*=f;if(p.ink)p.s+=7*dt;p.l-=dt;if(p.l<=0)parts.splice(i,1)}
  if(parts.length>340)parts.splice(0,parts.length-340)}
 const attackable=st=>st==='windup'||st==='feel'||st==='grab'||st==='maw';
-
-/* ---------- контуры тела ---------- */
+function emitWe(o){if(D.net.on()&&D.net.host())D.net.send('we',o)}
 function cub(p0,p1,p2,p3,n,out){for(let i=1;i<=n;i++){const t=i/n,u=1-t;
  out.push([u*u*u*p0[0]+3*u*u*t*p1[0]+3*u*t*t*p2[0]+t*t*t*p3[0],
-           u*u*u*p0[1]+3*u*u*t*p1[1]+3*u*t*t*p2[1]+t*t*t*p3[1]])}}
+  u*u*u*p0[1]+3*u*u*t*p1[1]+3*u*t*t*p2[1]+t*t*t*p3[1]])}}
 function quad(p0,p1,p2,n,out){for(let i=1;i<=n;i++){const t=i/n,u=1-t;
  out.push([u*u*p0[0]+2*u*t*p1[0]+t*t*p2[0],u*u*p0[1]+2*u*t*p1[1]+t*t*p2[1]])}}
 const MANTLE=(()=>{const o=[[20,0]];
@@ -64,8 +61,6 @@ const FINA=FIN(-1),FINB=FIN(1);
 const HEAD=(()=>{const o=[];for(let i=0;i<18;i++){const a=i/18*TAU;o.push([8+Math.cos(a)*24,Math.sin(a)*19])}return o})();
 function ellipsePts(cx,cy,rx,ry,rot,n){const o=[],c=Math.cos(rot),s=Math.sin(rot);
  for(let i=0;i<n;i++){const a=i/n*TAU,x=Math.cos(a)*rx,y=Math.sin(a)*ry;o.push([cx+x*c-y*s,cy+x*s+y*c])}return o}
-
-/* ---------- геометрия ---------- */
 function armPoly(s,i,t,conv){
  const spread=(i-3.5)*0.34;
  const base=s.a+spread*(1-conv)+(conv?(s.angTip-s.a)*conv+(i-3.5)*0.11:0);
@@ -83,6 +78,7 @@ function armPoly(s,i,t,conv){
 }
 const angDiff=(a,b)=>{let d=(b-a)%TAU;if(d>Math.PI)d-=TAU;if(d<-Math.PI)d+=TAU;return d};
 const turnTo=(a,b,m)=>a+clamp(angDiff(a,b),-m,m);
+const lerpAng=(a,b,f)=>a+angDiff(a,b)*f;
 const MOUTH=26,mouthOf=s=>({x:s.x+Math.cos(s.a)*MOUTH,y:s.y+Math.sin(s.a)*MOUTH});
 const rootOf=(s,k)=>{const c=Math.cos(s.a),n=Math.sin(s.a);return{x:s.x+c*24-n*(k?9:-9),y:s.y+n*24+c*(k?9:-9)}};
 const idleTip=(s,k,t,m)=>{const r=rootOf(s,k),c=Math.cos(s.a),n=Math.sin(s.a),
@@ -91,7 +87,7 @@ const idleTip=(s,k,t,m)=>{const r=rootOf(s,k),c=Math.cos(s.a),n=Math.sin(s.a),
 function feelerPts(s,k,t){
  const R=rootOf(s,k),act=k===s.fk&&s.ext>.02,T=act?{x:s.tx,y:s.ty}:idleTip(s,k,t,s.st==='windup'?9:0);
  const dx=T.x-R.x,dy=T.y-R.y,L=Math.hypot(dx,dy)||1,nx=-dy/L,ny=dx/L,sl=act?s.slack:.42,
-  amp=Math.min(26,L*.11)*(.3+sl)+2+(s.tw||0)*4,pts=[];
+ amp=Math.min(26,L*.11)*(.3+sl)+2+(s.tw||0)*4,pts=[];
  for(let i=0;i<=12;i++){const f=i/12,
   w=Math.sin(f*4.6-t*2.9+k*2.2)*amp*Math.sin(Math.PI*f)*.5+Math.sin(Math.PI*f)*sl*L*.08*(k?1:-1);
   pts.push({x:R.x+dx*f+nx*w,y:R.y+dy*f+ny*w})}
@@ -99,15 +95,13 @@ function feelerPts(s,k,t){
 }
 function tentacleNear(wx,wy){
  if(!kr||!attackable(kr.st))return null;
- let best=null,bd=36;const t=D.time();
+ let best=null,bd=36;const t=GT;
  if(kr.ext>.15)for(const p of feelerPts(kr,kr.fk,t)){const d=dist(wx,wy,p.x,p.y);if(d<bd){bd=d;best=p}}
  if(!best)for(let i=0;i<8;i+=2){const poly=armPoly(kr,i,t,kr.conv||.2);
   for(let j=4;j<poly.length;j++){const d=dist(wx,wy,poly[j].x,poly[j].y);if(d<bd){bd=d;best=poly[j]}}}
  return best;
 }
 const feelReveal=(s,k)=>clamp(Math.max(s.reveal||0,k===s.fk?(s.frv||0):0),0,1);
-
-/* ---------- СЛУХ: шкала = то, что реально дошло до твари ---------- */
 function noise(x,y,amt){
  if(!ready||!(amt>0))return;
  const onRaftSrc=D.tiles().has(Math.round(x/D.TS)+','+Math.round(y/D.TS));
@@ -120,13 +114,10 @@ function noise(x,y,amt){
  if(s.st==='grab'||s.st==='maw'||s.st==='retreat')return;
  const dR=Math.hypot(s.x,s.y);
  if(dR>HEAR_R)return;
- /* у края зоны слышно вдвое хуже, но слышно всегда */
  const fall=.55+.45*(1-dR/HEAR_R);
  s.heat=clamp((s.heat||0)+amt*srcW*fall*2.6,0,1.6);
  s.hx0=x;s.hy0=y;s.alert=1;s.cool=0;
 }
-
-/* ---------- ИИ ---------- */
 function swimmers(){return D.players().filter(p=>p.sw)}
 function nearestSwimmer(){let b=null,bd=1e9;for(const p of swimmers()){const d=dist(kr.x,kr.y,p.x,p.y);if(d<bd){bd=d;b=p}}return b}
 function aggro(){
@@ -139,17 +130,19 @@ function aggro(){
 }
 function spawnKraken(){
  const a=Math.random()*TAU;
+ const si=(Math.random()*2147483647)|0;
  kr={x:Math.cos(a)*520,y:Math.sin(a)*520,a,vx:0,vy:0,nx:0,ny:0,na:a,ntx:0,nty:0,
   st:'roam',cd:4+Math.random()*3,hp:TENT_HP,t:0,vis:0,sub:1,jet:0,pt:0,reveal:0,frv:0,
   z:.6,zT:.5,zW:5+Math.random()*6,heat:0,cool:0,hx0:0,hy0:0,
   raftCd:0,alert:0,
   ext:0,slack:.42,fk:0,ph:null,tx:0,ty:0,ax:0,ay:0,sx:0,sy:0,wx:null,wy:0,
   wd:Math.random()<.5?1:-1,mode:'tile',tile:null,tries:0,attacks:0,maxAtk:2+(Math.random()*2|0),notice:0,
-  conv:.1,angTip:a,target:null,victim:null,biteT:0,rd:0,pr:null,dragging:false,tipV:140,crawls:0,pt2:0,noAgro:0,
+  conv:.1,angTip:a,target:null,victim:null,biteT:0,rd:0,gp:null,dragging:false,tipV:140,crawls:0,pt2:0,noAgro:0,
   blinkLeft:2+Math.random()*4,blinking:false,twT:1+Math.random()*3,tw:0,breath:Math.random()*9,hurt:0,
-  armLen:[98,110,86,118,116,88,108,96].map(v=>v*(0.88+Math.random()*0.24)),seed:Math.random()*9};
+  seedInt:si,armLen:armLenOf(si)};
  kr.nx=kr.x;kr.ny=kr.y;const i=idleTip(kr,0,0);kr.tx=kr.ntx=i.x;kr.ty=kr.nty=i.y;
  inkAt(kr.x,kr.y,6,20);
+ emitWe({e:'spawn'});
 }
 function integrate(s,dt,drag){
  s.x+=s.vx*dt;s.y+=s.vy*dt;const f=Math.exp(-drag*dt);s.vx*=f;s.vy*=f;
@@ -171,7 +164,6 @@ function finTo(s,gx,gy,spd,dt,fc){
  s.vx+=(dx/d*sp-s.vx)*k;s.vy+=(dy/d*sp-s.vy)*k;
  s.a=turnTo(s.a,fc?Math.atan2(fc.y-s.y,fc.x-s.x):Math.atan2(dy,dx),1.9*dt);integrate(s,dt,.6);
 }
-/* патруль держится в зоне слуха: чаще всего 260–520 от плота */
 function newWay(s){
  if(Math.random()<.34){
   const ang=Math.atan2(s.y,s.x)+(Math.random()-.5)*1.1,r=250+Math.random()*130;
@@ -187,6 +179,7 @@ function loseInterest(){
  const s=kr;s.heat=0;s.cool=0;s.raftCd=6+Math.random()*6;s.noAgro=2;
  toRoam(6+Math.random()*4);
  D.toast('🦑 Кальмар потерял интерес и уплывает');
+ emitWe({e:'lose'});
 }
 function retract(){const s=kr;s.st='feel';s.ph='back';s.ext=1;s.t=0}
 function perimeter(){const S=D.tiles(),o=[];for(const k of S){const[a,b]=k.split(',').map(Number);
@@ -203,10 +196,12 @@ function startRaftAttack(){
  s.mode='tile';s.st='approach';s.t=0;s.tries=0;s.cool=0;s.crawls=(Math.random()*2)|0;
  s.tw=1;
  D.sfx('warn');D.toast('🦑 Он услышал шаги и идёт к плоту!');
+ emitWe({e:'warn',k:'raft'});
 }
-function startHunt(p){const s=kr;s.target=p.id;s.mode='hunt';s.st='approach';s.t=0;s.tries=0;s.cool=0;D.sfx('warn')}
+function startHunt(p){const s=kr;s.target=p.id;s.mode='hunt';s.st='approach';s.t=0;s.tries=0;s.cool=0;
+ D.sfx('warn');emitWe({e:'warn',k:'hunt'})}
 function launch(){
- const s=kr,t=D.time(),tip=idleTip(s,s.fk,t);s.tx=tip.x;s.ty=tip.y;s.ext=1;s.st='feel';s.ph='out';s.t=0;s.slack=.2;
+ const s=kr,t=GT,tip=idleTip(s,s.fk,t);s.tx=tip.x;s.ty=tip.y;s.ext=1;s.st='feel';s.ph='out';s.t=0;s.slack=.2;
  if(s.mode==='hunt'){const p=D.pById(s.target);if(!p){toRoam(6);return}
   s.ax=p.x+(p.vx||0)*.25;s.ay=p.y+(p.vy||0)*.25;s.tipV=440;D.sfx('charge')}
  else{s.tipV=140;D.sfx('splash')}
@@ -237,13 +232,14 @@ function release(scared){
  if(v){const dx=v.x-s.x,dy=v.y-s.y,d=Math.hypot(dx,dy)||1,k=scared?260:130,kx=dx/d*k,ky=dy/d*k;
   if(v.id===D.me().id)D.knock(v.id,kx,ky);else pushes.push([++pushSeq,v.id,Math.round(kx),Math.round(ky)]);
   burst(v.x,v.y,'#dff2fb',14,140,.6)}
- s.victim=null;s.pr=null;s.dragging=false;
+ s.victim=null;s.gp=null;s.dragging=false;
 }
 function scare(){
  release(true);const s=kr;if(!s)return;
  s.st='retreat';s.rd=17+Math.random()*7;s.t=0;s.ph=null;s.heat=0;s.raftCd=26+Math.random()*14;
  inkAt(s.x,s.y,14,48);
  D.sfx('warn');D.toast('🦑 Тварь отступает и растворяется в глубине!');
+ emitWe({e:'scare'});
 }
 function damageKr(amount,hx,hy){
  const s=kr;if(!s)return;
@@ -254,10 +250,11 @@ function damageKr(amount,hx,hy){
 }
 function startGrab(p){
  const s=kr;s.st='grab';s.victim=p.id;s.t=0;s.biteT=0;s.dragging=!p.sw;s.ext=1;s.slack=0;s.ph=null;s.tw=1;
- s.reveal=0;s.heat=0;
+ s.reveal=0;s.heat=0;s.gp=[p.id,p.x,p.y];
  inkAt(p.x,p.y,10,44);shakeReq=11;D.sfx('warn');
  if(p.id===D.me().id)D.toast('🦑 КАЛЬМАР! Он схватил тебя — бей копьём!');
  else D.toast('🦑 Кальмар вырвался из глубины и схватил '+((p.name||'друга'))+'!');
+ emitWe({e:'grab',v:p.id});
 }
 function cosmeticTick(s,dt){
  s.blinkLeft=(s.blinkLeft==null?3:s.blinkLeft)-dt;
@@ -276,7 +273,7 @@ function depthTick(s,dt){
  let target;
  switch(s.st){
   case 'roam':target=s.zT==null?.6:s.zT;break;
-  case 'approach':target=s.mode==='hunt'?.34:.34;break;
+  case 'approach':target=.34;break;
   case 'windup':target=.26;break;
   case 'feel':target=.2;break;
   case 'grab':case 'maw':target=0;break;
@@ -284,7 +281,7 @@ function depthTick(s,dt){
  }
  s.z=(s.z==null?.7:s.z)+(target-(s.z||0))*Math.min(1,dt*(s.st==='grab'||s.st==='maw'?3.2:.7));
 }
-function visTick(s,dt){
+function visTick(s,dt,full){
  const dR=Math.hypot(s.x,s.y);let sub=1,vt=.9;
  switch(s.st){
   case 'roam':vt=clamp(1.3-(dR-260)/430,.6,1);break;
@@ -304,17 +301,62 @@ function visTick(s,dt){
  const ft=onDeck?1:0;
  s.frv=(s.frv||0)+(ft-(s.frv||0))*Math.min(1,dt*(ft?(s.ph==='out'?3.2:5.5):2.6));
  if(s.frv<.002)s.frv=0;
- depthTick(s,dt);cosmeticTick(s,dt);
+ if(full!==false){depthTick(s,dt);cosmeticTick(s,dt)}
+}
+/* ---------- буфер снапшотов: строится ИЗ ПАКЕТА (массив k) ---------- */
+function pushBufK(k,tms){
+ const q={t:tms/1000,
+  x:k[0],y:k[1],a:k[2],tx:k[6],ty:k[7],
+  ext:(k[5]|0)/100,slack:(k[13]|0)/100,
+  conv:(k[22]!=null?k[22]:10)/100,
+  angTip:(k[23]!=null?k[23]:k[2]),
+  jet:(k[12]|0)/100,z:(k[19]|0)/100,reveal:(k[18]|0)/100,frv:(k[20]|0)/100,
+  tw:(k[17]|0)/100,hurt:(k[25]!=null?k[25]:0)/100,
+  breath:(k[24]!=null?k[24]:0),biteT:(k[9]|0)/10,
+  st:k[3],ph:k[11]||null,mode:k[15]||'tile',fk:k[10]|0,
+  bl:!!k[16],dr:!!k[14],vic:k[8]||'',hp:k[4]};
+ if(buf.length){const p=buf[buf.length-1],ddt=Math.max(1e-3,q.t-p.t);
+  lastVX=(q.x-p.x)/ddt;lastVY=(q.y-p.y)/ddt;lastVA=angDiff(p.a,q.a)/ddt;
+  const mv=Math.hypot(lastVX,lastVY);if(mv>420){lastVX*=420/mv;lastVY*=420/mv}
+  lastVA=clamp(lastVA,-6,6);
+ }
+ buf.push(q);if(buf.length>40)buf.shift();
+}
+function mixSnap(a,b,f){
+ const o={};
+ o.x=lerp(a.x,b.x,f);o.y=lerp(a.y,b.y,f);o.a=lerpAng(a.a,b.a,f);
+ o.tx=lerp(a.tx,b.tx,f);o.ty=lerp(a.ty,b.ty,f);
+ o.ext=lerp(a.ext,b.ext,f);o.slack=lerp(a.slack,b.slack,f);o.conv=lerp(a.conv,b.conv,f);
+ o.angTip=lerpAng(a.angTip,b.angTip,f);o.jet=lerp(a.jet,b.jet,f);o.z=lerp(a.z,b.z,f);
+ o.reveal=lerp(a.reveal,b.reveal,f);o.frv=lerp(a.frv,b.frv,f);o.tw=lerp(a.tw,b.tw,f);
+ o.hurt=lerp(a.hurt,b.hurt,f);o.breath=lerp(a.breath,b.breath,f);o.biteT=lerp(a.biteT,b.biteT,f);
+ const d=f<.5?a:b;
+ o.st=d.st;o.ph=d.ph;o.mode=d.mode;o.fk=d.fk;o.bl=d.bl;o.dr=d.dr;o.vic=d.vic;o.hp=d.hp;
+ return o;
+}
+function extrap(s,dtE){
+ const o=mixSnap(s,s,0);
+ o.x=s.x+lastVX*dtE;o.y=s.y+lastVY*dtE;o.a=s.a+lastVA*dtE;
+ return o;
+}
+function sampleState(rt){
+ const n=buf.length;if(!n)return null;
+ const last=buf[n-1];
+ if(n===1)return last;
+ if(rt>=last.t){const dtE=clamp(rt-last.t,0,.5);return dtE>0?extrap(last,dtE):last}
+ if(rt<=buf[0].t)return buf[0];
+ let i=n-2;while(i>0&&buf[i].t>rt)i--;
+ const a=buf[i],b=buf[i+1];
+ return mixSnap(a,b,clamp((rt-a.t)/((b.t-a.t)||1),0,1));
 }
 function krakenTick(dt){
- const A=aggr(),sws=swimmers(),t=D.time();
+ const A=aggr(),sws=swimmers(),t=GT;
  ambientHeat=Math.max(0,ambientHeat-dt*.16);
  noiseFlash=Math.max(0,noiseFlash-dt*2.2);
  if(!kr){earshot=0;if((D.got()||0)>=threshold()){cdHidden-=dt*(sws.length?1.8:1);if(cdHidden<=0)spawnKraken()}return}
  const s=kr;s.t+=dt;s.jet=Math.max(0,s.jet-dt*1.7);s.noAgro=Math.max(0,(s.noAgro||0)-dt);
  s.raftCd=Math.max(0,(s.raftCd||0)-dt);
  s.heat=Math.max(0,(s.heat||0)-dt*.22);
- /* терпение: замолчал — не сразу, а через короткую паузу */
  if(s.heat<HEAR_OFF)s.cool=(s.cool||0)+dt;else s.cool=0;
  earshot=Math.hypot(s.x,s.y)<HEAR_R?1:0;
  aggro();
@@ -370,43 +412,47 @@ function krakenTick(dt){
    const v=D.pById(s.victim);if(!v||v.hp<=0){release(false);retract();break}
    s.ext=1;s.slack=0;moveTip(s,v,420,dt);
    const M=mouthOf(s),dx=M.x-v.x,dy=M.y-v.y,d=Math.hypot(dx,dy)||1,
-    pull=enraged()?72:58,o=Math.hypot(s.x,s.y)||1,k=Math.min(1,dt*2);
+   pull=enraged()?72:58,o=Math.hypot(s.x,s.y)||1,k=Math.min(1,dt*2);
    s.a=turnTo(s.a,Math.atan2(v.y-s.y,v.x-s.x),2.2*dt);
    s.vx+=(s.x/o*14-s.vx)*k;s.vy+=(s.y/o*14-s.vy)*k;integrate(s,dt,.5);
-   if(v.id===D.me().id){v.x+=dx/d*pull*dt;v.y+=dy/d*pull*dt}else s.pr=[v.id,dx/d*pull,dy/d*pull];
+   v.x+=dx/d*pull*dt;v.y+=dy/d*pull*dt;v.vx=0;v.vy=0;
+   s.gp=[v.id,v.x,v.y];
    if(d<=MAW_R||s.t>10){s.st='maw';s.biteT=BITE_CD;s.t=0;
     if(v.id===D.me().id)D.toast('🦑 Ты у пасти! Копьё освободит!')}
    break}
   case 'maw':{
    const v=D.pById(s.victim);if(!v||v.hp<=0){release(false);retract();break}
    s.ext=1;s.slack=0;moveTip(s,v,420,dt);const M=mouthOf(s);
-   if(v.id===D.me().id){const k=Math.min(1,dt*3);v.x+=(M.x-v.x)*k;v.y+=(M.y-v.y)*k}
-   else s.pr=[v.id,(M.x-v.x)*3,(M.y-v.y)*3];
+   const k=Math.min(1,dt*3);v.x+=(M.x-v.x)*k;v.y+=(M.y-v.y)*k;v.vx=0;v.vy=0;
+   s.gp=[v.id,v.x,v.y];
    integrate(s,dt,2);s.biteT-=dt;
    if(s.biteT<=0){s.biteT=BITE_CD;hits.push([++hitSeq,v.id,BITE_DMG,0,0]);if(hits.length>10)hits.shift();
     if(v.id===D.me().id)D.hurt(BITE_DMG,0,0);
     burst(v.x,v.y,'#c0392b',20,160,.8);inkAt(v.x,v.y,4,26);D.sfx('bite');shakeReq=12;
+    emitWe({e:'bite',v:v.id});
     if(v.hp<=0){release(false);scare();break}}
    break}
   case 'retreat':{
    if(s.ext>0){const i=idleTip(s,s.fk,t);moveTip(s,i,260,dt);if(dist(s.tx,s.ty,i.x,i.y)<8)s.ext=0}
    const d=Math.hypot(s.x,s.y)||1;jetTo(s,s.x/d*1150,s.y/d*1150,175,dt);
    s.rd-=dt;
-   if(s.rd<=0||Math.hypot(s.x,s.y)>1040){kr=null;cdHidden=clamp(10-A*3,5,12)*(sws.length?.6:1)+Math.random()*3}
+   if(s.rd<=0||Math.hypot(s.x,s.y)>1040){kr=null;buf.length=0;cdHidden=clamp(10-A*3,5,12)*(sws.length?.6:1)+Math.random()*3}
    break}
  }
- if(kr)visTick(kr,dt);
+ if(kr)visTick(kr,dt,true);
 }
 function strike(from,wx,wy){
  const lv=D.upg.levelsFor(from);
- if(!(lv.spear|0)){D.toast('Нужно копьё — скрафти в мастерской за 10 досок');D.sfx('no');return false}
+ if(!(lv.spear|0)){D.toast('Нужно копьё в выбранном слоте пояса');D.sfx('no');return false}
  if(!kr||!attackable(kr.st))return false;
  const p=D.pById(from);if(!p)return false;
  const hp=tentacleNear(wx,wy),db=dist(wx,wy,kr.x,kr.y),nearBody=db<70;
  if(!hp&&!nearBody)return false;
  const hx=hp?hp.x:kr.x,hy=hp?hp.y:kr.y;
  if(dist(p.x,p.y,hx,hy)>MELEE){D.toast('Подойди ближе для удара копьём');D.sfx('no');return true}
- D.sfx('harpoon');shakeReq=4;damageKr(SPEAR_DMG,hx,hy);return true;
+ D.sfx('harpoon');shakeReq=4;damageKr(SPEAR_DMG,hx,hy);
+ emitWe({e:'stab',x:Math.round(hx),y:Math.round(hy)});
+ return true;
 }
 function hit(px,py){
  if(!ready||!kr||!attackable(kr.st))return false;
@@ -432,16 +478,38 @@ function tick(dt){
  if(shakeReq>0){D.shake(shakeReq);shakeReq=0}
  if(D.net.on()&&!D.net.host()){
   noiseFlash=Math.max(0,noiseFlash-dt*2.2);
-  if(kr){const k=Math.min(1,dt*7),q=Math.min(1,dt*10);
-   kr.x+=(kr.nx-kr.x)*k;kr.y+=(kr.ny-kr.y)*k;kr.a+=angDiff(kr.a,kr.na)*Math.min(1,dt*6);
-   kr.tx+=(kr.ntx-kr.tx)*q;kr.ty+=(kr.nty-kr.ty)*q;kr.jet=Math.max(0,kr.jet-dt*1.7);visTick(kr,dt);
-   if(kr.pr&&kr.pr[0]===D.me().id){const m=D.me();m.x+=kr.pr[1]*dt;m.y+=kr.pr[2]*dt}}
+  const nt=D.time()+(clockOff||0);GT=nt-INTERP;
+  if(kr){
+   const tgt=sampleState(GT);
+   if(tgt){
+    const kp=Math.min(1,dt*22),ka=Math.min(1,dt*18),ks=Math.min(1,dt*14);
+    kr.x+=(tgt.x-kr.x)*kp;kr.y+=(tgt.y-kr.y)*kp;
+    kr.a+=angDiff(kr.a,tgt.a)*ka;
+    kr.tx+=(tgt.tx-kr.tx)*kp;kr.ty+=(tgt.ty-kr.ty)*kp;
+    kr.ext+=(tgt.ext-kr.ext)*ks;kr.slack+=(tgt.slack-kr.slack)*ks;
+    kr.conv+=(tgt.conv-kr.conv)*ks;kr.angTip+=angDiff(kr.angTip,tgt.angTip)*ka;
+    kr.jet+=(tgt.jet-kr.jet)*ks;kr.z+=(tgt.z-kr.z)*ks;kr.reveal+=(tgt.reveal-kr.reveal)*ks;
+    kr.frv+=(tgt.frv-kr.frv)*ks;kr.tw+=(tgt.tw-kr.tw)*ks;kr.hurt+=(tgt.hurt-kr.hurt)*ks;
+    kr.breath+=(tgt.breath-kr.breath)*ks;kr.biteT+=(tgt.biteT-kr.biteT)*ks;
+    kr.st=tgt.st;kr.ph=tgt.ph;kr.mode=tgt.mode;kr.fk=tgt.fk;
+    kr.blinking=tgt.bl;kr.dragging=tgt.dr;kr.victim=tgt.vic||null;kr.hp=tgt.hp;
+    kr.nx=kr.x;kr.ny=kr.y;
+   }else if(kr.nx!=null){
+    const k=Math.min(1,dt*8);
+    kr.x+=(kr.nx-kr.x)*k;kr.y+=(kr.ny-kr.y)*k;kr.a+=angDiff(kr.a,kr.na)*k;
+    kr.tx+=(kr.ntx-kr.tx)*k;kr.ty+=(kr.nty-kr.ty)*k;
+   }
+   visTick(kr,dt,false);
+   if(kr.gp&&kr.gp[0]===D.me().id){
+    const m=D.me(),k=Math.min(1,dt*14);
+    m.x+=(kr.gp[1]-m.x)*k;m.y+=(kr.gp[2]-m.y)*k;m.vx=0;m.vy=0;
+   }
+  }
   renderUI();return;
  }
+ GT=D.time();
  krakenTick(dt);renderUI();
 }
-
-/* ---------- СИЛУЭТ: тело и щупальца — один путь, одна краска ---------- */
 function silStyle(z){
  return{sc:1.06-z*.32,am:1-z*.46,soft:1+z*1.15,
   core:mix('#070d1a','#123246',z*.55),deep:mix('#0a1220','#173d55',z*.62)};
@@ -495,8 +563,6 @@ function silBody(g,s,a,t){
  silUnion(g,s,t,S.sc,am*.86,S.core);
  g.globalAlpha=1;g.restore();
 }
-
-/* ---------- ПОЛНЫЙ ОБЛИК ---------- */
 function eyePair(g,s,base,t,dmgR){
  const hurt=s.hurt||0,ea=Math.max(base,.5);
  const me=D.me(),look=clamp(angDiff(s.a,Math.atan2(me.y-s.y,me.x-s.x)),-.55,.55);
@@ -664,11 +730,11 @@ function detailFeeler(g,s,k,t,a,above){
 function drawSea(g){
  if(!ready||!kr)return;
  const s=kr;
- silBody(g,s,s.vis*.92*(1-clamp(s.reveal||0,0,1)),D.time());
+ silBody(g,s,s.vis*.92*(1-clamp(s.reveal||0,0,1)),GT);
 }
 function drawTop(g){
  if(!ready)return;
- const t=D.time(),s=kr;
+ const t=GT,s=kr;
  if(s&&s.vis>0.03){
   const a=s.vis*.95;
   if(s.st==='grab'||s.st==='maw')detailBody(g,s,a*clamp(s.reveal||0,0,1),true,t);
@@ -683,8 +749,6 @@ function drawTop(g){
   g.beginPath();g.arc(D.sx(p.x),D.sy(p.y),p.s*(p.ink?(1.3-a*.3):(.4+a*.8)),0,TAU);g.fill()}
  g.globalAlpha=1;
 }
-
-/* ---------- компас ---------- */
 function targets(){
  const me=D.me(),out=[];
  if(!D.onRaft()||Math.hypot(me.x,me.y)>90)
@@ -711,41 +775,7 @@ function drawWaypoint(g){
 function injectStyle(){
  if(styleDone)return;styleDone=true;
  const st=document.createElement('style');
- st.textContent=`
-#worldPanel{position:static;width:100%;padding:7px 9px}
-#wpHead{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;margin-bottom:5px}
-#wpDot{width:8px;height:8px;border-radius:50%;flex:0 0 auto;background:#5fd08a;box-shadow:0 0 8px currentColor;color:#5fd08a}
-#wpHead.warn #wpDot{background:#e8b13a;color:#e8b13a}
-#wpHead.hot #wpDot{background:#d9483c;color:#d9483c;animation:wpPulse .5s infinite}
-#wpHead.eye #wpDot{background:#7f5aa8;color:#7f5aa8;animation:wpPulse 3.2s infinite}
-@keyframes wpPulse{0%,100%{opacity:1}50%{opacity:.2}}
-#wpHead .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#wpNoiseRow{display:flex;align-items:center;gap:5px;margin:0 0 5px;font-size:9.5px;color:var(--mut,#4b6a78)}
-#wpNoiseRow .ic{font-size:10px;transition:transform .12s,filter .2s;filter:grayscale(1);opacity:.55}
-#wpNoiseRow.flash .ic{transform:scale(1.3)}
-#wpNoiseRow.hear .ic{filter:none;opacity:1}
-#wpNoiseRow.hear{color:#e8b13a}
-#wpNoiseRow.full{color:#ff8a7a}
-#wpNoise{flex:1;height:6px;border-radius:3px;background:rgba(127,127,127,.26);overflow:hidden;box-shadow:inset 0 1px 2px rgba(0,20,40,.25);position:relative}
-#wpNoise i{display:block;height:100%;width:0;border-radius:3px;background:linear-gradient(90deg,#5fd08a,#e8b13a 52%,#d9483c);transition:width .1s linear}
-#wpNoiseRow.flash #wpNoise i{box-shadow:0 0 8px rgba(255,196,107,.9)}
-#wpNoiseRow.full #wpNoise i{box-shadow:0 0 10px rgba(217,72,60,.95)}
-#wpEar{font-size:9px;letter-spacing:.04em;opacity:.85;white-space:nowrap}
-.wpRow{display:flex;align-items:center;gap:5px;width:100%;padding:3px 5px;margin-top:2px;border-radius:7px;border:1px solid transparent;background:rgba(255,255,255,.16);color:inherit;font:inherit;font-size:10.5px;cursor:pointer;text-align:left;transition:background .12s,border-color .12s,transform .1s}
-.wpRow:hover{background:rgba(255,196,107,.24);border-color:rgba(255,196,107,.5)}
-.wpRow:active{transform:scale(.97)}
-.wpRow.on{border-color:#5fd0c8;background:rgba(95,208,200,.22)}
-.wpRow.raft.on{border-color:#ffd76a;background:rgba(255,215,106,.22)}
-.wpRow.alert{border-color:rgba(217,72,60,.6);background:rgba(217,72,60,.18)}
-.wpRow .i{flex:0 0 auto;font-size:11px}
-.wpRow .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.wpRow .d{flex:0 0 auto;opacity:.75;font-variant-numeric:tabular-nums}
-.wpRow .c{flex:0 0 auto;min-width:14px;height:14px;border-radius:7px;background:linear-gradient(135deg,#ffd28a,#e0922f);color:#2a1602;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 3px}
-.wpRow .c.off{background:rgba(140,160,172,.45);color:#e6f3fa}
-.wpEmpty{font-size:10.5px;color:var(--mut,#4b6a78);padding:3px 5px;opacity:.8}
-@media (max-height:560px){.wpRow .n{display:none}}
-@media (max-width:380px){.wpRow{font-size:9.5px}#wpEar{display:none}}
-`;
+ st.textContent=`#worldPanel{position:static;width:100%;padding:7px 9px}#wpHead{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;margin-bottom:5px}#wpDot{width:8px;height:8px;border-radius:50%;flex:0 0 auto;background:#5fd08a;box-shadow:0 0 8px currentColor;color:#5fd08a}#wpHead.warn #wpDot{background:#e8b13a;color:#e8b13a}#wpHead.hot #wpDot{background:#d9483c;color:#d9483c;animation:wpPulse .5s infinite}#wpHead.eye #wpDot{background:#7f5aa8;color:#7f5aa8;animation:wpPulse 3.2s infinite}@keyframes wpPulse{0%,100%{opacity:1}50%{opacity:.2}}#wpHead .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#wpNoiseRow{display:flex;align-items:center;gap:5px;margin:0 0 5px;font-size:9.5px;color:var(--mut,#4b6a78)}#wpNoiseRow .ic{font-size:10px;transition:transform .12s,filter .2s;filter:grayscale(1);opacity:.55}#wpNoiseRow.flash .ic{transform:scale(1.3)}#wpNoiseRow.hear .ic{filter:none;opacity:1}#wpNoiseRow.hear{color:#e8b13a}#wpNoiseRow.full{color:#ff8a7a}#wpNoise{flex:1;height:6px;border-radius:3px;background:rgba(127,127,127,.26);overflow:hidden;box-shadow:inset 0 1px 2px rgba(0,20,40,.25);position:relative}#wpNoise i{display:block;height:100%;width:0;border-radius:3px;background:linear-gradient(90deg,#5fd08a,#e8b13a 52%,#d9483c);transition:width .1s linear}#wpNoiseRow.flash #wpNoise i{box-shadow:0 0 8px rgba(255,196,107,.9)}#wpNoiseRow.full #wpNoise i{box-shadow:0 0 10px rgba(217,72,60,.95)}#wpEar{font-size:9px;letter-spacing:.04em;opacity:.85;white-space:nowrap}.wpRow{display:flex;align-items:center;gap:5px;width:100%;padding:3px 5px;margin-top:2px;border-radius:7px;border:1px solid transparent;background:rgba(255,255,255,.16);color:inherit;font:inherit;font-size:10.5px;cursor:pointer;text-align:left;transition:background .12s,border-color .12s,transform .1s}.wpRow:hover{background:rgba(255,196,107,.24);border-color:rgba(255,196,107,.5)}.wpRow:active{transform:scale(.97)}.wpRow.on{border-color:#5fd0c8;background:rgba(95,208,200,.22)}.wpRow.raft.on{border-color:#ffd76a;background:rgba(255,215,106,.22)}.wpRow.alert{border-color:rgba(217,72,60,.6);background:rgba(217,72,60,.18)}.wpRow .i{flex:0 0 auto;font-size:11px}.wpRow .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wpRow .d{flex:0 0 auto;opacity:.75;font-variant-numeric:tabular-nums}.wpRow .c{flex:0 0 auto;min-width:14px;height:14px;border-radius:7px;background:linear-gradient(135deg,#ffd28a,#e0922f);color:#2a1602;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 3px}.wpRow .c.off{background:rgba(140,160,172,.45);color:#e6f3fa}.wpEmpty{font-size:10.5px;color:var(--mut,#4b6a78);padding:3px 5px;opacity:.8}@media (max-height:560px){.wpRow .n{display:none}}@media (max-width:380px){.wpRow{font-size:9.5px}#wpEar{display:none}}`;
  document.head.appendChild(st);
 }
 function buildUI(){
@@ -769,7 +799,6 @@ function buildUI(){
 function renderUI(){
  if(!ui)return;
  const me=D.me();let cls='',txt='Океан спокоен';
- /* шкала = только то, что дошло до кальмара */
  const heat=kr?(kr.heat||0):0;
  const full=heat>=HEAR_ON;
  if(kr){
@@ -782,7 +811,7 @@ function renderUI(){
     else if(d<430){cls='eye';txt='🦑 Что-то кружит под плотом'}
     else if(Math.hypot(kr.x,kr.y)<520){cls='eye';txt='🦑 Тень скользит в глубине'}
     else txt='Глубина тихо дышит…';break}
-   case 'approach':cls=kr.mode==='hunt'?'hot':'hot';txt=kr.mode==='hunt'?'🦑 Оно плывёт к пловцу!':'🦑 Идёт на шум шагов';break;
+   case 'approach':cls='hot';txt=kr.mode==='hunt'?'🦑 Оно плывёт к пловцу!':'🦑 Идёт на шум шагов';break;
    case 'windup':cls='warn';txt='🦑 Замерло… готовится';break;
    case 'feel':cls=kr.mode==='hunt'?'hot':'warn';txt=kr.mode==='hunt'?'🦑 Бросок щупальца!':'🦑 Щупальце ощупывает плот';break;
    case 'grab':cls='hot';txt=kr.dragging?'🦑 КАЛЬМАР! Тащит к пасти!':'🦑 КАЛЬМАР! Бей копьём!';break;
@@ -815,58 +844,88 @@ function renderUI(){
   if(row){row.classList.toggle('on',pin===t.id);row.classList.toggle('alert',!!t.warn)}
  }
 }
-
-/* ---------- сеть / сохранения ---------- */
+/* ---------- сеть ---------- */
 function netState(){
  return{
+  c:Math.round(D.time()*1000),
   k:kr?[Math.round(kr.x),Math.round(kr.y),+kr.a.toFixed(2),kr.st,kr.hp,Math.round(kr.ext*100),
    Math.round(kr.tx),Math.round(kr.ty),kr.victim||'',Math.round(kr.biteT*10),kr.fk|0,kr.ph||'',
    Math.round(kr.jet*100),Math.round(kr.slack*100),kr.dragging?1:0,kr.mode,
    kr.blinking?1:0,Math.round((kr.tw||0)*100),Math.round((kr.reveal||0)*100),Math.round((kr.z||0)*100),
-   Math.round((kr.frv||0)*100)]:null,
-  pr:kr&&kr.pr?kr.pr:null,h:hits.slice(-8),u:pushes.slice(-6),
+   Math.round((kr.frv||0)*100),kr.seedInt|0,Math.round(kr.conv*100),Math.round(kr.angTip*100)/100,
+   Math.round(kr.breath*100)/100,Math.round((kr.hurt||0)*100)]:null,
+  gp:kr&&kr.gp?[kr.gp[0],Math.round(kr.gp[1]*10)/10,Math.round(kr.gp[2]*10)/10]:null,
+  h:hits.slice(-8),u:pushes.slice(-6),
   n:Math.round((kr?(kr.heat||0):0)*100),e:earshot
  };
 }
 function applyState(s){
  if(!s)return;
+ if(typeof s.c==='number'){
+  const co=s.c/1000-D.time();
+  clockOff=(clockOff==null)?co:clockOff+(co-clockOff)*.2;
+ }
  if(s.k){
-  const k=s.k;
-  if(!kr)kr={x:k[0],y:k[1],nx:k[0],ny:k[1],a:k[2],na:k[2],st:k[3],hp:k[4],ext:0,tx:k[6],ty:k[7],
-   ntx:k[6],nty:k[7],victim:null,biteT:0,vis:0,sub:1,jet:0,slack:.42,fk:0,ph:null,conv:.1,angTip:k[2],
-   t:0,pr:null,seed:3,mode:'tile',dragging:false,blinkLeft:3,blinking:false,twT:2,tw:0,breath:0,hurt:0,reveal:0,frv:0,
-   z:.7,zT:.6,zW:6,heat:0,cool:0,raftCd:0,alert:0,hx0:0,hy0:0,armLen:[98,110,86,118,116,88,108,96]};
-  kr.nx=k[0];kr.ny=k[1];kr.na=k[2];
-  if(k[3]==='grab'&&kr.st!=='grab'){kr.reveal=0;inkAt(kr.x,kr.y,8,40)}
+  const k=s.k,si=k[21]|0;
+  if(!kr){
+   kr={x:k[0],y:k[1],nx:k[0],ny:k[1],a:k[2],na:k[2],st:k[3],hp:k[4],ext:0,tx:k[6],ty:k[7],
+    ntx:k[6],nty:k[7],victim:null,biteT:0,vis:0,sub:1,jet:0,slack:.42,fk:0,ph:null,conv:.1,angTip:k[2],
+    t:0,gp:null,seedInt:si,armLen:armLenOf(si),mode:'tile',dragging:false,blinkLeft:3,blinking:false,twT:2,tw:0,breath:0,hurt:0,reveal:0,frv:0,
+    z:.7,zT:.6,zW:6,heat:0,cool:0,raftCd:0,alert:0,hx0:0,hy0:0,wd:1,tries:0,attacks:0,maxAtk:3,notice:0,noAgro:0,agro:false,cd:0,pt:0,pt2:0,crawls:0,tipV:140,rd:0,ax:0,ay:0,sx:0,sy:0,wx:null,wy:0,target:null};
+   buf.length=0;
+  }
+  if((kr.seedInt|0)!==si){kr.seedInt=si;kr.armLen=armLenOf(si)}
+  if(k[3]==='grab'&&kr.st!=='grab'){kr.reveal=0;inkAt(kr.x,kr.y,8,40);buf.length=0}
+  if(k[3]!==kr.st&&(k[3]==='retreat'||k[3]==='roam')&&buf.length)buf.length=0;
+  /* дискретные поля — сразу, для логики и UI */
   kr.st=k[3];
   if(k[4]<kr.hp)kr.hurt=1;
-  kr.hp=k[4];kr.ext=k[5]/100;kr.ntx=k[6];kr.nty=k[7];kr.victim=k[8]||null;kr.biteT=(k[9]|0)/10;
-  kr.fk=k[10]|0;kr.ph=k[11]||null;if(k[12]/100>kr.jet+.25)kr.jet=k[12]/100;
-  kr.slack=k[13]/100;kr.dragging=!!k[14];kr.mode=k[15]||'tile';
-  if(k.length>16){kr.blinking=!!k[16];kr.tw=Math.max(kr.tw||0,k[17]/100)}
-  if(k.length>19)kr.z=k[19]/100;
-  if(k.length>20)kr.frv=k[20]/100;
- }else kr=null;
+  kr.hp=k[4];kr.victim=k[8]||null;kr.biteT=(k[9]|0)/10;
+  kr.fk=k[10]|0;kr.ph=k[11]||null;kr.dragging=!!k[14];kr.mode=k[15]||'tile';
+  kr.blinking=!!k[16];
+  /* цели для fallback и для буфера */
+  kr.nx=k[0];kr.ny=k[1];kr.na=k[2];kr.ntx=k[6];kr.nty=k[7];
+  pushBufK(k,s.c!=null?s.c:Math.round(D.time()*1000));
+  if(buf.length===1){kr.x=k[0];kr.y=k[1];kr.a=k[2];kr.tx=k[6];kr.ty=k[7];
+   kr.ext=(k[5]|0)/100;kr.slack=(k[13]|0)/100;kr.z=(k[19]|0)/100;kr.reveal=(k[18]|0)/100;kr.frv=(k[20]|0)/100}
+ }else{kr=null;buf.length=0}
  if(typeof s.n==='number'&&kr)kr.heat=s.n/100;
  earshot=s.e?1:0;
- if(kr)kr.pr=s.pr||null;
+ if(kr)kr.gp=s.gp||null;
  const me=D.me();
  if(Array.isArray(s.h))for(const h of s.h){if(h[0]<=lastHit)continue;lastHit=h[0];if(h[1]===me.id)D.hurt(h[2],h[3],h[4])}
  if(Array.isArray(s.u))for(const u of s.u){if(u[0]<=pushSeq)continue;pushSeq=u[0];if(u[1]===me.id)D.knock(me.id,u[2],u[3])}
 }
+function applyEvent(e){
+ if(!e)return;
+ if(D.net.on()&&D.net.host())return;
+ switch(e.e){
+  case 'spawn':buf.length=0;D.sfx('warn');break;
+  case 'grab':buf.length=0;shakeReq=11;D.sfx('warn');
+   if(e.v===D.me().id)D.toast('🦑 КАЛЬМАР! Он схватил тебя — бей копьём!');
+   else D.toast('🦑 Кальмар схватил игрока!');break;
+  case 'scare':buf.length=0;D.sfx('warn');D.toast('🦑 Тварь отступает и растворяется в глубине!');break;
+  case 'warn':D.sfx('warn');D.toast(e.k==='hunt'?'🦑 Оно плывёт к пловцу!':'🦑 Он услышал шаги и идёт к плоту!');break;
+  case 'lose':D.toast('🦑 Кальмар потерял интерес и уплывает');break;
+  case 'bite':D.sfx('bite');shakeReq=12;break;
+  case 'stab':D.sfx('harpoon');shakeReq=Math.max(shakeReq,3);
+   burst(e.x,e.y,'#8a3a52',10,140,.5);burst(e.x,e.y,'#ffd9d3',4,80,.35);break;
+ }
+ renderUI();
+}
 const serialize=()=>({});
-function restore(){kr=null;cdHidden=5;ambientHeat=0;noiseFlash=0;earshot=0;parts.length=0;hits=[];lastHit=0;pushes=[];pushSeq=0;pin=null;if(ui)ui.sig=null;renderUI()}
+function restore(){kr=null;cdHidden=5;ambientHeat=0;noiseFlash=0;earshot=0;parts.length=0;hits=[];lastHit=0;pushes=[];pushSeq=0;pin=null;buf.length=0;clockOff=null;if(ui)ui.sig=null;renderUI()}
 function setDifficulty(v){
  if(!['calm','normal','storm'].includes(v))return;
  diff=v;try{localStorage.setItem('rif_threat',v)}catch(e){}
  if(v==='calm'&&kr&&kr.st!=='retreat'&&kr.st!=='roam'){release(false);kr.st='retreat';kr.rd=6}
  renderUI();
 }
-function init(d){if(ready)return true;D=d;buildUI();ready=true;renderUI();return true}
+function init(d){if(ready)return true;D=d;buildUI();ready=true;GT=0;renderUI();return true}
 window.RaftWorld={
  init,tick,drawSea,drawTop,drawWaypoint,hit,danger,noise,
  strikeFrom:(id,x,y)=>strike(id,x,y),
- netState,applyState,serialize,restore,setDifficulty,
+ netState,applyState,applyEvent,serialize,restore,setDifficulty,
  difficulty:()=>diff,isReady:()=>ready
 };
 })();
