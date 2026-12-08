@@ -1,24 +1,27 @@
 /* ============================================================
    RIF — СЕТЬ: комнаты, presence, реле состояний и действий.
    window.RaftNet
-   • join(code,host,probe) — проверка соединения (ok/err)
-   • enter() — вход в мир проверенным сокетом
-   • abortProbe() — сброс пробы
-   • hardLeave() — ПОЛНЫЙ разрыв (для перехода в локальную игру):
-     сокет закрыт, rp/INVS очищены, флаги сброшены, без тостов.
+   Хост авторитетен по инвентарю: INVS/BELTS/WORNS на игрока.
+   У хоста для себя это живые массивы локального инвентаря.
+   Акты гостя: hook/collect/imove/idrop/igive/gain/craft/buy/
+   tile/give/drop/iloot/itear/noise/strike.
    ============================================================ */
 (function(){
 'use strict';
 const RELAY_URL='wss://raft-2d-browser-game-server.onrender.com';
 const NET={on:false,host:true,ws:null,rp:{},t:0,l:0,s:0,pt:0,lastSt:null,
  probe:false,entered:false,joinedInfo:null,lastCode:''};
-const INVS={},leaving=[];
+const INVS={},BELTS={},WORNS={},leaving=[];
 let D=null,ready=false;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function send(tp,d){if(NET.ws&&NET.ws.readyState===1){try{NET.ws.send(JSON.stringify({t:tp,d}))}catch(e){}}}
 NET.send=send;
 function bagFor(id){if(!D||!D.inv)return null;const me=D.meId();
  if(!id||id===me)return INVS[me];if(!INVS[id])INVS[id]=D.inv.newArr();return INVS[id]}
+function beltFor(id){const me=D.meId();if(!id||id===me)return BELTS[me];
+ if(!BELTS[id])BELTS[id]=new Array(5).fill(null);return BELTS[id]}
+function wornFor(id){const me=D.meId();if(!id||id===me)return WORNS[me];
+ if(!WORNS[id])WORNS[id]={hat:null,top:null,bottom:null,shoes:null,gloves:null};return WORNS[id]}
 function allP(){return[D.me(),...Object.values(NET.rp)]}
 function byId(id){return id===D.meId()?D.me():NET.rp[id]}
 function setStatus(t){const el=document.getElementById('mps');if(el)el.textContent=t}
@@ -29,12 +32,13 @@ function killSocket(){
 function clearPeers(){
  for(const id in NET.rp)delete NET.rp[id];
  for(const k in INVS)if(k!==D.meId())delete INVS[k];
+ for(const k in BELTS)if(k!==D.meId())delete BELTS[k];
+ for(const k in WORNS)if(k!==D.meId())delete WORNS[k];
  leaving.length=0;
 }
 function abortProbe(){
  if(NET.probe&&!NET.entered){killSocket();NET.probe=false}
 }
-/* полный разрыв без побочных уведомлений — используется при уходе в соло */
 function hardLeave(){
  killSocket();
  NET.on=false;NET.probe=false;NET.entered=false;NET.joinedInfo=null;NET.lastCode='';
@@ -50,7 +54,7 @@ function join(code,asHost,probe){
  killSocket();
  NET.host=asHost;NET.rp={};NET.t=0;NET.l=0;NET.s=0;NET.pt=0;NET.lastSt=null;
  NET.probe=!!probe;NET.entered=false;NET.joinedInfo=null;NET.lastCode=code;
- for(const k in INVS)if(k!==D.meId())delete INVS[k];
+ clearPeers();
  setStatus('Подключение к серверу…');
  const ws=new WebSocket(RELAY_URL);NET.ws=ws;
  ws.onopen=()=>ws.send(JSON.stringify({t:'join',code,host:asHost}));
@@ -91,6 +95,12 @@ function applyWe(d){
  if(D.actWe)return D.actWe(d);
  if(window.RaftWorld&&window.RaftWorld.applyEvent)window.RaftWorld.applyEvent(d);
 }
+function ensurePeer(id){
+ if(!INVS[id])INVS[id]=D.inv.newArr();
+ if(!BELTS[id])BELTS[id]=new Array(5).fill(null);
+ if(!WORNS[id])WORNS[id]={hat:null,top:null,bottom:null,shoes:null,gloves:null};
+ D.upg.ensure(id);
+}
 function route(m,code){
  if(!m||typeof m!=='object')return;const t=m.t,d=m.d;
  if(t==='joined'){
@@ -107,22 +117,30 @@ function route(m,code){
   if(!NET.on)return;
   if(!d||typeof d.x!=='number')return;const id=d.id||'friend';if(id===D.meId())return;
   let q=NET.rp[id],fresh=!q;if(!q)q=NET.rp[id]={id,x:d.x,y:d.y};
-  q.tx=d.x;q.ty=d.y;q.sw=!!d.sw;q.cold=+d.cold||0;q.f=d.f<0?-1:1;
+  q.tx=d.x;q.ty=d.y;q.sw=!!d.sw;q.cold=+d.cold||0;q.f=d.f<0?-1:1;q.hp=+d.hp||0;
   q.col=/^#[0-9a-f]{6}$/i.test(d.c)?d.c:'#3b82c4';
   q.name=(typeof d.n==='string'?d.n:'').slice(0,16)||'Игрок';q.ts=D.time();
   D.plrNetIn(q,d);if(fresh)D.peerJoined(q);
-  if(NET.host){if(!INVS[id])INVS[id]=D.inv.newArr();D.upg.ensure(id)}
+  if(NET.host)ensurePeer(id);
   return}
- if(t==='inv'){if(!NET.host||!NET.on||!d)return;D.actInv(d);return}
+ if(t==='inv'){
+  if(!NET.host||!NET.on||!d)return;
+  D.actInv(d);return}
  if(t==='st'){if(NET.host||!NET.on)return;D.unpackSt(d);return}
  if(t==='lt'){if(NET.host||!NET.on)return;unpackLt(d);return}
  if(t==='we'){if(NET.host||!NET.on)return;applyWe(d);return}
  if(t==='sy'){if(NET.host||!NET.on)return;D.unpackSy(d);return}
  if(t==='ev'){if(NET.host||!NET.on||!d)return;D.onEv(d);return}
  if(t==='act'){
-  if(!NET.host||!NET.on||!d)return;D.upg.ensure(d.from);
+  if(!NET.host||!NET.on||!d)return;
+  ensurePeer(d.from);
   switch(d.a){
    case 'hook':D.actHook(d.id,d.from);break;
+   case 'collect':D.actCollect(d.id,d.from);break;
+   case 'imove':D.actImove(d.from,d.src,d.dst);break;
+   case 'idrop':D.actIdrop(d.from,d.src,d);break;
+   case 'igive':D.actIgive(d.from,d.src,d.to,d);break;
+   case 'gain':D.actGain(d.from,d.list);break;
    case 'buy':D.actBuy(d);break;
    case 'craft':D.actCraft(d);break;
    case 'tile':D.actTile(d.tx|0,d.ty|0,d.mode,d.from);break;
@@ -140,7 +158,7 @@ function tick(dt){
    sw:me.sw?1:0,hp:Math.round(me.hp),cold:Math.round(me.cold||0),f:me.f,c:me.col},D.packPresence()))}
  for(const id in NET.rp){const q=NET.rp[id];
   if(q.ts!=null&&now-q.ts>6){D.peerLeft(q);leaving.push({name:q.name||'Игрок',col:q.col,ts:Date.now()});
-   delete NET.rp[id];if(NET.host){delete INVS[id];D.upg.drop(id)}D.ui();D.onRoster();continue}
+   delete NET.rp[id];if(NET.host){delete INVS[id];delete BELTS[id];delete WORNS[id];D.upg.drop(id)}D.ui();D.onRoster();continue}
   if(q.tx==null)continue;const k=Math.min(1,dt*14),ox=q.x,oy=q.y;
   q.x+=(q.tx-q.x)*k;q.y+=(q.ty-q.y)*k;D.plrStep(q,dt,ox,oy)}
  const dn=Date.now();for(let i=leaving.length-1;i>=0;i--)if(dn-leaving[i].ts>4200)leaving.splice(i,1);
@@ -165,7 +183,13 @@ function wireUI(){
  if(mpj)mpj.onclick=()=>{if(!codeEl||!codeEl.value){setStatus('Введите код, который дал друг');return}join(codeEl.value,false,false)};
  if(lb)lb.onclick=()=>{if(!NET.on&&!NET.ws){setStatus('Вы не в комнате');return}leave()}}
 function init(d){if(ready)return true;D=d;ready=true;
- if(D.inv)INVS[D.meId()]=D.inv.slotsArray();wireUI();return true}
-window.RaftNet={NET,INVS,leaving,init,join,enter,leave,hardLeave,abortProbe,tick,send,bagFor,allP,byId,renderPlayers,setStatus,
+ if(D.inv){
+  INVS[D.meId()]=D.inv.slotsArray();
+  BELTS[D.meId()]=D.inv.beltArray();
+  WORNS[D.meId()]=D.inv.eqObj();
+ }
+ wireUI();return true}
+window.RaftNet={NET,INVS,BELTS,WORNS,leaving,init,join,enter,leave,hardLeave,abortProbe,tick,send,
+ bagFor,beltFor,wornFor,allP,byId,renderPlayers,setStatus,
  isOn:()=>NET.on,isHost:()=>NET.host};
 })();

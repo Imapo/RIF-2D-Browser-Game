@@ -210,7 +210,10 @@ function update(p,dt,env){
   if(dR>env.LOST_HURT){p.hp-=9*dt;env.setAlert('🌊 Ты теряешь плот! Плыви к стрелке')}
   else if(p.lostT<=0){env.setAlert('🛶 Плот уплывает — догоняй!');p.lostT=2.4}}
  else if(dR<env.LOST_WARN*.8)env.setAlert('');
- if(p.hp<=0){p.hp=50;p.cold=0;p.x=p.y=p.vx=p.vy=0;if(p.trail)p.trail.length=0;env.setAlert('');env.toast('Вы потеряли сознание и очнулись на плоту');env.sfx('no')}
+ if(p.hp<=0&&!p.eaten&&!(p.immune>0)){
+  if(env.onDeath&&env.onDeath(p)){p.hp=0}
+  else{p.hp=50;p.cold=0;p.x=p.y=p.vx=p.vy=0;if(p.trail)p.trail.length=0;env.setAlert('');env.sfx('no')}
+ }
  const spdNow=Math.hypot(p.vx,p.vy);let foot=0;
  if(sw)p.ph+=dt*(spdNow>10?7:2.2);
  else if(moving&&spdNow>6){const stride=(onRaft?STRIDE_RAFT:STRIDE_ISLE)*(fins?1.5:1),prev=p.ph;
