@@ -1119,7 +1119,7 @@ function syncHooks(){
 function packSt(){return{tr:Math.round(travel),i:lReady()?LOOT.packState():[],w:wReady()?WORLD.netState():null}}
 function unpackSt(d){
  if(!d)return;
- if(fin(d.tr))travel+=(d.tr-travel)*.25;
+ if(fin(d.tr))travel+=(d.tr-travel)*.08;
  if(Array.isArray(d.i)&&lReady())LOOT.unpackState(d.i);
  if(d.w&&wReady()){
   const k=d.w.k;
@@ -1131,15 +1131,19 @@ function unpackSy(d){
  if(!d||!Array.isArray(d.tiles))return;
  INV.setSlots((d.invs&&d.invs[ME.id])||INV.newArr());UPG.setLevels((d.lvs&&d.lvs[ME.id])||UPG.newLevels());
  S.tiles=new Set(d.tiles);S.got=d.got|0;S.anchored=!!d.an;
- if(fin(d.tr))travel+=(d.tr-travel)*.3;if(fin(d.nx))nextIsl=d.nx;
+ if(fin(d.tr)){
+  /* если расхождение большое (первый вход) — принимаем сразу,
+     иначе мягко догоняем: без рывка мира под игроком */
+  const diff=d.tr-travel;
+  travel+=Math.abs(diff)>400?diff:diff*.12;
+ }
+ if(fin(d.nx))nextIsl=d.nx;
  if(Array.isArray(d.isl)){const map=new Map(islands.map(i=>[i.id,i]));
   islands=d.isl.map(v=>{const ex=map.get(v[0]),i=ex||makeIsland(v[0],v[1],v[2],v[3]);
    i.wx=v[1];i.y=v[2];i.x=i.wx-travel;applyIslMask(i,v[4]|0);return i});
   islSeq=Math.max(islSeq,...islands.map(i=>i.id+1),1);
   if(tear&&tear.src.type==='island'){const s=islandById(tear.src.id);
    if(!s||!s.loot[tear.src.idx])cancelTear(true)}}
- if(!solid(ME.x,ME.y)){const k=[...S.tiles][0];
-  if(k){const[a,b]=k.split(',').map(Number);ME.x=a*TS;ME.y=b*TS;ME.vx=ME.vy=0;ME.sw=false}}
  ui()}
 function onEv(d){const x=+d.x||0,y=+d.y||0,mine=d.who===ME.id;
  if(d.got){sfx('barrel');if(mine)toast(NAME[d.k]+': '+(Object.keys(d.got).map(k=>'+'+d.got[k]+' '+(NAME[k]||k)).join(', ')||'пусто'));
@@ -1163,7 +1167,11 @@ const env={keys:envKeys,joy:()=>joy,ptr:()=>null,view:()=>({W,H,ZOOM}),cam,raftA
  swimMul:()=>1,airMax:()=>100,LOST_WARN,LOST_HURT,setAlert,toast,sfx,splash,raftSpeed};
 function update(dt){
  playAcc+=dt*1000;
- const rs=raftSpeed();travel+=rs*dt;genIslands();
+ const rs=raftSpeed();
+ /* travel — авторитет хоста. Гость его НЕ интегрирует, иначе sy-пакеты
+    отматывают мир назад и игрока «телепортирует» к плоту. */
+ if(!NET.on||NET.host)travel+=rs*dt;
+ genIslands();
  const res=PLR?PLR.update(ME,dt,env):{spd:0,foot:0};
  if(!fin(ME.x)||!fin(ME.y)){ME.x=ME.y=ME.vx=ME.vy=0}
  if(res.foot&&!tear)emitStep(res.foot,res.onRaft,res.isl,res.spd,res.bare,res.fins);
