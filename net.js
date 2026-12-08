@@ -1,13 +1,15 @@
 /* ============================================================
    RIF — СЕТЬ: комнаты, presence, реле состояний и действий.
    window.RaftNet
-   Каналы: __p 10 Hz · st (кальмар+путь+часы) 10 Hz · lt (лут) 3 Hz ·
-   sy по dirty/2 s · we/act мгновенно.
+   join(code,host,probe=true) — фаза ПРОВЕРКИ: ok/err через D.netProbe
+   enter() — вход в мир уже проверенным сокетом
+   abortProbe() — сброс проверки при смене выбора/закрытии окна
    ============================================================ */
 (function(){
 'use strict';
 const RELAY_URL='wss://raft-2d-browser-game-server.onrender.com';
-const NET={on:false,host:true,ws:null,rp:{},t:0,l:0,s:0,pt:0,lastSt:null};
+const NET={on:false,host:true,ws:null,rp:{},t:0,l:0,s:0,pt:0,lastSt:null,
+ probe:false,entered:false,joinedInfo:null,lastCode:''};
 const INVS={},leaving=[];
 let D=null,ready=false;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -18,21 +20,52 @@ function bagFor(id){if(!D||!D.inv)return null;const me=D.meId();
 function allP(){return[D.me(),...Object.values(NET.rp)]}
 function byId(id){return id===D.meId()?D.me():NET.rp[id]}
 function setStatus(t){const el=document.getElementById('mps');if(el)el.textContent=t}
-function join(code,asHost){
+function abortProbe(){
+ if(NET.probe&&!NET.entered&&NET.ws){
+  const ws=NET.ws;NET.ws=null;NET.probe=false;
+  try{ws.onclose=null;ws.onerror=null;ws.onmessage=null;ws.close()}catch(e){}
+ }
+}
+function join(code,asHost,probe){
  code=(code||'').toLowerCase().replace(/[^a-z0-9]/g,'');
- if(!code){setStatus('Введите код комнаты');return}
- if(NET.ws){try{NET.ws.close()}catch(e){}}
+ if(!code){setStatus('Введите код комнаты');if(probe&&D.netProbe)D.netProbe('err','Введите код комнаты');return}
+ abortProbe();
+ if(NET.ws){try{NET.ws.close()}catch(e){}NET.ws=null}
  NET.host=asHost;NET.rp={};NET.t=0;NET.l=0;NET.s=0;NET.pt=0;NET.lastSt=null;
+ NET.probe=!!probe;NET.entered=false;NET.joinedInfo=null;NET.lastCode=code;
  for(const k in INVS)if(k!==D.meId())delete INVS[k];
  setStatus('Подключение к серверу…');
  const ws=new WebSocket(RELAY_URL);NET.ws=ws;
  ws.onopen=()=>ws.send(JSON.stringify({t:'join',code,host:asHost}));
  ws.onmessage=ev=>{let m;try{m=JSON.parse(ev.data)}catch(e){return}route(m,code)};
- ws.onclose=()=>{if(NET.ws===ws){NET.on=false;NET.ws=null;
-  for(const id in NET.rp){D.peerLeft(NET.rp[id]);leaving.push({name:NET.rp[id].name||'Игрок',col:NET.rp[id].col,ts:Date.now()});delete NET.rp[id]}
-  NET.rp={};setStatus('Соединение потеряно. Нажмите «Войти» ещё раз.');D.toast('Связь с сервером потеряна');D.onRoster()}};
- ws.onerror=()=>setStatus('Не удалось подключиться. Сервер на Render просыпается 30–50 секунд.')}
-function leave(){const ws=NET.ws;NET.ws=null;if(ws)try{ws.close()}catch(e){}
+ ws.onclose=()=>{
+  if(NET.ws!==ws)return;
+  NET.ws=null;
+  if(NET.probe&&!NET.entered){
+   NET.probe=false;
+   setStatus('Не удалось подключиться.');
+   if(D.netProbe)D.netProbe('err','Сервер недоступен или соединение оборвалось');
+   return}
+  if(NET.on){
+   NET.on=false;
+   for(const id in NET.rp){D.peerLeft(NET.rp[id]);leaving.push({name:NET.rp[id].name||'Игрок',col:NET.rp[id].col,ts:Date.now()});delete NET.rp[id]}
+   NET.rp={};setStatus('Соединение потеряно. Нажмите «Войти» ещё раз.');D.toast('Связь с сервером потеряна');D.onRoster()}
+ };
+ ws.onerror=()=>{
+  if(NET.probe&&!NET.entered)setStatus('Ошибка соединения…');
+  else setStatus('Не удалось подключиться. Сервер на Render просыпается 30–50 секунд.')}
+}
+function enter(code){
+ if(!NET.ws||NET.ws.readyState!==1){
+  if(D.netProbe)D.netProbe('err','Нет соединения с сервером');
+  return false}
+ NET.probe=false;NET.entered=true;NET.on=true;
+ const info=NET.joinedInfo||{code:code||NET.lastCode,players:1};
+ D.onConnected(info.code,info.players);
+ return true}
+function leave(){
+ const ws=NET.ws;NET.ws=null;NET.probe=false;NET.entered=false;NET.joinedInfo=null;
+ if(ws)try{ws.close()}catch(e){}
  NET.on=false;NET.rp={};for(const k in INVS)if(k!==D.meId())delete INVS[k];D.onLeft()}
 function unpackLt(d){
  if(D.unpackLt)return D.unpackLt(d);
@@ -44,7 +77,14 @@ function applyWe(d){
 }
 function route(m,code){
  if(!m||typeof m!=='object')return;const t=m.t,d=m.d;
- if(t==='joined'){NET.on=true;D.onConnected(code,m.players||1);return}
+ if(t==='joined'){
+  const cc=(m.code||NET.lastCode||code);
+  if(NET.probe&&!NET.entered){
+   NET.joinedInfo={code:cc,players:m.players||1};
+   setStatus('Соединение установлено · комната '+cc);
+   if(D.netProbe)D.netProbe('ok',NET.joinedInfo);
+   return}
+  NET.on=true;D.onConnected(cc,m.players||1);return}
  if(t==='peer-joined'){D.onRosterMsg(m.players,true);return}
  if(t==='peer-left'){D.onRosterMsg(m.players,false);return}
  if(t==='__p'){
@@ -56,6 +96,7 @@ function route(m,code){
   D.plrNetIn(q,d);if(fresh)D.peerJoined(q);
   if(NET.host){if(!INVS[id])INVS[id]=D.inv.newArr();D.upg.ensure(id)}
   return}
+ if(t==='inv'){if(!NET.host||!d)return;D.actInv(d);return}
  if(t==='st'){if(NET.host)return;D.unpackSt(d);return}
  if(t==='lt'){if(NET.host)return;unpackLt(d);return}
  if(t==='we'){if(NET.host)return;applyWe(d);return}
@@ -90,9 +131,7 @@ function tick(dt){
   NET.t+=dt;
   if(NET.t>.1){NET.t=0;const s=D.packSt();NET.lastSt=s;send('st',{tr:s.tr,w:s.w})}
   NET.l+=dt;
-  if(NET.l>.35){NET.l=0;
-   const li=D.packLoot?D.packLoot():(NET.lastSt?NET.lastSt.i:null);
-   if(li)send('lt',li)}
+  if(NET.l>.35){NET.l=0;const li=D.packLoot?D.packLoot():(NET.lastSt?NET.lastSt.i:null);if(li)send('lt',li)}
   NET.s+=dt;if(D.pullDirty()||NET.s>2){NET.s=0;send('sy',D.packSy())}}}
 function renderPlayers(){
  const box=document.getElementById('players');if(!box)return;
@@ -103,14 +142,13 @@ function renderPlayers(){
   '<span class="grow nm">'+esc(l.name)+'</span><span class="tag">вышел</span></div>').join('');
  box.innerHTML=h}
 function wireUI(){
- const nick=document.getElementById('nick'),codeEl=document.getElementById('code');
- if(nick){nick.value=D.me().name;nick.oninput=()=>D.setNick((nick.value.trim()||'Игрок').slice(0,16))}
+ const codeEl=document.getElementById('code');
  const mph=document.getElementById('mph'),mpj=document.getElementById('mpj'),lb=document.getElementById('leaveBtn');
- if(mph)mph.onclick=()=>{if(codeEl&&!codeEl.value)codeEl.value=String(Math.random()*9000+1000|0);join(codeEl?codeEl.value:'',true)};
- if(mpj)mpj.onclick=()=>{if(!codeEl||!codeEl.value){setStatus('Введите код, который дал друг');return}join(codeEl.value,false)};
+ if(mph)mph.onclick=()=>{if(codeEl&&!codeEl.value)codeEl.value=String(Math.random()*9000+1000|0);join(codeEl?codeEl.value:'',true,false)};
+ if(mpj)mpj.onclick=()=>{if(!codeEl||!codeEl.value){setStatus('Введите код, который дал друг');return}join(codeEl.value,false,false)};
  if(lb)lb.onclick=()=>{if(!NET.on&&!NET.ws){setStatus('Вы не в комнате');return}leave()}}
 function init(d){if(ready)return true;D=d;ready=true;
  if(D.inv)INVS[D.meId()]=D.inv.slotsArray();wireUI();return true}
-window.RaftNet={NET,INVS,leaving,init,join,leave,tick,send,bagFor,allP,byId,renderPlayers,setStatus,
+window.RaftNet={NET,INVS,leaving,init,join,enter,leave,abortProbe,tick,send,bagFor,allP,byId,renderPlayers,setStatus,
  isOn:()=>NET.on,isHost:()=>NET.host};
 })();
