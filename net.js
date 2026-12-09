@@ -1,10 +1,9 @@
 /* ============================================================
-   RIF — СЕТЬ: комнаты, presence, реле состояний и действий.
+   RIF — СЕТЬ: комнаты, presence, реле состояний/действий/звука.
    window.RaftNet
-   Хост авторитетен по инвентарю: INVS/BELTS/WORNS на игрока.
-   У хоста для себя это живые массивы локального инвентаря.
-   Акты гостя: hook/collect/imove/idrop/igive/gain/craft/buy/
-   tile/give/drop/iloot/itear/noise/strike.
+   • INVS/BELTS/WORNS — записи инвентаря (у хоста для себя живые)
+   • presence несёт удар (ac) и смерть (dd) → анимации у всех
+   • snd — позиционный звук: {n,k,q,x,y,id} (слышно с того места)
    ============================================================ */
 (function(){
 'use strict';
@@ -25,94 +24,63 @@ function wornFor(id){const me=D.meId();if(!id||id===me)return WORNS[me];
 function allP(){return[D.me(),...Object.values(NET.rp)]}
 function byId(id){return id===D.meId()?D.me():NET.rp[id]}
 function setStatus(t){const el=document.getElementById('mps');if(el)el.textContent=t}
-function killSocket(){
- const ws=NET.ws;NET.ws=null;
- if(ws){try{ws.onopen=null;ws.onmessage=null;ws.onerror=null;ws.onclose=null;ws.close()}catch(e){}}
-}
+function killSocket(){const ws=NET.ws;NET.ws=null;
+ if(ws){try{ws.onopen=null;ws.onmessage=null;ws.onerror=null;ws.onclose=null;ws.close()}catch(e){}}}
 function clearPeers(){
  for(const id in NET.rp)delete NET.rp[id];
  for(const k in INVS)if(k!==D.meId())delete INVS[k];
  for(const k in BELTS)if(k!==D.meId())delete BELTS[k];
  for(const k in WORNS)if(k!==D.meId())delete WORNS[k];
- leaving.length=0;
-}
-function abortProbe(){
- if(NET.probe&&!NET.entered){killSocket();NET.probe=false}
-}
+ leaving.length=0}
+function abortProbe(){if(NET.probe&&!NET.entered){killSocket();NET.probe=false}}
 function hardLeave(){
  killSocket();
  NET.on=false;NET.probe=false;NET.entered=false;NET.joinedInfo=null;NET.lastCode='';
  NET.t=0;NET.l=0;NET.s=0;NET.pt=0;NET.lastSt=null;
- clearPeers();
- setStatus('Вы не в комнате');
- if(D&&D.onRoster)D.onRoster();
-}
+ clearPeers();setStatus('Вы не в комнате');if(D&&D.onRoster)D.onRoster()}
 function join(code,asHost,probe){
  code=(code||'').toLowerCase().replace(/[^a-z0-9]/g,'');
  if(!code){setStatus('Введите код комнаты');if(probe&&D.netProbe)D.netProbe('err','Введите код комнаты');return}
- abortProbe();
- killSocket();
+ abortProbe();killSocket();
  NET.host=asHost;NET.rp={};NET.t=0;NET.l=0;NET.s=0;NET.pt=0;NET.lastSt=null;
  NET.probe=!!probe;NET.entered=false;NET.joinedInfo=null;NET.lastCode=code;
- clearPeers();
- setStatus('Подключение к серверу…');
+ clearPeers();setStatus('Подключение к серверу…');
  const ws=new WebSocket(RELAY_URL);NET.ws=ws;
  ws.onopen=()=>ws.send(JSON.stringify({t:'join',code,host:asHost}));
  ws.onmessage=ev=>{let m;try{m=JSON.parse(ev.data)}catch(e){return}route(m,code)};
  ws.onclose=()=>{
-  if(NET.ws!==ws)return;
-  NET.ws=null;
-  if(NET.probe&&!NET.entered){
-   NET.probe=false;setStatus('Не удалось подключиться.');
-   if(D.netProbe)D.netProbe('err','Сервер недоступен или соединение оборвалось');
-   return}
-  if(NET.on){
-   NET.on=false;
+  if(NET.ws!==ws)return;NET.ws=null;
+  if(NET.probe&&!NET.entered){NET.probe=false;setStatus('Не удалось подключиться.');
+   if(D.netProbe)D.netProbe('err','Сервер недоступен или соединение оборвалось');return}
+  if(NET.on){NET.on=false;
    for(const id in NET.rp){D.peerLeft(NET.rp[id]);leaving.push({name:NET.rp[id].name||'Игрок',col:NET.rp[id].col,ts:Date.now()});delete NET.rp[id]}
-   NET.rp={};setStatus('Соединение потеряно. Нажмите «Войти» ещё раз.');D.toast('Связь с сервером потеряна');D.onRoster()}
- };
+   NET.rp={};setStatus('Соединение потеряно. Нажмите «Войти» ещё раз.');D.toast('Связь с сервером потеряна');D.onRoster()}};
  ws.onerror=()=>{
   if(NET.probe&&!NET.entered)setStatus('Ошибка соединения…');
-  else setStatus('Не удалось подключиться. Сервер на Render просыпается 30–50 секунд.')}
-}
+  else setStatus('Не удалось подключиться. Сервер на Render просыпается 30–50 секунд.')}}
 function enter(code){
- if(!NET.ws||NET.ws.readyState!==1){
-  if(D.netProbe)D.netProbe('err','Нет соединения с сервером');
-  return false}
+ if(!NET.ws||NET.ws.readyState!==1){if(D.netProbe)D.netProbe('err','Нет соединения с сервером');return false}
  NET.probe=false;NET.entered=true;NET.on=true;
  const info=NET.joinedInfo||{code:code||NET.lastCode,players:1};
- D.onConnected(info.code,info.players);
- return true}
-function leave(){
- killSocket();
- NET.probe=false;NET.entered=false;NET.joinedInfo=null;
- NET.on=false;clearPeers();D.onLeft()}
-function unpackLt(d){
- if(D.unpackLt)return D.unpackLt(d);
- if(window.RaftLoot)window.RaftLoot.unpackState(d);
-}
-function applyWe(d){
- if(D.actWe)return D.actWe(d);
- if(window.RaftWorld&&window.RaftWorld.applyEvent)window.RaftWorld.applyEvent(d);
-}
+ D.onConnected(info.code,info.players);return true}
+function leave(){killSocket();NET.probe=false;NET.entered=false;NET.joinedInfo=null;NET.on=false;clearPeers();D.onLeft()}
+function unpackLt(d){if(D.unpackLt)return D.unpackLt(d);if(window.RaftLoot)window.RaftLoot.unpackState(d)}
+function applyWe(d){if(D.actWe)return D.actWe(d);if(window.RaftWorld&&window.RaftWorld.applyEvent)window.RaftWorld.applyEvent(d)}
 function ensurePeer(id){
  if(!INVS[id])INVS[id]=D.inv.newArr();
  if(!BELTS[id])BELTS[id]=new Array(5).fill(null);
  if(!WORNS[id])WORNS[id]={hat:null,top:null,bottom:null,shoes:null,gloves:null};
- D.upg.ensure(id);
-}
+ D.upg.ensure(id)}
 function route(m,code){
  if(!m||typeof m!=='object')return;const t=m.t,d=m.d;
  if(t==='joined'){
   const cc=(m.code||NET.lastCode||code);
-  if(NET.probe&&!NET.entered){
-   NET.joinedInfo={code:cc,players:m.players||1};
-   setStatus('Соединение установлено · комната '+cc);
-   if(D.netProbe)D.netProbe('ok',NET.joinedInfo);
-   return}
+  if(NET.probe&&!NET.entered){NET.joinedInfo={code:cc,players:m.players||1};
+   setStatus('Соединение установлено · комната '+cc);if(D.netProbe)D.netProbe('ok',NET.joinedInfo);return}
   NET.on=true;D.onConnected(cc,m.players||1);return}
  if(t==='peer-joined'){D.onRosterMsg(m.players,true);return}
  if(t==='peer-left'){D.onRosterMsg(m.players,false);return}
+ if(t==='snd'){if(!NET.on||!d||d.id===D.meId())return;if(D.onSound)D.onSound(d);return}
  if(t==='__p'){
   if(!NET.on)return;
   if(!d||typeof d.x!=='number')return;const id=d.id||'friend';if(id===D.meId())return;
@@ -123,17 +91,14 @@ function route(m,code){
   D.plrNetIn(q,d);if(fresh)D.peerJoined(q);
   if(NET.host)ensurePeer(id);
   return}
- if(t==='inv'){
-  if(!NET.host||!NET.on||!d)return;
-  D.actInv(d);return}
+ if(t==='inv'){if(!NET.host||!NET.on||!d)return;D.actInv(d);return}
  if(t==='st'){if(NET.host||!NET.on)return;D.unpackSt(d);return}
  if(t==='lt'){if(NET.host||!NET.on)return;unpackLt(d);return}
  if(t==='we'){if(NET.host||!NET.on)return;applyWe(d);return}
  if(t==='sy'){if(NET.host||!NET.on)return;D.unpackSy(d);return}
  if(t==='ev'){if(NET.host||!NET.on||!d)return;D.onEv(d);return}
  if(t==='act'){
-  if(!NET.host||!NET.on||!d)return;
-  ensurePeer(d.from);
+  if(!NET.host||!NET.on||!d)return;ensurePeer(d.from);
   switch(d.a){
    case 'hook':D.actHook(d.id,d.from);break;
    case 'collect':D.actCollect(d.id,d.from);break;
@@ -184,13 +149,8 @@ function wireUI(){
  if(mpj)mpj.onclick=()=>{if(!codeEl||!codeEl.value){setStatus('Введите код, который дал друг');return}join(codeEl.value,false,false)};
  if(lb)lb.onclick=()=>{if(!NET.on&&!NET.ws){setStatus('Вы не в комнате');return}leave()}}
 function init(d){if(ready)return true;D=d;ready=true;
- if(D.inv){
-  INVS[D.meId()]=D.inv.slotsArray();
-  BELTS[D.meId()]=D.inv.beltArray();
-  WORNS[D.meId()]=D.inv.eqObj();
- }
+ if(D.inv){INVS[D.meId()]=D.inv.slotsArray();BELTS[D.meId()]=D.inv.beltArray();WORNS[D.meId()]=D.inv.eqObj()}
  wireUI();return true}
 window.RaftNet={NET,INVS,BELTS,WORNS,leaving,init,join,enter,leave,hardLeave,abortProbe,tick,send,
- bagFor,beltFor,wornFor,allP,byId,renderPlayers,setStatus,
- isOn:()=>NET.on,isHost:()=>NET.host};
+ bagFor,beltFor,wornFor,allP,byId,renderPlayers,setStatus,isOn:()=>NET.on,isHost:()=>NET.host};
 })();
