@@ -1,6 +1,9 @@
 /* ============================================================
    RIF · ВВОД: переназначаемые клавиши, джойстик для тача,
    клики по миру (крюк / киянка / копьё), ПКМ-меню.
+   Вредные сочетания Ctrl+… (W/D/S/A/P/F) гасятся через
+   preventDefault во время игры, чтобы не закрыть вкладку
+   и не наставить закладок движением персонажа.
    ============================================================ */
 'use strict';
 
@@ -72,6 +75,8 @@ addEventListener('keydown',e=>{
  if(mode!=='play'||ME.eaten||ME.dead)return;
  if(isAction(e.code,'bag')&&!e.repeat&&!e.ctrlKey&&!e.metaKey){if(INV&&INV.isReady())INV.toggle();return}
  if(isAction(e.code,'tear')&&!e.repeat&&!tear)beginTearByG();
+ /* ВОТ ЭТА СТРОКА ВЕРНУЛАСЬ: гасим браузерные действия Ctrl+движение/служебные */
+ if((e.ctrlKey||e.metaKey)&&['KeyS','KeyW','KeyD','KeyA','KeyP','KeyF'].includes(e.code))e.preventDefault();
  if(e.code.startsWith('Arrow')||e.code==='Space')e.preventDefault()},true);
 addEventListener('keyup',e=>{keys[e.code]=0;
  if(isAction(e.code,'tear')&&tear&&tear.hold)cancelTear()});
