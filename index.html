@@ -245,7 +245,7 @@ body.in-intro #leftcol,body.in-intro #topbtns,body.in-intro #shop,body.in-intro 
     <div class="crRow"><label>Причёска</label><select id="crHairS"></select></div>
     <div class="crRow"><label>Цвет волос</label><div class="skinDots" id="crHairC"></div></div>
     <div id="crSlots"></div>
-    <div class="pickNote">Это тот же персонаж, что появится на плоту: живой рендер игры. Вы сами решаете, что надето — у каждой вещи есть «— нет —».</div>
+    <div class="pickNote">Это тот же персонаж, что появится на плоту: живой рендер игры. Вы сами решаете, что надето — у каждой вещи есть «— нет —». Цвет одежды случайный, позже меняется лутом и крафтом.</div>
     <div class="row tight"><button class="btn primary grow" id="crCreate" type="button">Создать персонажа</button><button class="btn ghost" id="crCancel" type="button">Отмена</button></div>
    </div>
   </section>
@@ -257,7 +257,7 @@ body.in-intro #leftcol,body.in-intro #topbtns,body.in-intro #shop,body.in-intro 
     <div class="crRow"><label>Угроза</label><select id="wThreat"><option value="calm">Спокойно</option><option value="normal" selected>Обычно</option><option value="storm">Шторм</option></select></div>
     <div class="row tight"><button class="btn primary grow" id="wCreate" type="button">Создать мир</button><button class="btn ghost" id="wCancel" type="button">Отмена</button></div>
    </div>
-   <div class="pickNote" id="worldNote" style="display:none">Вы гость: мир принадлежит хосту. Ваши собственные миры не затрагиваются.</div>
+   <div class="pickNote" id="worldNote" style="display:none">Вы гость: мир принадлежит хосту. Ваши собственные миры не затрагиваются и не перезаписываются.</div>
   </section>
  </div>
  <div class="pickFoot">
@@ -274,58 +274,38 @@ body.in-intro #leftcol,body.in-intro #topbtns,body.in-intro #shop,body.in-intro 
  <div class="tabs">
   <button class="tab on" data-tab="game">💾 Игра</button>
   <button class="tab" data-tab="ctrl">⌨️ Управление</button>
-  <button class="tab" data-tab="look">🎚 Звук и вид</button>
-  <button class="tab" data-tab="net">👥 Сеть</button>
+  <button class="tab" data-tab="look">🎚 Звук</button>
  </div>
  <div class="panes">
   <div class="pane on" id="pane-game">
-   <div class="card"><h4>💾 Сохранение<span class="hint">автосейв</span></h4>
-    <div class="note">Персонажи и миры хранятся раздельно. В сети инвентарь (рюкзак, пояс, надетое) авторитетен у хоста и зеркалится гостю. Разрыв ткани тоже авторитетен у хоста — вещь изымается из мира на время разрыва, поэтому дюп тряпок невозможен.</div>
-    <div class="row tight" style="margin-top:8px"><button class="btn ghost grow" id="expBtn">⤓ Экспорт бэкапа</button><button class="btn ghost grow" id="impBtn">⤒ Импорт</button><input type="file" id="impFile" accept="application/json,.json" hidden></div>
-   </div>
-   <div class="card"><h4>🎮 Как играть<span class="hint">клавиши — «Управление»</span></h4><div class="legend">
-    <div><b>Движение:</b> WASD / стрелки. Клик мышью НЕ двигает персонажа.</div>
-    <div><b>Пояс:</b> цифры 1–5; колесо — только над свободной водой.</div>
-    <div><b>🖱 ПКМ:</b> меню предмета: «Надеть», «В пояс / В рюкзак», «Выбросить», «Разорвать».</div>
-    <div><b>✂️ Разрыв:</b> наведи курсор на одежду рядом и держи G. Анимацию видят оба, ткань выдаётся один раз.</div>
-    <div><b>🗡 Копьё:</b> ЛКМ — выпад в сторону курсора; удар виден и слышен обоим.</div>
-    <div><b>🔨 Киянка:</b> зелёная клетка — построить, зажать ЛКМ на плите 4 с — разобрать.</div>
-    <div><b>🫧 Смерть:</b> в воде — нелепое тонутьё 5–7 с и пузыри; на плоту/острове — обморок в странной позе и мухи. Потом распад на частички и сборка заново на плоту.</div>
-    <div><b>🦑 Кальмар:</b> у пасти кусает по 1–5 HP; если доест — проглотит и выплюнет одежду и оружие.</div>
+   <div class="card"><h4>🎮 Как играть</h4><div class="legend">
+    <div><b>Движение:</b> клавиши из вкладки «Управление» (по умолчанию WASD / стрелки). Клик мышью не двигает персонажа.</div>
+    <div><b>Ловля:</b> ЛКМ по предмету в воде или находке на острове — забросить крюк и подтянуть.</div>
+    <div><b>🗡 Копьё:</b> ЛКМ — выпад в сторону курсора, работает и в воде; урон наносит наконечник.</div>
    </div></div>
-   <div class="card"><h4>🦑 Угроза</h4><select class="sel" id="threatSel"><option value="calm">Спокойно</option><option value="normal">Обычно</option><option value="storm">Шторм</option></select>
-    <div class="note">Уровень угрозы хранится в мире.</div></div>
+   <div class="card"><h4>🖥 Экран</h4>
+    <div class="row"><button class="btn primary grow" id="fs">⛶ Полный экран</button><span class="val" id="fsState">выкл</span></div>
+    <div class="note">Ctrl+W / Ctrl+D / Ctrl+P / Ctrl+F уже блокируются игрой, поэтому полный экран нужен только для погружения.</div></div>
+   <div class="card"><h4>🎨 Графика</h4><select class="sel" id="qual"><option value="high">Высокое</option><option value="med">Среднее</option><option value="low">Низкое</option></select>
+    <div class="sep"></div><div class="swrow"><span class="grow">Ники</span><input type="checkbox" class="sw" id="namesSw" checked></div>
+    <div class="sep"></div><button class="btn ghost sm" id="resetLook" style="width:100%">Сбросить</button></div>
    <div class="card"><h4>🌱 Меню</h4><div class="row tight"><button class="btn ghost grow" id="menuBtn">🏠 К выбору персонажа и мира</button></div></div>
   </div>
   <div class="pane" id="pane-ctrl">
-   <div class="card"><h4>⌨️ Назначения клавиш<span class="hint">«+» затем клавиша</span></h4>
+   <div class="card"><h4>⌨️ Назначения клавиш</h4>
     <div id="bindList"></div>
     <div class="row tight" style="margin-top:10px"><button class="btn ghost grow" id="bindReset">Сбросить управление</button></div>
     <div class="note">Цифры 1–5, Esc и ПКМ фиксированы; колесо листает пояс только над водой.</div>
-   </div>
-   <div class="card"><h4>🖥 Захват клавиш<span class="hint">полный экран</span></h4>
-    <div class="row"><button class="btn primary grow" id="fs">🔒 Захват клавиш</button><span class="val" id="fsState">выкл</span></div>
    </div>
   </div>
   <div class="pane" id="pane-look">
    <div class="card"><h4>🔊 Звук</h4><div class="swrow"><span class="grow">Звук включён</span><input type="checkbox" class="sw" id="muteSw" checked></div>
     <div class="row tight"><span class="lbl" style="margin:0">Эффекты</span><input type="range" id="vol" class="grow" min="0" max="100" value="80"><span class="val" id="volVal">80%</span></div>
     <div class="row tight" style="margin-top:6px"><span class="lbl" style="margin:0">Шаги</span><input type="range" id="stepVol" class="grow" min="0" max="150" step="5" value="100"><span class="val" id="stepVolVal">100%</span></div>
-    <div class="swrow"><span class="grow">Стерео-позиция звуков</span><input type="checkbox" class="sw" id="stereoSw" checked></div>
-    <div class="note">Шаги, удары и всплески других игроков слышны слева/справа и тише с расстоянием.</div></div>
+    <input type="checkbox" class="sw" id="stereoSw" checked style="display:none"></div>
    <div class="card"><h4>🎵 Музыка<span class="hint" id="musNow">—</span></h4><div class="swrow"><span class="grow">Музыка включена</span><input type="checkbox" class="sw" id="musicSw" checked></div>
-    <div class="row tight"><span class="lbl" style="margin:0">Громкость</span><input type="range" id="musVol" class="grow" min="0" max="100" value="60"><span class="val" id="musVolVal">60%</span></div>
-    <div class="row tight" style="margin-top:6px"><button class="btn ghost sm grow" id="musSkip">⏭ Следующий</button></div></div>
-   <div class="card"><h4>🎨 Графика</h4><select class="sel" id="qual"><option value="high">Высокое</option><option value="med">Среднее</option><option value="low">Низкое</option></select>
-    <div class="sep"></div><div class="swrow"><span class="grow">Ники</span><input type="checkbox" class="sw" id="namesSw" checked></div>
-    <div class="sep"></div><button class="btn ghost sm" id="resetLook" style="width:100%">Сбросить</button></div>
-  </div>
-  <div class="pane" id="pane-net">
-   <div class="card"><h4>👥 Комната<span class="hint">ник = имя персонажа</span></h4>
-    <div class="note">Персонаж выбирается на экране «Выбор персонажа и мира». Кнопки ниже — для повторного подключения.</div>
-    <input class="fld" id="code" maxlength="20" placeholder="например 4821" style="margin-top:8px">
-    <div class="row tight" style="margin-top:8px"><button class="btn primary grow" id="mph">Создать</button><button class="btn blue grow" id="mpj">Войти</button><button class="btn ghost grow" id="leaveBtn">Выйти</button></div>
-    <div id="mps"></div><div class="plist" id="players"></div></div>
+	 <div class="row tight"><span class="lbl" style="margin:0">Громкость</span><input type="range" id="musVol" class="grow" min="0" max="100" value="60"><span class="val" id="musVolVal">60%</span></div>
+	 <div class="row tight" style="margin-top:6px"><button class="btn ghost sm grow" id="musSkip">⏭ Следующий</button></div></div>
   </div>
  </div>
 </div></div>
@@ -338,7 +318,7 @@ body.in-intro #leftcol,body.in-intro #topbtns,body.in-intro #shop,body.in-intro 
  <div class="ibottom"><div class="ibtns">
   <button class="ibtn solo" id="soloBtn">🎮 Локальная игра</button>
   <button class="ibtn net" id="netBtn">👥 Вместе</button><button class="ibtn" id="setBtn2">⚙️ Настройки</button></div>
-  <div class="chips"><span class="chip">👤 <b>персонажи</b> отдельно</span><span class="chip">🗺 <b>миры</b> отдельно</span><span class="chip">🔊 <b>стерео</b>-звуки игроков</span></div>
+  <div class="chips"><span class="chip">👤 <b>персонажи</b> отдельно</span><span class="chip">🗺 <b>миры</b> отдельно</span><span class="chip">👥 <b>инвентарь</b> ходит с тобой</span></div>
   <div class="ihint" id="introState"></div>
   <div class="ihint">нажми на воду — будет плюх</div></div>
 </div></div>
