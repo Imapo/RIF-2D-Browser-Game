@@ -1,21 +1,23 @@
 /* ============================================================
    RIF · ЗВУК: позиционное стерео (панорама + затухание),
-   эффекты мира и игроков, сетевое реле snd, музыка, мьют,
-   подзыв: случайный кусок call.mp3 с плавным затуханием конца
-   за 100 мс (fetch→decode, резерв <audio>) или синтез
-   «водного языка», если файла нет.
+   эффекты мира и игроков, сетевое реле snd, музыка, мьют.
+   Подзыв: случайный кусок sfx/call.mp3 (0.5–2.0 с, фейд 100 мс)
+   либо синтез «водного языка» — по выбору в настройках звука.
    ============================================================ */
 'use strict';
 
 let AC=null,MG,NB,BB,mvG,muted=false,lastS={};
 try{muted=localStorage.getItem('raft_mute')==='1'}catch(e){}
+let callMode='file';
+try{const cm=localStorage.getItem('raft_callmode');if(cm==='synth'||cm==='file')callMode=cm}catch(e){}
 
 const muBtn=document.getElementById('mu'),muteSw=document.getElementById('muteSw'),
       volEl=document.getElementById('vol'),volVal=document.getElementById('volVal'),
       introMute=document.getElementById('introMute'),
       stepVolEl=document.getElementById('stepVol'),stepVolVal=document.getElementById('stepVolVal'),
       musicSw=document.getElementById('musicSw'),musVolEl=document.getElementById('musVol'),
-      musVolVal=document.getElementById('musVolVal'),musNowEl=document.getElementById('musNow');
+      musVolVal=document.getElementById('musVolVal'),musNowEl=document.getElementById('musNow'),
+      callSrcSel=document.getElementById('callSrc');
 
 if(MUS)MUS.init({onTitle:t=>{if(musNowEl)musNowEl.textContent=t}});
 
@@ -41,6 +43,15 @@ musVolEl.oninput=()=>{const v=parseInt(musVolEl.value,10)/100;
 const musSkipBtn=document.getElementById('musSkip');
 if(musSkipBtn)musSkipBtn.onclick=()=>{if(!MUS)return;initAudio();
  if(!musicSw.checked){musicSw.checked=true;MUS.setEnabled(true)}MUS.next()};
+if(callSrcSel){
+ callSrcSel.value=callMode;
+ callSrcSel.onchange=()=>{
+  callMode=callSrcSel.value==='synth'?'synth':'file';
+  try{localStorage.setItem('raft_callmode',callMode)}catch(e){}
+  if(callMode==='file')loadCallBuf();
+  sfx('pick','cloth');
+ };
+}
 
 /* ---------- движок ---------- */
 function noise(brown){
@@ -117,22 +128,24 @@ function sfxMe(n,k,q,x,y){
 function onSound(d){
  if(!d||typeof d.x!=='number')return;
  const a=attOf(d.x,d.y);if(a<=.02)return;
- if(d.n==='callfile'){
-  if(callBufState==='ready'&&callBuf)playCallClip(d.o||0,d.d||1,panOf(d.x),(d.q==null?1:d.q)*a);
-  else if(callBufState==='element')playCallClipEl(d.o||0,d.d||1,(d.q==null?1:d.q)*a);
-  else playSfx('call',1+Math.floor(Math.random()*CALL_VARIANTS.length),(d.q==null?1:d.q)*a,panOf(d.x),'p'+d.id);
-  return}
- playSfx(d.n,d.k,(d.q==null?1:d.q)*a,panOf(d.x),'p'+d.id)}
+ const vol=(d.q==null?1:d.q)*a,pan=panOf(d.x);
+ if(d.n==='callfile'||d.n==='call'){
+  /* локальное предпочтение источника важнее формата пакета */
+  if(playCallLocal(pan,vol,d.n==='callfile'?{o:+d.o||0,d:+d.d||1}:null))return;
+  if(d.n==='callfile'){playSfx('call',1+Math.floor(Math.random()*CALL_VARIANTS.length),vol,pan,'p'+d.id);return}
+  playSfx('call',d.k,vol,pan,'p'+d.id);return;
+ }
+ playSfx(d.n,d.k,vol,pan,'p'+d.id)}
 
-/* ---------- реальный файл озвучки для подзыва ----------
+/* ---------- файл озвучки: sfx/call.mp3 ----------
    Стратегия:
-   1) fetch + decodeAudioData → точные кусочки с панорамой (http/https);
-   2) fetch запрещён (file://) или файла нет по http → резерв через
-      скрытый <audio>: играем отрывок seek'ом (без панорамы);
-   3) ничего не вышло → синтез «водного языка».
-   Конец каждого кусочка плавно глушится за CALL_FADE секунд. */
-const CALL_FILE='sfx/call.mp3';   /* имя файла озвучки */
-const CALL_FADE=0.1;          /* затухание хвоста, сек */
+   1) fetch + decodeAudioData → точные кусочки с панорамой;
+   2) fetch запрещён (file://) или файла нет → резерв <audio>;
+   3) файл недоступен или режим «синтез» → водный язык.      */
+const CALL_FILE='sfx/call.mp3';   /* путь к файлу озвучки */
+const CALL_FADE=0.1;              /* затухание хвоста, сек */
+const CALL_MIN=0.5;               /* минимальная длина кусочка, сек */
+const CALL_MAX=2.0;               /* максимальная длина кусочка, сек */
 let callBuf=null,callBufState='none',callEl=null,callWarned=false;
 function callElement(){
  if(callEl)return callEl;
@@ -140,7 +153,7 @@ function callElement(){
  a.preload='auto';a.src=CALL_FILE;a.style.display='none';a.id='callFallback';
  (document.body||document.documentElement).appendChild(a);
  callEl=a;return a}
-function callElReady(a){return !!a&&a.readyState>=1&&isFinite(a.duration)&&a.duration>0.2}
+function callElReady(a){return !!a&&a.readyState>=1&&isFinite(a.duration)&&a.duration>CALL_MIN}
 function loadCallBuf(){
  if(callBufState!=='none')return;
  if(!AC)return;
@@ -150,7 +163,7 @@ function loadCallBuf(){
   const ok=()=>{if(callBufState==='loading')callBufState='element'};
   const bad=()=>{if(callBufState!=='loading')return;
    callBufState='failed';
-   console.warn('[RIF] call.mp3 не читается ни fetch, ни <audio> — остаётся синтез')};
+   console.warn('[RIF] '+CALL_FILE+' не читается ни fetch, ни <audio> — остаётся синтез')};
   if(callElReady(a)){ok();return}
   a.addEventListener('loadedmetadata',ok,{once:true});
   a.addEventListener('error',bad,{once:true});
@@ -160,8 +173,25 @@ function loadCallBuf(){
  fetch(CALL_FILE)
   .then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.arrayBuffer()})
   .then(ab=>AC.decodeAudioData(ab))
-  .then(buf=>{if(buf&&buf.duration>0.2){callBuf=buf;callBufState='ready'}else probeEl()})
+  .then(buf=>{if(buf&&buf.duration>CALL_MIN){callBuf=buf;callBufState='ready'}else probeEl()})
   .catch(probeEl)}
+/* случайный кусочек 0.5–2.0 с из доступного источника файла */
+function makeClip(){
+ if(callMode!=='file')return null;
+ if(callBufState==='ready'&&callBuf&&callBuf.duration>CALL_MIN){
+  const d=Math.min(CALL_MIN+Math.random()*(CALL_MAX-CALL_MIN),callBuf.duration);
+  return{o:Math.random()*Math.max(0,callBuf.duration-d),d}}
+ if(callBufState==='element'&&callElReady(callEl)){
+  const a=callEl;
+  const d=Math.min(CALL_MIN+Math.random()*(CALL_MAX-CALL_MIN),a.duration);
+  return{o:Math.random()*Math.max(0,a.duration-d),d}}
+ return null}
+/* проиграть кусок с позиционированием; false — если файл недоступен/не выбран */
+function playCallLocal(pan,vol,clip){
+ if(!clip)return false;
+ if(callBufState==='ready'&&callBuf){playCallClip(clip.o,clip.d,pan,vol);return true}
+ if(callBufState==='element'&&callElReady(callEl)){playCallClipEl(clip.o,clip.d,vol);return true}
+ return false}
 /* точный путь: кусок буфера + фейд хвоста автоматизацией гейна */
 function playCallClip(offset,duration,pan,vol){
  if(!AC||AC.state!=='running'||!callBuf||!MG||!(vol>0))return;
@@ -209,7 +239,7 @@ function playCallClipEl(offset,duration,vol){
  if(callElReady(a))start();
  else a.addEventListener('loadedmetadata',start,{once:true})}
 
-/* ---------- водный язык: синтез как запасной вариант ---------- */
+/* ---------- водный язык: синтез как второй источник ---------- */
 function wSyl(B,t,f0,dur,vol){
  burst(t,.035,520+Math.random()*1100,1.6,vol*.55,'bandpass',null,B);
  tone(f0,t+.015,dur,'triangle',vol,f0*(.55+Math.random()*.9),B);
@@ -277,33 +307,22 @@ function funnyCall(){
  const now=performance.now();
  if(now-lastCallT<400)return;
  lastCallT=now;
+ if(typeof ME==='undefined')return;
  loadCallBuf();
- if(typeof ME!=='undefined'){
-  if(callBufState==='ready'&&callBuf&&callBuf.duration>0.2){
-   const clipDur=Math.min(0.2+Math.random()*1.8,callBuf.duration);
-   const off=Math.random()*Math.max(0,callBuf.duration-clipDur);
-   playCallClip(off,clipDur,panOf(ME.x),1);
-   if(NET.on)NET.send('snd',{n:'callfile',o:off,d:clipDur,q:1,x:Math.round(ME.x),y:Math.round(ME.y),id:ME.id});
-   if(typeof fx!=='undefined')fx.push({x:ME.x,y:ME.y-22,t:0,txt:'📣'});
-   return}
-  if(callBufState==='element'){
-   const a=callElement();
-   if(callElReady(a)){
-    const clipDur=Math.min(0.2+Math.random()*1.8,a.duration);
-    const off=Math.random()*Math.max(0,a.duration-clipDur);
-    playCallClipEl(off,clipDur,1);
-    if(NET.on)NET.send('snd',{n:'callfile',o:off,d:clipDur,q:1,x:Math.round(ME.x),y:Math.round(ME.y),id:ME.id});
-    if(typeof fx!=='undefined')fx.push({x:ME.x,y:ME.y-22,t:0,txt:'📣'});
-    return}
-  }
-  if(callBufState==='failed'&&!callWarned){
+ const clip=makeClip();
+ if(clip){
+  playCallLocal(panOf(ME.x),1,clip);
+  if(NET.on)NET.send('snd',{n:'callfile',o:clip.o,d:clip.d,q:1,x:Math.round(ME.x),y:Math.round(ME.y),id:ME.id});
+ }else{
+  const idx=Math.floor(Math.random()*CALL_VARIANTS.length);
+  sfxMe('call',idx+1,1);
+  if(callMode==='file'&&callBufState==='failed'&&!callWarned){
    callWarned=true;
-   try{if(typeof toast==='function')toast('🔇 call.mp3 не найден или не читается — звучит синтез')}catch(e){}
+   try{if(typeof toast==='function')toast('🔇 '+CALL_FILE+' не найден или не читается — звучит синтез')}catch(e){}
   }
  }
- const idx=Math.floor(Math.random()*CALL_VARIANTS.length);
- sfxMe('call',idx+1,1);
- if(typeof fx!=='undefined'&&typeof ME!=='undefined')fx.push({x:ME.x,y:ME.y-22,t:0,txt:'📣'})}
+ if(typeof fx!=='undefined')fx.push({x:ME.x,y:ME.y-22,t:0,txt:'📣'});
+}
 
 /* ---------- библиотека эффектов ---------- */
 function playSfx(n,k,v,pan,src){
