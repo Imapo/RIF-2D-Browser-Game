@@ -1,6 +1,9 @@
 /* ============================================================
    RIF · ЗВУК: позиционное стерео (панорама + затухание),
-   эффекты мира и игроков, сетевое реле, музыка, мьют.
+   эффекты мира и игроков, сетевое реле snd, музыка, мьют,
+   подзыв: случайный кусок call.mp3 с плавным затуханием конца
+   за 100 мс (fetch→decode, резерв <audio>) или синтез
+   «водного языка», если файла нет.
    ============================================================ */
 'use strict';
 
@@ -88,7 +91,8 @@ function initAudio(){
  layer(NB,'bandpass',1500,.6,.01,.17,.008);
  const ms=AC.createBufferSource();ms.buffer=NB;ms.loop=true;
  const mf=AC.createBiquadFilter();mf.type='bandpass';mf.frequency.value=800;mf.Q.value=.7;
- mvG=AC.createGain();mvG.gain.value=0;ms.connect(mf);mf.connect(mvG);mvG.connect(MG);ms.start()}
+ mvG=AC.createGain();mvG.gain.value=0;ms.connect(mf);mf.connect(mvG);mvG.connect(MG);ms.start();
+ loadCallBuf()}
 ['pointerdown','pointerup','click','touchstart','wheel'].forEach(n=>
  addEventListener(n,()=>{initAudio();if(MUS)MUS.start()},{passive:true}));
 function audioTick(v){if(mvG&&AC&&AC.state==='running')
@@ -113,26 +117,109 @@ function sfxMe(n,k,q,x,y){
 function onSound(d){
  if(!d||typeof d.x!=='number')return;
  const a=attOf(d.x,d.y);if(a<=.02)return;
+ if(d.n==='callfile'){
+  if(callBufState==='ready'&&callBuf)playCallClip(d.o||0,d.d||1,panOf(d.x),(d.q==null?1:d.q)*a);
+  else if(callBufState==='element')playCallClipEl(d.o||0,d.d||1,(d.q==null?1:d.q)*a);
+  else playSfx('call',1+Math.floor(Math.random()*CALL_VARIANTS.length),(d.q==null?1:d.q)*a,panOf(d.x),'p'+d.id);
+  return}
  playSfx(d.n,d.k,(d.q==null?1:d.q)*a,panOf(d.x),'p'+d.id)}
 
-/* ---------- водный язык: неразборчивая речь и выкрики ----------
-   Каждый вариант процедурно собирает короткую «фразу» из булькающих
-   слогов и пузырей, поэтому два вызова никогда не звучат одинаково. */
+/* ---------- реальный файл озвучки для подзыва ----------
+   Стратегия:
+   1) fetch + decodeAudioData → точные кусочки с панорамой (http/https);
+   2) fetch запрещён (file://) или файла нет по http → резерв через
+      скрытый <audio>: играем отрывок seek'ом (без панорамы);
+   3) ничего не вышло → синтез «водного языка».
+   Конец каждого кусочка плавно глушится за CALL_FADE секунд. */
+const CALL_FILE='sfx/call.mp3';   /* имя файла озвучки */
+const CALL_FADE=0.1;          /* затухание хвоста, сек */
+let callBuf=null,callBufState='none',callEl=null,callWarned=false;
+function callElement(){
+ if(callEl)return callEl;
+ const a=document.createElement('audio');
+ a.preload='auto';a.src=CALL_FILE;a.style.display='none';a.id='callFallback';
+ (document.body||document.documentElement).appendChild(a);
+ callEl=a;return a}
+function callElReady(a){return !!a&&a.readyState>=1&&isFinite(a.duration)&&a.duration>0.2}
+function loadCallBuf(){
+ if(callBufState!=='none')return;
+ if(!AC)return;
+ callBufState='loading';
+ const probeEl=()=>{
+  const a=callElement();
+  const ok=()=>{if(callBufState==='loading')callBufState='element'};
+  const bad=()=>{if(callBufState!=='loading')return;
+   callBufState='failed';
+   console.warn('[RIF] call.mp3 не читается ни fetch, ни <audio> — остаётся синтез')};
+  if(callElReady(a)){ok();return}
+  a.addEventListener('loadedmetadata',ok,{once:true});
+  a.addEventListener('error',bad,{once:true});
+  try{a.load()}catch(e){bad()}
+  setTimeout(bad,6000);
+ };
+ fetch(CALL_FILE)
+  .then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.arrayBuffer()})
+  .then(ab=>AC.decodeAudioData(ab))
+  .then(buf=>{if(buf&&buf.duration>0.2){callBuf=buf;callBufState='ready'}else probeEl()})
+  .catch(probeEl)}
+/* точный путь: кусок буфера + фейд хвоста автоматизацией гейна */
+function playCallClip(offset,duration,pan,vol){
+ if(!AC||AC.state!=='running'||!callBuf||!MG||!(vol>0))return;
+ try{
+  const t0=AC.currentTime;
+  const bus=voiceBus(pan,vol);
+  const fade=Math.min(CALL_FADE,duration*.5);
+  bus.gain.cancelScheduledValues(t0);
+  bus.gain.setValueAtTime(vol,t0);
+  bus.gain.setValueAtTime(vol,t0+Math.max(0,duration-fade));
+  bus.gain.linearRampToValueAtTime(0,t0+duration);
+  const src=AC.createBufferSource();
+  src.buffer=callBuf;
+  src.connect(bus);
+  src.onended=()=>{try{bus.disconnect()}catch(e){}};
+  src.start(t0,offset,duration);
+ }catch(e){}}
+/* резервный путь (<audio>): рампа громкости перед остановкой */
+function playCallClipEl(offset,duration,vol){
+ if(muted)return;
+ vol=clamp(vol*volume,0,1);
+ if(vol<=0)return;
+ const a=callElement();
+ const start=()=>{
+  try{
+   const dur0=isFinite(a.duration)?a.duration:0;
+   a.currentTime=Math.max(0,Math.min(offset,Math.max(0,dur0-0.05)));
+   a.volume=vol;
+   const pr=a.play();if(pr&&pr.catch)pr.catch(()=>{});
+   const fade=Math.min(CALL_FADE,duration*.5);
+   clearTimeout(a._pt);clearInterval(a._fi);
+   a._pt=setTimeout(()=>{
+    const steps=8,iv=Math.max(8,fade*1000/steps);
+    let s=0;
+    a._fi=setInterval(()=>{
+     s++;
+     try{a.volume=Math.max(0,vol*(1-s/steps))}catch(e){}
+     if(s>=steps){
+      clearInterval(a._fi);a._fi=0;
+      try{a.pause()}catch(e){}
+     }
+    },iv);
+   },Math.max(0,duration-fade)*1000);
+  }catch(e){}};
+ if(callElReady(a))start();
+ else a.addEventListener('loadedmetadata',start,{once:true})}
 
-/* один «слог»: влажный шумовой щелчок + плывущая гласная с формантой */
+/* ---------- водный язык: синтез как запасной вариант ---------- */
 function wSyl(B,t,f0,dur,vol){
  burst(t,.035,520+Math.random()*1100,1.6,vol*.55,'bandpass',null,B);
  tone(f0,t+.015,dur,'triangle',vol,f0*(.55+Math.random()*.9),B);
  tone(f0*2.1,t+.015,dur*.8,'sine',vol*.25,f0*1.4,B);
 }
-/* один «пузырь»: глухой бульк с нисходящим тоном */
 function wBub(B,t,f,vol){
  burst(t,.05,f*2.2,1.3,vol,'lowpass',null,B);
  tone(f*2.4,t,.05,'sine',vol*.7,f*.6,B);
 }
-
 const CALL_VARIANTS=[
- // 0 · булькающая фраза
  (B,t)=>{
   let p=0;const n=3+(Math.random()*3|0);
   for(let i=0;i<n;i++){
@@ -142,7 +229,6 @@ const CALL_VARIANTS=[
    p+=dur+.07+Math.random()*.09;
   }
  },
- // 1 · выкрик из глубины
  (B,t)=>{
   const f=300+Math.random()*260;
   tone(f,t,.17,'sawtooth',.5,f*1.7,B);
@@ -155,7 +241,6 @@ const CALL_VARIANTS=[
    p+=.10+Math.random()*.06;
   }
  },
- // 2 · быстрое бормотание
  (B,t)=>{
   let p=0;const n=5+(Math.random()*3|0);
   for(let i=0;i<n;i++){
@@ -164,7 +249,6 @@ const CALL_VARIANTS=[
    p+=dur+.03+Math.random()*.045;
   }
  },
- // 3 · чистое «буль-буль»
  (B,t)=>{
   let p=0;const n=4+(Math.random()*3|0);
   for(let i=0;i<n;i++){
@@ -174,7 +258,6 @@ const CALL_VARIANTS=[
   const f0=220+Math.random()*160;
   wSyl(B,t+p,f0,.14,.42);
  },
- // 4 · вопросительное «буль?» вверх
  (B,t)=>{
   let p=0;const n=2+(Math.random()*2|0);
   for(let i=0;i<n;i++){
@@ -192,13 +275,35 @@ const CALL_VARIANTS=[
 let lastCallT=0;
 function funnyCall(){
  const now=performance.now();
- if(now-lastCallT<400)return;      // защита от спама
+ if(now-lastCallT<400)return;
  lastCallT=now;
+ loadCallBuf();
+ if(typeof ME!=='undefined'){
+  if(callBufState==='ready'&&callBuf&&callBuf.duration>0.2){
+   const clipDur=Math.min(0.2+Math.random()*1.8,callBuf.duration);
+   const off=Math.random()*Math.max(0,callBuf.duration-clipDur);
+   playCallClip(off,clipDur,panOf(ME.x),1);
+   if(NET.on)NET.send('snd',{n:'callfile',o:off,d:clipDur,q:1,x:Math.round(ME.x),y:Math.round(ME.y),id:ME.id});
+   if(typeof fx!=='undefined')fx.push({x:ME.x,y:ME.y-22,t:0,txt:'📣'});
+   return}
+  if(callBufState==='element'){
+   const a=callElement();
+   if(callElReady(a)){
+    const clipDur=Math.min(0.2+Math.random()*1.8,a.duration);
+    const off=Math.random()*Math.max(0,a.duration-clipDur);
+    playCallClipEl(off,clipDur,1);
+    if(NET.on)NET.send('snd',{n:'callfile',o:off,d:clipDur,q:1,x:Math.round(ME.x),y:Math.round(ME.y),id:ME.id});
+    if(typeof fx!=='undefined')fx.push({x:ME.x,y:ME.y-22,t:0,txt:'📣'});
+    return}
+  }
+  if(callBufState==='failed'&&!callWarned){
+   callWarned=true;
+   try{if(typeof toast==='function')toast('🔇 call.mp3 не найден или не читается — звучит синтез')}catch(e){}
+  }
+ }
  const idx=Math.floor(Math.random()*CALL_VARIANTS.length);
- sfxMe('call',idx+1,1);            // номер варианта едет по сети
- if(typeof fx!=='undefined'&&typeof ME!=='undefined'){
-  fx.push({x:ME.x,y:ME.y-22,t:0,txt:'💬'});
- }}
+ sfxMe('call',idx+1,1);
+ if(typeof fx!=='undefined'&&typeof ME!=='undefined')fx.push({x:ME.x,y:ME.y-22,t:0,txt:'📣'})}
 
 /* ---------- библиотека эффектов ---------- */
 function playSfx(n,k,v,pan,src){
@@ -216,7 +321,7 @@ function playSfx(n,k,v,pan,src){
  const N=(d,fq,qq,vol,ty,f2,dl)=>burst(t+(dl||0),d,fq,qq,vol,ty,f2,B);
 
  if(n==='nibble'){N(.06,1400,1.6,.16,'bandpass',520);T(150,.06,'square',.1,90);return}
- if(n==='gulp'){T(120,.3,'sine',.24,52);N(.26,420,1,.2,'lowpass',160);tone(80,t+.12,.24,'triang le',.18,40,B);return}
+ if(n==='gulp'){T(120,.3,'sine',.24,52);N(.26,420,1,.2,'lowpass',160);tone(80,t+.12,.24,'triangle',.18,40,B);return}
  if(n==='spit'){T(420,.07,'sine',.2,120);N(.05,1800,1.1,.18,'bandpass',600);
   tone(700,t+.04,.16,'triangle',.1,1500,B);N(.14,2600,1.4,.1,'bandpass',900,.05);
   N(.09,700,1.2,.12,'lowpass',260,.16);return}
