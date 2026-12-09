@@ -1,6 +1,6 @@
 /* ============================================================
    RIF · ЗВУК: позиционное стерео (панорама + затухание),
-   эффекты мира и игроков, сетевое реле snd, музыка, мьют.
+   эффекты мира и игроков, сетевое реле, музыка, мьют.
    ============================================================ */
 'use strict';
 
@@ -11,16 +11,14 @@ const muBtn=document.getElementById('mu'),muteSw=document.getElementById('muteSw
       volEl=document.getElementById('vol'),volVal=document.getElementById('volVal'),
       introMute=document.getElementById('introMute'),
       stepVolEl=document.getElementById('stepVol'),stepVolVal=document.getElementById('stepVolVal'),
-      stereoSw=document.getElementById('stereoSw'),
       musicSw=document.getElementById('musicSw'),musVolEl=document.getElementById('musVol'),
       musVolVal=document.getElementById('musVolVal'),musNowEl=document.getElementById('musNow');
 
-if(MUS)MUS.init({onTitle:t=>musNowEl.textContent=t});
+if(MUS)MUS.init({onTitle:t=>{if(musNowEl)musNowEl.textContent=t}});
 
-function syncMute(){const t=muted?'🔇':'🔊';muBtn.textContent=t;introMute.textContent=t;muteSw.checked=!muted}
+function syncMute(){const t=muted?'🔇':'🔊';if(muBtn)muBtn.textContent=t;if(introMute)introMute.textContent=t;if(muteSw)muteSw.checked=!muted}
 function applyGain(){if(MG&&AC)try{MG.gain.setTargetAtTime(muted?0:volume,AC.currentTime,.05)}catch(e){}}
-function setMute(m){muted=m;try{localStorage.setItem('raft_mute',m?'1':'0')}catch(e){}
- applyGain();syncMute();if(MUS)MUS.setMuted(m)}
+function setMute(m){muted=m;try{localStorage.setItem('raft_mute',m?'1':'0')}catch(e){}applyGain();syncMute();if(MUS)MUS.setMuted(m)}
 function setVolume(v){volume=clamp(v,0,1);volEl.value=Math.round(volume*100);
  volVal.textContent=Math.round(volume*100)+'%';
  try{localStorage.setItem('raft_vol',String(volume))}catch(e){}applyGain()}
@@ -34,12 +32,11 @@ muteSw.onchange=()=>{initAudio();setMute(!muteSw.checked)};
 volEl.oninput=()=>{initAudio();setVolume(parseInt(volEl.value,10)/100);if(muted&&volume>0)setMute(false)};
 stepVolEl.oninput=()=>{initAudio();setStepGain(parseInt(stepVolEl.value,10)/100);
  if(muted)setMute(false);sfx('squelch','wood',stepGain)};
-stereoSw.checked=stereo;
-stereoSw.onchange=()=>{stereo=stereoSw.checked;try{localStorage.setItem('raft_stereo',stereo?'1':'0')}catch(e){}};
 musicSw.onchange=()=>{if(MUS)MUS.setEnabled(musicSw.checked)};
 musVolEl.oninput=()=>{const v=parseInt(musVolEl.value,10)/100;
  musVolVal.textContent=Math.round(v*100)+'%';if(MUS)MUS.setVolume(v)};
-document.getElementById('musSkip').onclick=()=>{if(!MUS)return;initAudio();
+const musSkipBtn=document.getElementById('musSkip');
+if(musSkipBtn)musSkipBtn.onclick=()=>{if(!MUS)return;initAudio();
  if(!musicSw.checked){musicSw.checked=true;MUS.setEnabled(true)}MUS.next()};
 
 /* ---------- движок ---------- */
@@ -118,6 +115,91 @@ function onSound(d){
  const a=attOf(d.x,d.y);if(a<=.02)return;
  playSfx(d.n,d.k,(d.q==null?1:d.q)*a,panOf(d.x),'p'+d.id)}
 
+/* ---------- водный язык: неразборчивая речь и выкрики ----------
+   Каждый вариант процедурно собирает короткую «фразу» из булькающих
+   слогов и пузырей, поэтому два вызова никогда не звучат одинаково. */
+
+/* один «слог»: влажный шумовой щелчок + плывущая гласная с формантой */
+function wSyl(B,t,f0,dur,vol){
+ burst(t,.035,520+Math.random()*1100,1.6,vol*.55,'bandpass',null,B);
+ tone(f0,t+.015,dur,'triangle',vol,f0*(.55+Math.random()*.9),B);
+ tone(f0*2.1,t+.015,dur*.8,'sine',vol*.25,f0*1.4,B);
+}
+/* один «пузырь»: глухой бульк с нисходящим тоном */
+function wBub(B,t,f,vol){
+ burst(t,.05,f*2.2,1.3,vol,'lowpass',null,B);
+ tone(f*2.4,t,.05,'sine',vol*.7,f*.6,B);
+}
+
+const CALL_VARIANTS=[
+ // 0 · булькающая фраза
+ (B,t)=>{
+  let p=0;const n=3+(Math.random()*3|0);
+  for(let i=0;i<n;i++){
+   const f0=170+Math.random()*250,dur=.09+Math.random()*.1;
+   wBub(B,t+p,f0*.6,.22);
+   wSyl(B,t+p+.03,f0,dur,.4);
+   p+=dur+.07+Math.random()*.09;
+  }
+ },
+ // 1 · выкрик из глубины
+ (B,t)=>{
+  const f=300+Math.random()*260;
+  tone(f,t,.17,'sawtooth',.5,f*1.7,B);
+  burst(t,.1,1150,1.3,.36,'bandpass',null,B);
+  tone(f*.55,t+.05,.15,'triangle',.28,f*.3,B);
+  let p=.24;
+  for(let i=0;i<2;i++){
+   const f0=190+Math.random()*210;
+   wSyl(B,t+p,f0,.09,.38);
+   p+=.10+Math.random()*.06;
+  }
+ },
+ // 2 · быстрое бормотание
+ (B,t)=>{
+  let p=0;const n=5+(Math.random()*3|0);
+  for(let i=0;i<n;i++){
+   const f0=150+Math.random()*190,dur=.05+Math.random()*.05;
+   wSyl(B,t+p,f0,dur,.3);
+   p+=dur+.03+Math.random()*.045;
+  }
+ },
+ // 3 · чистое «буль-буль»
+ (B,t)=>{
+  let p=0;const n=4+(Math.random()*3|0);
+  for(let i=0;i<n;i++){
+   wBub(B,t+p,120+Math.random()*180,.3);
+   p+=.08+Math.random()*.06;
+  }
+  const f0=220+Math.random()*160;
+  wSyl(B,t+p,f0,.14,.42);
+ },
+ // 4 · вопросительное «буль?» вверх
+ (B,t)=>{
+  let p=0;const n=2+(Math.random()*2|0);
+  for(let i=0;i<n;i++){
+   const f0=200+Math.random()*190;
+   tone(f0,t+p,.08,'triangle',.38,f0*1.45,B);
+   burst(t+p,.04,720+Math.random()*820,1.6,.24,'bandpass',null,B);
+   p+=.09+Math.random()*.05;
+  }
+  const fl=260+Math.random()*200;
+  tone(fl,t+p,.17,'triangle',.44,fl*1.9,B);
+  burst(t+p,.05,920,1.5,.3,'bandpass',null,B);
+ }
+];
+
+let lastCallT=0;
+function funnyCall(){
+ const now=performance.now();
+ if(now-lastCallT<400)return;      // защита от спама
+ lastCallT=now;
+ const idx=Math.floor(Math.random()*CALL_VARIANTS.length);
+ sfxMe('call',idx+1,1);            // номер варианта едет по сети
+ if(typeof fx!=='undefined'&&typeof ME!=='undefined'){
+  fx.push({x:ME.x,y:ME.y-22,t:0,txt:'💬'});
+ }}
+
 /* ---------- библиотека эффектов ---------- */
 function playSfx(n,k,v,pan,src){
  if(!AC||muted||volume<=0||AC.state!=='running'||!(v>0))return;
@@ -126,11 +208,15 @@ function playSfx(n,k,v,pan,src){
   (n==='nibble'?.12:(n==='tear'?.08:(n==='swing'?.12:(n==='hammer'?.1:(n==='no'?.8:.06)))));
  if(lastS[key]&&t-lastS[key]<gate)return;lastS[key]=t;
  const B=voiceBus(pan,v);
+ if(n==='call'){
+  const num=(k!=null&&k>=1)?k:(1+Math.floor(Math.random()*CALL_VARIANTS.length));
+  CALL_VARIANTS[(num-1)%CALL_VARIANTS.length](B,t);
+  return}
  const T=(f,d,ty,vol,f2)=>tone(f,t,d,ty,vol,f2,B);
  const N=(d,fq,qq,vol,ty,f2,dl)=>burst(t+(dl||0),d,fq,qq,vol,ty,f2,B);
 
  if(n==='nibble'){N(.06,1400,1.6,.16,'bandpass',520);T(150,.06,'square',.1,90);return}
- if(n==='gulp'){T(120,.3,'sine',.24,52);N(.26,420,1,.2,'lowpass',160);tone(80,t+.12,.24,'triangle',.18,40,B);return}
+ if(n==='gulp'){T(120,.3,'sine',.24,52);N(.26,420,1,.2,'lowpass',160);tone(80,t+.12,.24,'triang le',.18,40,B);return}
  if(n==='spit'){T(420,.07,'sine',.2,120);N(.05,1800,1.1,.18,'bandpass',600);
   tone(700,t+.04,.16,'triangle',.1,1500,B);N(.14,2600,1.4,.1,'bandpass',900,.05);
   N(.09,700,1.2,.12,'lowpass',260,.16);return}

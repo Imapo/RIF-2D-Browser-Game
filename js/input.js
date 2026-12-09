@@ -4,10 +4,8 @@
    ============================================================ */
 'use strict';
 
-const DEF_BIND={up:['KeyW','ArrowUp'],down:['KeyS','ArrowDown'],left:['KeyA','ArrowLeft'],
- right:['KeyD','ArrowRight'],bag:['KeyB'],tear:['KeyG'],mute:['KeyM']};
-const BIND_LABEL={up:'Движение вверх',down:'Движение вниз',left:'Движение влево',
- right:'Движение вправо',bag:'Рюкзак и гардероб',tear:'Разорвать ткань (удерживать)',mute:'Звук: вкл / выкл'};
+const DEF_BIND={up:['KeyW','ArrowUp'],down:['KeyS','ArrowDown'],left:['KeyA','ArrowLeft'],right:['KeyD','ArrowRight'],bag:['KeyB'],tear:['KeyG'],mute:['KeyM'],call:['KeyR']};
+const BIND_LABEL={up:'Движение вверх',down:'Движение вниз',left:'Движение влево',right:'Движение вправо',bag:'Рюкзак и гардероб',tear:'Разорвать ткань (удерживать)',mute:'Звук: вкл / выкл',call:'Подозвать друга (смешной звук)'};
 
 function loadBinds(){
  try{const b=JSON.parse(localStorage.getItem('rif_binds')||'null');
@@ -70,10 +68,10 @@ addEventListener('keydown',e=>{
   if(!keyLocked){closeModal();closeShop();closeCtx();closePick();hold=null}
   if(tear)cancelTear();return}
  if(isAction(e.code,'mute')&&!e.ctrlKey&&!e.metaKey){initAudio();setMute(!muted);return}
+ if(isAction(e.code,'call')&&!e.repeat&&!e.ctrlKey&&!e.metaKey){if(mode==='play'){initAudio();funnyCall()}return}
  if(mode!=='play'||ME.eaten||ME.dead)return;
  if(isAction(e.code,'bag')&&!e.repeat&&!e.ctrlKey&&!e.metaKey){if(INV&&INV.isReady())INV.toggle();return}
  if(isAction(e.code,'tear')&&!e.repeat&&!tear)beginTearByG();
- if((e.ctrlKey||e.metaKey)&&['KeyS','KeyW','KeyD','KeyA','KeyP','KeyF'].includes(e.code))e.preventDefault();
  if(e.code.startsWith('Arrow')||e.code==='Space')e.preventDefault()},true);
 addEventListener('keyup',e=>{keys[e.code]=0;
  if(isAction(e.code,'tear')&&tear&&tear.hold)cancelTear()});
