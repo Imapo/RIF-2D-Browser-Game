@@ -131,7 +131,7 @@ function onSound(d){
       скрытый <audio>: играем отрывок seek'ом (без панорамы);
    3) ничего не вышло → синтез «водного языка».
    Конец каждого кусочка плавно глушится за CALL_FADE секунд. */
-const CALL_FILE='call.mp3';   /* имя файла озвучки */
+const CALL_FILE='sfx/call.mp3';   /* имя файла озвучки */
 const CALL_FADE=0.1;          /* затухание хвоста, сек */
 let callBuf=null,callBufState='none',callEl=null,callWarned=false;
 function callElement(){
