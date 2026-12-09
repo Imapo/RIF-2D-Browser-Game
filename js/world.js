@@ -2,10 +2,17 @@
    RIF — мир: КАЛЬМАР-ЗАГАДКА, слышащий шаги плота.
    СЕТЬ (гость): буфер снапшотов из массива k + интерполяция/
    экстраполяция + покадровое сглаживание. Хост авторитетен.
-   FIX v2: дискретные состояния (st/victim/eatId/ext/slack в
-   feel/grab/maw/eat) берутся из последнего снапшота без
-   сглаживания; gp тянется мгновенно (dt*60); eatId/chew/swallow
-   синхронизируются; спавн выплюнутых вещей — через we:spit.
+
+   ПОВЕДЕНИЕ v3:
+   • СКУКА: если рядом тихо (нет пловцов, шум стих) — тварь
+     теряет интерес и уходит на дно на 10–30 с.
+   • КОПЬЯ: отогнали — исчезает на 1–3 минуты и возвращается
+     издалека, а не под плотом.
+   • ПОЕЛ: сытая уходит на 10–60 с.
+   • УРОН у пасти ×3 (3–15 HP за укус).
+   • ПОСЛЕ ПОЕДАНИЯ: сначала выплёвывает ВСЁ, затем фаза
+     «sated» 4–6.5 с — видно последний плевок и погружение,
+     и только потом жертва собирается на плоту.
    ============================================================ */
 (function(){
 'use strict';
@@ -14,17 +21,28 @@ const TENT_HP=50,SPEAR_DMG=10,BITE_CD=.5,MAW_R=46,GRAB_R=26,MELEE=140,MAX_TENT_L
 const HEAR_R=620,SRC_R=340,HEAR_ON=.5,HEAR_OFF=.16,HEAR_GRACE=1.2;
 const INTERP=0.15;
 const CHEW_TIME=2.4,EAT_MIN=5,EAT_MAX=7,SPIT_BREAK=.35;
+/* урон у пасти: было 1–5, стало втрое больше */
+const BITE_MIN=3,BITE_MAX=15;
+/* паузы отсутствия (секунды после того, как тварь скрылась) */
+const BY_BORED=[10,30],BY_SCARED=[60,180],BY_FED=[10,60],BY_RAID=[10,30];
+/* сколько тишины нужно, чтобы заскучать */
+const BORED_MIN=18,BORED_MAX=34;
+/* сколько видно погружение после последнего плевка */
+const SATED_MIN=4,SATED_MAX=6.5;
+const NEAR_SW=620;
+
 let D=null,ready=false,diff='normal',ui=null,styleDone=false;
 try{const v=localStorage.getItem('rif_threat');if(['calm','normal','storm'].includes(v))diff=v}catch(e){}
-let kr=null,cdHidden=5,hits=[],hitSeq=0,lastHit=0,pushes=[],pushSeq=0;
+let kr=null,cdHidden=5,farSpawn=false,hits=[],hitSeq=0,lastHit=0,pushes=[],pushSeq=0;
 let parts=[],shakeReq=0,pin=null;
 let ambientHeat=0,ambientX=0,ambientY=0,noiseFlash=0,earshot=0;
 let GT=0,clockOff=null,buf=[],lastVX=0,lastVY=0,lastVA=0;
-let eatings=[];
+
 const hs=(a,b)=>{const h=Math.sin(a*127.1+b*311.7)*43758.5453;return h-Math.floor(h)};
 const dist=(a,b,c,d)=>Math.hypot(a-c,b-d);
 const clamp=(v,a,b)=>v<a?a:v>b?b:v;
 const lerp=(a,b,t)=>a+(b-a)*t;
+const rng=(r)=>r[0]+Math.random()*(r[1]-r[0]);
 function mix(a,b,t){const p=h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16)),A=p(a),B=p(b);
  return 'rgb('+A.map((v,i)=>Math.round(v+(B[i]-v)*t)).join(',')+')'}
 const ARMA=(()=>{const o=[];for(let i=0;i<10;i++)o.push(mix('#8a3a58','#200c1a',i/9));return o})();
@@ -35,6 +53,7 @@ const armLenOf=si=>ARMBASE.map((v,i)=>v*(0.88+hs(si,i*7+3)*0.24));
 function aggr(){const b={calm:.6,normal:1,storm:1.45}[diff]||1;return b*(.4+.6*Math.min(1,(D.got()||0)/110))}
 const enraged=()=>aggr()>1.15;
 const threshold=()=>diff==='storm'?2:diff==='calm'?8:4;
+
 function burst(x,y,col,n,sp,life){for(let i=0;i<n;i++){const a=Math.random()*TAU,v=sp*(.35+Math.random());
  parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,l:life*(.6+Math.random()*.7),m:life,c:col,s:1.2+Math.random()*2.4})}}
 function inkAt(x,y,n,sp){for(let i=0;i<n;i++){const a=Math.random()*TAU,v=(sp||26)*(.2+Math.random());
@@ -46,6 +65,7 @@ function tickParts(dt){for(let i=parts.length-1;i>=0;i--){const p=parts[i];
  if(parts.length>340)parts.splice(0,parts.length-340)}
 const attackable=st=>st==='windup'||st==='feel'||st==='grab'||st==='maw';
 function emitWe(o){if(D.net.on()&&D.net.host())D.net.send('we',o)}
+
 function cub(p0,p1,p2,p3,n,out){for(let i=1;i<=n;i++){const t=i/n,u=1-t;
  out.push([u*u*u*p0[0]+3*u*u*t*p1[0]+3*u*t*t*p2[0]+t*t*t*p3[0],
   u*u*u*p0[1]+3*u*u*t*p1[1]+3*u*t*t*p2[1]+t*t*t*p3[1]])}}
@@ -105,6 +125,7 @@ function tentacleNear(wx,wy){
  return best;
 }
 const feelReveal=(s,k)=>clamp(Math.max(s.reveal||0,k===s.fk?(s.frv||0):0),0,1);
+
 function noise(x,y,amt){
  if(!ready||!(amt>0))return;
  const onRaftSrc=D.tiles().has(Math.round(x/D.TS)+','+Math.round(y/D.TS));
@@ -119,22 +140,24 @@ function noise(x,y,amt){
  if(dR>HEAR_R)return;
  const fall=.55+.45*(1-dR/HEAR_R);
  s.heat=clamp((s.heat||0)+amt*srcW*fall*2.6,0,1.6);
- s.hx0=x;s.hy0=y;s.alert=1;s.cool=0;
+ s.hx0=x;s.hy0=y;s.alert=1;s.cool=0;s.bored=0;
 }
 function swimmers(){return D.players().filter(p=>p.sw&&!p.eaten&&!p.dead)}
 function nearestSwimmer(){let b=null,bd=1e9;for(const p of swimmers()){const d=dist(kr.x,kr.y,p.x,p.y);if(d<bd){bd=d;b=p}}return b}
 function aggro(){
  const s=kr,st=s.st;if(st==='grab'||st==='maw'||st==='eat'||st==='retreat'||(s.noAgro||0)>0)return;
- if(s.mode==='hunt'&&st!=='roam'){const q=D.pById(s.target);if(q&&q.sw&&!q.eaten)return}
+ if(s.mode==='hunt'&&st!=='roam'){const q=D.pById(s.target);if(q&&q.sw&&!q.eaten&&!q.dead)return}
  const p=nearestSwimmer();if(!p)return;
- s.agro=true;
+ s.agro=true;s.bored=0;
  if(st==='feel'){s.mode='hunt';s.target=p.id;s.tries=0;s.ph='back';D.sfx('warn');return}
  startHunt(p);
 }
 function spawnKraken(){
  const a=Math.random()*TAU;
+ const R=farSpawn?900+Math.random()*130:520+Math.random()*170;
+ farSpawn=false;
  const si=(Math.random()*2147483647)|0;
- kr={x:Math.cos(a)*520,y:Math.sin(a)*520,a,vx:0,vy:0,nx:0,ny:0,na:a,ntx:0,nty:0,
+ kr={x:Math.cos(a)*R,y:Math.sin(a)*R,a,vx:0,vy:0,nx:0,ny:0,na:a,ntx:0,nty:0,
   st:'roam',cd:4+Math.random()*3,hp:TENT_HP,t:0,vis:0,sub:1,jet:0,pt:0,reveal:0,frv:0,
   z:.6,zT:.5,zW:5+Math.random()*6,heat:0,cool:0,hx0:0,hy0:0,
   raftCd:0,alert:0,
@@ -142,7 +165,8 @@ function spawnKraken(){
   wd:Math.random()<.5?1:-1,mode:'tile',tile:null,tries:0,attacks:0,maxAtk:2+(Math.random()*2|0),notice:0,
   conv:.1,angTip:a,target:null,victim:null,biteT:0,rd:0,gp:null,dragging:false,tipV:140,crawls:0,pt2:0,noAgro:0,
   blinkLeft:2+Math.random()*4,blinking:false,twT:1+Math.random()*3,tw:0,breath:Math.random()*9,hurt:0,
-  eatT:0,eatDur:0,eatList:[],eatIdx:0,eatNext:0,chew:0,swallow:0,eatId:null,
+  eatT:0,eatDur:0,eatList:[],eatIdx:0,eatNext:0,chew:0,swallow:0,eatId:null,sated:0,satedT:0,
+  bored:0,boredMax:BORED_MIN+Math.random()*(BORED_MAX-BORED_MIN),bye:0,
   seedInt:si,armLen:armLenOf(si)};
  kr.nx=kr.x;kr.ny=kr.y;const i=idleTip(kr,0,0);kr.tx=kr.ntx=i.x;kr.ty=kr.nty=i.y;
  inkAt(kr.x,kr.y,6,20);
@@ -169,21 +193,31 @@ function finTo(s,gx,gy,spd,dt,fc){
  s.a=turnTo(s.a,fc?Math.atan2(fc.y-s.y,fc.x-s.x):Math.atan2(dy,dx),1.9*dt);integrate(s,dt,.6);
 }
 function newWay(s){
+ /* иногда уходит патрулировать далеко — не висит вечно под плотом */
  if(Math.random()<.34){
-  const ang=Math.atan2(s.y,s.x)+(Math.random()-.5)*1.1,r=250+Math.random()*130;
+  const ang=Math.atan2(s.y,s.x)+(Math.random()-.5)*1.1,r=600+Math.random()*230;
   s.wx=Math.cos(ang)*r;s.wy=Math.sin(ang)*r;
  }else{
-  const ang=Math.atan2(s.y,s.x)+s.wd*(.6+Math.random()*.8),r=300+Math.random()*220;
+  const ang=Math.atan2(s.y,s.x)+s.wd*(.6+Math.random()*.8),r=300+Math.random()*260;
   s.wx=Math.cos(ang)*r;s.wy=Math.sin(ang)*r;
  }
  if(Math.random()<.3)s.wd=-s.wd;
 }
 function toRoam(cd){const s=kr;s.agro=false;s.st='roam';s.cd=cd;s.t=0;s.wx=null;s.notice=0;s.ph=null;s.ext=0;s.mode='tile';s.cool=0}
+/* универсальный уход на глубину с заданной паузой отсутствия */
+function depart(range,msg,rd){
+ const s=kr;if(!s)return;
+ release(false);
+ s.st='retreat';s.t=0;s.ph=null;s.heat=0;s.bored=0;s.dragging=false;
+ s.rd=rd||(7+Math.random()*4);
+ s.bye=rng(range);
+ s.noAgro=4;s.raftCd=Math.max(s.raftCd||0,20);
+ inkAt(s.x,s.y,10,40);
+ if(msg){D.toast(msg);emitWe({e:'lose'})}
+}
 function loseInterest(){
- const s=kr;s.heat=0;s.cool=0;s.raftCd=6+Math.random()*6;s.noAgro=2;
- toRoam(6+Math.random()*4);
- D.toast('🦑 Кальмар потерял интерес и уплывает');
- emitWe({e:'lose'});
+ const s=kr;s.heat=0;s.cool=0;
+ depart(BY_BORED,'🦑 Кальмар потерял интерес и уходит на глубину');
 }
 function retract(){const s=kr;s.st='feel';s.ph='back';s.ext=1;s.t=0}
 function perimeter(){const S=D.tiles(),o=[];for(const k of S){const[a,b]=k.split(',').map(Number);
@@ -198,11 +232,11 @@ function startRaftAttack(){
   const q=d[0]*(s.x-a*T)+d[1]*(s.y-b*T);if(q>bd){bd=q;nd=d}}
  s.tile=k;s.ax=a*T;s.ay=b*T;s.sx=s.ax+nd[0]*(T/2+96);s.sy=s.ay+nd[1]*(T/2+96);
  s.mode='tile';s.st='approach';s.t=0;s.tries=0;s.cool=0;s.crawls=(Math.random()*2)|0;
- s.tw=1;
+ s.tw=1;s.bored=0;
  D.sfx('warn');D.toast('🦑 Он услышал шаги и идёт к плоту!');
  emitWe({e:'warn',k:'raft'});
 }
-function startHunt(p){const s=kr;s.target=p.id;s.mode='hunt';s.st='approach';s.t=0;s.tries=0;s.cool=0;
+function startHunt(p){const s=kr;s.target=p.id;s.mode='hunt';s.st='approach';s.t=0;s.tries=0;s.cool=0;s.bored=0;
  D.sfx('warn');emitWe({e:'warn',k:'hunt'})}
 function launch(){
  const s=kr,t=GT,tip=idleTip(s,s.fk,t);s.tx=tip.x;s.ty=tip.y;s.ext=1;s.st='feel';s.ph='out';s.t=0;s.slack=.2;
@@ -221,29 +255,31 @@ function nextTile(){const S=D.tiles(),T=D.TS,[a,b]=kr.tile.split(',').map(Number
 function grabCheck(){const s=kr;let best=null,bd=1e9;
  for(const p of D.players()){
   if(p.eaten||p.dead||(p.immune||0)>0)continue;
-  const d=dist(p.x,p.y,s.tx,s.ty);
-  if(d<GRAB_R+(p.sw?10:0)&&d<bd){bd=d;best=p}}
+  const d=dist(p.x,p.y,s.tx,s.ty);if(d<GRAB_R+(p.sw?10:0)&&d<bd){bd=d;best=p}}
  return best}
 function finishFeel(){
  const s=kr;s.ext=0;s.ph=null;
  if(s.mode==='hunt'){s.tries++;const p=D.pById(s.target);
-  if(p&&p.sw&&s.tries<3&&(s.agro||dist(p.x,p.y,s.x,s.y)<300)){s.st='approach';s.t=0;return}
+  if(p&&p.sw&&!p.dead&&s.tries<3&&(s.agro||dist(p.x,p.y,s.x,s.y)<300)){s.st='approach';s.t=0;return}
   toRoam(7+Math.random()*4);s.noAgro=6;return}
  s.attacks++;s.heat=0;s.raftCd=14+Math.random()*10;
- if(s.attacks>=s.maxAtk){s.st='retreat';s.rd=15+Math.random()*7;s.t=0;return}
+ /* набег закончен — уходит на дно помучить кого-нибудь другого */
+ if(s.attacks>=s.maxAtk){depart(BY_RAID,null,7+Math.random()*4);return}
  toRoam(7+Math.random()*5);
 }
 function release(scared){
  const s=kr;if(!s||!s.victim)return;
  const v=D.pById(s.victim);
- if(v&&!v.eaten){const dx=v.x-s.x,dy=v.y-s.y,d=Math.hypot(dx,dy)||1,k=scared?260:130,kx=dx/d*k,ky=dy/d*k;
+ if(v&&!v.eaten&&!v.dead){const dx=v.x-s.x,dy=v.y-s.y,d=Math.hypot(dx,dy)||1,k=scared?260:130,kx=dx/d*k,ky=dy/d*k;
   if(v.id===D.me().id)D.knock(v.id,kx,ky);else pushes.push([++pushSeq,v.id,Math.round(kx),Math.round(ky)]);
   burst(v.x,v.y,'#dff2fb',14,140,.6)}
  s.victim=null;s.gp=null;s.dragging=false;
 }
 function scare(){
  release(true);const s=kr;if(!s)return;
- s.st='retreat';s.rd=17+Math.random()*7;s.t=0;s.ph=null;s.heat=0;s.raftCd=26+Math.random()*14;
+ s.st='retreat';s.rd=9+Math.random()*5;s.t=0;s.ph=null;s.heat=0;s.bored=0;
+ s.bye=rng(BY_SCARED);                 /* 1–3 минуты покоя */
+ s.raftCd=40+Math.random()*20;s.noAgro=8;
  inkAt(s.x,s.y,14,48);
  D.sfx('warn');D.toast('🦑 Тварь отступает и растворяется в глубине!');
  emitWe({e:'scare'});
@@ -257,7 +293,7 @@ function damageKr(amount,hx,hy){
 }
 function startGrab(p){
  const s=kr;s.st='grab';s.victim=p.id;s.t=0;s.biteT=BITE_CD;s.dragging=!p.sw;s.ext=1;s.slack=0;s.ph=null;s.tw=1;
- s.reveal=0;s.heat=0;s.gp=[p.id,p.x,p.y];
+ s.reveal=0;s.heat=0;s.bored=0;s.gp=[p.id,p.x,p.y];
  inkAt(p.x,p.y,10,44);shakeReq=11;D.sfx('warn');
  if(p.id===D.me().id)D.toast('🦑 КАЛЬМАР! Он схватил тебя — бей копьём!');
  else D.toast('🦑 Кальмар вырвался из глубины и схватил '+((p.name||'друга'))+'!');
@@ -270,17 +306,17 @@ function startEating(v){
  s.st='eat';s.eatT=0;s.eatDur=EAT_MIN+Math.random()*(EAT_MAX-EAT_MIN);
  s.eatList=list;s.eatIdx=0;s.chew=1;s.swallow=1;
  s.eatNext=CHEW_TIME+.35;
+ s.sated=0;s.satedT=0;
  s.ext=0;s.slack=.42;s.ph=null;s.dragging=false;s.gp=null;
- s.heat=0;s.reveal=1;
+ s.heat=0;s.reveal=1;s.bored=0;
  const id=v.id;
  s.eatId=id;s.victim=null;
- if(D.setEaten)D.setEaten(id,true,s.eatDur);
- eatings.push({id,t:s.eatDur});
+ if(D.setEaten)D.setEaten(id,true,s.eatDur+SATED_MAX);
  shakeReq=13;D.sfx('gulp');
  inkAt(v.x,v.y,12,50);
  if(id===D.me().id)D.toast('🦑 Кальмар проглотил тебя…');
  else D.toast('🦑 Кальмар проглотил '+((v.name||'друга'))+'!');
- emitWe({e:'eat',v:id,dur:s.eatDur});
+ emitWe({e:'eat',v:id,dur:s.eatDur+SATED_MAX});
 }
 function spitOne(){
  const s=kr,M=mouthOf(s);
@@ -297,6 +333,7 @@ function spitOne(){
  emitWe({e:'spit',x:Math.round(M.x),y:Math.round(M.y),k:it.k,b:broken?1:0,
   vx:Math.round(vx),vy:Math.round(vy),w:it.w||null});
 }
+/* вызывается ТОЛЬКО после фазы «sated»: жертва собирается на плоту */
 function finishEating(){
  const s=kr;
  while(s.eatIdx<s.eatList.length)spitOne();
@@ -306,11 +343,12 @@ function finishEating(){
   if(D.respawnEaten)D.respawnEaten(id);
   emitWe({e:'done',v:id});
  }
- s.eatId=null;s.eatList=[];s.eatIdx=0;s.swallow=0;
- s.st='retreat';s.rd=16+Math.random()*8;s.t=0;s.ph=null;s.heat=0;
+ s.eatId=null;s.eatList=[];s.eatIdx=0;s.swallow=0;s.sated=0;s.satedT=0;
+ s.st='retreat';s.rd=8+Math.random()*5;s.t=0;s.ph=null;s.heat=0;s.bored=0;
+ s.bye=rng(BY_FED);                    /* сытая: 10–60 с */
  s.raftCd=30+Math.random()*16;s.noAgro=12;
  inkAt(s.x,s.y,12,44);
- D.toast('🦑 Тварь насытилась и уходит. Лови свои вещи!');
+ D.toast('🦑 Тварь уходит на глубину. Лови свои вещи!');
 }
 /* держит ли тварь этого игрока (мёртвых не держим) */
 function holds(id){
@@ -320,25 +358,13 @@ function holds(id){
  const v=D.pById(id);
  return !(v&&v.dead);
 }
-function playerDied(id){
- if(!kr||!id)return false;
- const v=D.pById(id);if(!v||v.eaten)return false;
- const mine=kr.victim===id||kr.eatId===id;
- if(!mine&&kr.st!=='maw'&&kr.st!=='grab')return false;
- if(!mine)return false;
- if(kr.st==='eat'&&kr.eatId===id)return true;
- kr.eatId=id;startEating(v);return true;
-}
-/* ХОСТ: вызывается каждый кадр ДО krakenTick.
-   Жертва с нулём HP → сразу поедание (приоритет кальмара),
-   жертва в сцене своей смерти → отпустить, не таскать труп. */
+/* ХОСТ: каждый кадр ДО krakenTick — нулевой HP в пасти → поедание */
 function dropDead(){
  if(!kr||!kr.victim)return;
  const v=D.pById(kr.victim);if(!v||v.eaten)return;
  if(v.hp<=0&&!v.dead){kr.eatId=v.id;startEating(v);return}
  if(v.dead){release(false);retract()}
 }
-
 function playerDied(id){
  if(!kr||!id)return false;
  const v=D.pById(id);if(!v||v.eaten||v.dead)return false;
@@ -355,25 +381,26 @@ function cosmeticTick(s,dt){
  s.tw=Math.max(0,(s.tw||0)-dt*4.2);
  s.hurt=Math.max(0,(s.hurt||0)-dt*1.5);
  s.alert=Math.max(0,(s.alert||0)-dt*1.4);
- if(s.st==='eat'){
+ if(s.st==='eat'&&!s.sated){
   s.chew=Math.max(s.chew||0,.35+.35*Math.abs(Math.sin((s.eatT||0)*5.2)));
  }else s.chew=Math.max(0,(s.chew||0)-dt*3.4);
- s.swallow=Math.max(0,(s.swallow||0)-dt*(s.st==='eat'?.12:.5));
+ s.swallow=Math.max(0,(s.swallow||0)-dt*(s.st==='eat'&&!s.sated?.12:.5));
  s.breath=(s.breath||0)+dt*(.85+.55*aggr());
 }
 function depthTick(s,dt){
  s.zW=(s.zW==null?5:s.zW)-dt;
  if(s.zW<=0){s.zW=5+Math.random()*8;s.zT=.22+Math.random()*.72}
- let target;
+ let target,rate=.7;
  switch(s.st){
   case 'roam':target=s.zT==null?.6:s.zT;break;
   case 'approach':target=.34;break;
   case 'windup':target=.26;break;
   case 'feel':target=.2;break;
-  case 'grab':case 'maw':case 'eat':target=0;break;
+  case 'grab':case 'maw':target=0;rate=3.2;break;
+  case 'eat':target=s.sated?1:0;rate=s.sated?.55:3.2;break;
   default:target=1;
  }
- s.z=(s.z==null?.7:s.z)+(target-(s.z||0))*Math.min(1,dt*(s.st==='grab'||s.st==='maw'||s.st==='eat'?3.2:.7));
+ s.z=(s.z==null?.7:s.z)+(target-(s.z||0))*Math.min(1,dt*rate);
 }
 function visTick(s,dt,full){
  const dR=Math.hypot(s.x,s.y);let sub=1,vt=.9;
@@ -381,14 +408,15 @@ function visTick(s,dt,full){
   case 'roam':vt=clamp(1.3-(dR-260)/430,.6,1);break;
   case 'approach':sub=.8;vt=1;break;
   case 'windup':case 'feel':sub=.6;vt=1;break;
-  case 'grab':case 'maw':case 'eat':sub=0;vt=1;break;
+  case 'grab':case 'maw':sub=0;vt=1;break;
+  case 'eat':if(s.sated){sub=.85;vt=.5}else{sub=0;vt=1}break;
   default:vt=clamp((1060-dR)/300,0,.6);
  }
  s.vis+=(vt-s.vis)*Math.min(1,dt*1.6);s.sub+=(sub-s.sub)*Math.min(1,dt*1.4);
- const cT=({grab:.7,maw:.75,eat:.8,feel:.3,windup:.25})[s.st]||.08;
+ const cT=(s.st==='eat'&&s.sated)?.25:(({grab:.7,maw:.75,eat:.8,feel:.3,windup:.25})[s.st]||.08);
  s.conv+=(Math.max(cT,.55*s.jet)-s.conv)*Math.min(1,dt*4);
  s.angTip=(s.jet>.2||s.ext<.02)?s.a:Math.atan2(s.ty-s.y,s.tx-s.x);
- const rt=(s.st==='grab'||s.st==='maw'||s.st==='eat')?1:0;
+ const rt=(s.st==='grab'||s.st==='maw'||(s.st==='eat'&&!s.sated))?1:0;
  s.reveal=(s.reveal||0)+(rt-(s.reveal||0))*Math.min(1,dt*(rt>(s.reveal||0)?4.6:1.5));
  if(s.reveal<.002)s.reveal=0;
  const onDeck=s.ext>.12&&s.st==='feel'&&(s.ph==='touch'||s.ph==='crawl'||D.solid(s.tx,s.ty));
@@ -410,7 +438,8 @@ function pushBufK(k,tms){
   st:k[3],ph:k[11]||null,mode:k[15]||'tile',fk:k[10]|0,
   bl:!!k[16],dr:!!k[14],vic:k[8]||'',hp:k[4],
   chew:(k[26]!=null?k[26]:0)/100,swallow:(k[27]!=null?k[27]:0)/100,
-  eatId:k[28]||''};
+  eatId:k[28]||'',sat:!!k[29],
+  eatT:(k[30]!=null?k[30]:0)/10,eatDur:(k[31]!=null?k[31]:60)/10,satT:(k[32]!=null?k[32]:0)/10};
  if(buf.length){const p=buf[buf.length-1],ddt=Math.max(1e-3,q.t-p.t);
   lastVX=(q.x-p.x)/ddt;lastVY=(q.y-p.y)/ddt;lastVA=angDiff(p.a,q.a)/ddt;
   const mv=Math.hypot(lastVX,lastVY);if(mv>420){lastVX*=420/mv;lastVY*=420/mv}
@@ -427,9 +456,11 @@ function mixSnap(a,b,f){
  o.reveal=lerp(a.reveal,b.reveal,f);o.frv=lerp(a.frv,b.frv,f);o.tw=lerp(a.tw,b.tw,f);
  o.hurt=lerp(a.hurt,b.hurt,f);o.breath=lerp(a.breath,b.breath,f);o.biteT=lerp(a.biteT,b.biteT,f);
  o.chew=lerp(a.chew||0,b.chew||0,f);o.swallow=lerp(a.swallow||0,b.swallow||0,f);
+ o.eatT=lerp(a.eatT||0,b.eatT||0,f);o.eatDur=lerp(a.eatDur||6,b.eatDur||6,f);
+ o.satT=lerp(a.satT||0,b.satT||0,f);
  const d=f<.5?a:b;
  o.st=d.st;o.ph=d.ph;o.mode=d.mode;o.fk=d.fk;o.bl=d.bl;o.dr=d.dr;o.vic=d.vic;o.hp=d.hp;
- o.eatId=d.eatId||'';
+ o.eatId=d.eatId||'';o.sat=d.sat;
  return o;
 }
 function extrap(s,dtE){
@@ -451,8 +482,14 @@ function krakenTick(dt){
  const A=aggr(),sws=swimmers(),t=GT;
  ambientHeat=Math.max(0,ambientHeat-dt*.16);
  noiseFlash=Math.max(0,noiseFlash-dt*2.2);
- for(let i=eatings.length-1;i>=0;i--){eatings[i].t-=dt;if(eatings[i].t<=0)eatings.splice(i,1)}
- if(!kr){earshot=0;if((D.got()||0)>=threshold()){cdHidden-=dt*(sws.length?1.8:1);if(cdHidden<=0)spawnKraken()}return}
+ if(!kr){
+  earshot=0;
+  if((D.got()||0)>=threshold()){
+   cdHidden-=dt;                       /* без ускорения: паузы честные */
+   if(cdHidden<=0)spawnKraken();
+  }
+  return;
+ }
  const s=kr;s.t+=dt;s.jet=Math.max(0,s.jet-dt*1.7);s.noAgro=Math.max(0,(s.noAgro||0)-dt);
  s.raftCd=Math.max(0,(s.raftCd||0)-dt);
  s.heat=Math.max(0,(s.heat||0)-dt*.22);
@@ -463,9 +500,15 @@ function krakenTick(dt){
   case 'roam':{
    if(s.wx==null||dist(s.x,s.y,s.wx,s.wy)<70||s.t>12){newWay(s);s.t=0}
    jetTo(s,s.wx,s.wy,95,dt);s.cd-=dt;
-   let seen=null,sd=1e9;for(const p of sws){const d=dist(s.x,s.y,p.x,p.y);if(d<sd){sd=d;seen=p}}
+   let seen=null,sd=1e9,nearSw=false;
+   for(const p of sws){const d=dist(s.x,s.y,p.x,p.y);if(d<NEAR_SW)nearSw=true;if(d<sd){sd=d;seen=p}}
    if(seen&&sd<340){s.notice+=dt;if(s.notice>1.4){startHunt(seen);break}}else s.notice=Math.max(0,s.notice-dt*.5);
    if(s.heat>=HEAR_ON&&s.raftCd<=0){startRaftAttack();break}
+   /* СКУКА: тихо и никого рядом — сваливает на дно по своим делам */
+   const quiet=!nearSw&&(s.heat||0)<HEAR_OFF&&(s.notice||0)<=0;
+   s.bored=quiet?(s.bored||0)+dt:Math.max(0,(s.bored||0)-dt*2);
+   if(s.bored>=(s.boredMax||BORED_MAX)){
+    depart(BY_BORED,'🦑 Кальмару стало скучно — уходит на глубину');break}
    if(s.cd<=0){
     if(sws.length&&Math.random()<.6)startHunt(sws[(Math.random()*sws.length)|0]);
     else s.cd=3+Math.random()*3;
@@ -474,7 +517,8 @@ function krakenTick(dt){
   case 'approach':{
    if(s.mode==='tile'&&s.cool>HEAR_GRACE){loseInterest();break}
    let gx,gy,fc;
-   if(s.mode==='hunt'){let p=D.pById(s.target);if(!p||!p.sw||p.eaten){p=nearestSwimmer();if(!p){toRoam(6);break}s.target=p.id}
+   if(s.mode==='hunt'){let p=D.pById(s.target);
+    if(!p||!p.sw||p.eaten||p.dead){p=nearestSwimmer();if(!p){toRoam(6);break}s.target=p.id}
     const d=dist(p.x,p.y,s.x,s.y)||1;gx=p.x+(s.x-p.x)/d*HUNT_STAND;gy=p.y+(s.y-p.y)/d*HUNT_STAND;fc=p}
    else{gx=s.sx;gy=s.sy;fc={x:s.ax,y:s.ay}}
    finTo(s,gx,gy,s.mode==='hunt'?100:82,dt,fc);
@@ -485,7 +529,7 @@ function krakenTick(dt){
   case 'windup':{
    if(s.mode==='tile'&&s.cool>HEAR_GRACE){loseInterest();break}
    const f=s.mode==='hunt'?D.pById(s.target):{x:s.ax,y:s.ay};
-   if(!f||(s.mode==='hunt'&&(!f.sw||f.eaten))){toRoam(6);break}
+   if(!f||(s.mode==='hunt'&&(!f.sw||f.eaten||f.dead))){toRoam(6);break}
    s.a=turnTo(s.a,Math.atan2(f.y-s.y,f.x-s.x),2.4*dt);integrate(s,dt,3);
    if(s.t>=(s.mode==='hunt'?.55:.95))launch();
    break}
@@ -509,7 +553,8 @@ function krakenTick(dt){
    break}
   case 'grab':{
    const v=D.pById(s.victim);
-   if(!v||v.eaten){release(false);retract();break}
+   if(!v||v.eaten||v.dead){release(false);retract();break}
+   if(v.hp<=0){s.eatId=v.id;startEating(v);break}
    s.ext=1;s.slack=0;moveTip(s,v,420,dt);
    const M=mouthOf(s),dx=M.x-v.x,dy=M.y-v.y,d=Math.hypot(dx,dy)||1,
    pull=enraged()?72:58,o=Math.hypot(s.x,s.y)||1,k=Math.min(1,dt*2);
@@ -522,14 +567,15 @@ function krakenTick(dt){
    break}
   case 'maw':{
    const v=D.pById(s.victim);
-   if(!v||v.eaten){release(false);retract();break}
+   if(!v||v.eaten||v.dead){release(false);retract();break}
+   if(v.hp<=0){s.eatId=v.id;startEating(v);break}
    s.ext=1;s.slack=0;moveTip(s,v,420,dt);const M=mouthOf(s);
    const k=Math.min(1,dt*3);v.x+=(M.x-v.x)*k;v.y+=(M.y-v.y)*k;v.vx=0;v.vy=0;
    s.gp=[v.id,v.x,v.y];
    integrate(s,dt,2);s.biteT-=dt;
    if(s.biteT<=0){
     s.biteT=BITE_CD+Math.random()*.25;
-    const dmg=1+(Math.random()*5|0);
+    const dmg=BITE_MIN+(Math.random()*(BITE_MAX-BITE_MIN+1)|0);
     hits.push([++hitSeq,v.id,dmg,0,0]);if(hits.length>16)hits.shift();
     if(v.id===D.me().id)D.hurt(dmg,0,0);
     s.chew=1;s.tw=Math.max(s.tw,.5);
@@ -543,22 +589,42 @@ function krakenTick(dt){
    const i0=idleTip(s,s.fk,t,6);
    s.tx+=(i0.x-s.tx)*Math.min(1,dt*3);
    s.ty+=(i0.y-s.ty)*Math.min(1,dt*3);
-   s.slack=lerp(s.slack,.5,dt*2);
-   integrate(s,dt,2.4);
-   s.eatNext-=dt;
-   if(s.eatNext<=0&&s.eatIdx<s.eatList.length){
-    spitOne();
-    const left=Math.max(1,s.eatList.length-s.eatIdx);
-    const room=Math.max(.6,s.eatDur-s.eatT-.5);
-    s.eatNext=clamp(room/left,.42,1.15);
+   s.slack=lerp(s.slack,s.sated?.6:.5,dt*2);
+   if(!s.sated){
+    integrate(s,dt,2.4);
+    s.eatNext-=dt;
+    if(s.eatNext<=0&&s.eatIdx<s.eatList.length){
+     spitOne();
+     const left=Math.max(1,s.eatList.length-s.eatIdx);
+     const room=Math.max(.6,s.eatDur-s.eatT-.5);
+     s.eatNext=clamp(room/left,.42,1.15);
+    }
+    /* всё выплюнуто и 최소 прожевано → фаза погружения */
+    if(s.eatIdx>=s.eatList.length&&s.eatT>=Math.min(s.eatDur,CHEW_TIME+.6)){
+     s.sated=1;s.satedT=rng([SATED_MIN,SATED_MAX]);s.chew=.5;
+     D.toast('🦑 Тварь насытилась и уходит на глубину…');
+     emitWe({e:'sated',v:s.eatId,dur:s.satedT});
+    }
+   }else{
+    /* сытая: медленно отваливает от плота и тонет — это видно игроку */
+    const d=Math.hypot(s.x,s.y)||1,k=Math.min(1,dt*1.2);
+    s.vx+=(s.x/d*46-s.vx)*k;s.vy+=(s.y/d*46-s.vy)*k;
+    s.a=turnTo(s.a,Math.atan2(s.y,s.x)+Math.PI,1.1*dt);
+    integrate(s,dt,1.1);
+    if(Math.random()<dt*2.2)inkAt(s.x-Math.cos(s.a)*36,s.y-Math.sin(s.a)*36,1,12);
+    s.satedT-=dt;
+    if(s.satedT<=0)finishEating();
    }
-   if(s.eatT>=s.eatDur)finishEating();
    break}
   case 'retreat':{
    if(s.ext>0){const i=idleTip(s,s.fk,t);moveTip(s,i,260,dt);if(dist(s.tx,s.ty,i.x,i.y)<8)s.ext=0}
    const d=Math.hypot(s.x,s.y)||1;jetTo(s,s.x/d*1150,s.y/d*1150,175,dt);
    s.rd-=dt;
-   if(s.rd<=0||Math.hypot(s.x,s.y)>1040){kr=null;buf.length=0;cdHidden=clamp(10-A*3,5,12)*(sws.length?.6:1)+Math.random()*3}
+   if(s.rd<=0||Math.hypot(s.x,s.y)>1040){
+    const bye=s.bye||clamp(10-A*3,5,12)+Math.random()*3;
+    farSpawn=bye>=60;                  /* после копий вернётся издалека */
+    kr=null;buf.length=0;cdHidden=bye;
+   }
    break}
  }
  if(kr)visTick(kr,dt,true);
@@ -587,7 +653,7 @@ function hit(px,py){
 function danger(){
  if(!kr)return 0;
  switch(kr.st){
-  case 'maw':return .8;case 'eat':return .35;case 'grab':return .7;
+  case 'maw':return .8;case 'eat':return kr.sated?.12:.35;case 'grab':return .7;
   case 'feel':return kr.mode==='hunt'?.5:.35;
   case 'windup':return .3;
   case 'approach':return kr.mode==='hunt'?.25:.18;
@@ -605,7 +671,6 @@ function tick(dt){
    const tgt=sampleState(GT);
    if(tgt){
     const kp=Math.min(1,dt*22),ka=Math.min(1,dt*18),ks=Math.min(1,dt*14);
-    /* числовые поля — сглаживаем, но в активных фазах жёстче */
     const active=kr.st==='feel'||kr.st==='grab'||kr.st==='maw'||kr.st==='eat';
     const kExt=active?Math.min(1,dt*40):ks;
     kr.x+=(tgt.x-kr.x)*kp;kr.y+=(tgt.y-kr.y)*kp;
@@ -617,11 +682,12 @@ function tick(dt){
     kr.frv+=(tgt.frv-kr.frv)*ks;kr.tw+=(tgt.tw-kr.tw)*ks;kr.hurt+=(tgt.hurt-kr.hurt)*ks;
     kr.breath+=(tgt.breath-kr.breath)*ks;kr.biteT+=(tgt.biteT-kr.biteT)*ks;
     kr.chew+=(tgt.chew-kr.chew)*ks;kr.swallow+=(tgt.swallow-kr.swallow)*ks;
-    /* дискретные — из ПОСЛЕДНЕГО снапшота без сглаживания */
+    kr.eatT+=(tgt.eatT-kr.eatT)*Math.min(1,dt*10);
+    kr.eatDur=tgt.eatDur;kr.satedT+=(tgt.satT-kr.satedT)*Math.min(1,dt*10);
     const last=buf[buf.length-1];
     kr.st=last.st;kr.ph=last.ph;kr.mode=last.mode;kr.fk=last.fk;
     kr.blinking=last.bl;kr.dragging=last.dr;kr.victim=last.vic||null;kr.hp=last.hp;
-    kr.eatId=last.eatId||null;
+    kr.eatId=last.eatId||null;kr.sated=last.sat?1:0;
     kr.nx=kr.x;kr.ny=kr.y;
    }else if(kr.nx!=null){
     const k=Math.min(1,dt*8);
@@ -629,8 +695,7 @@ function tick(dt){
     kr.tx+=(kr.ntx-kr.tx)*k;kr.ty+=(kr.nty-kr.ty)*k;
    }
    visTick(kr,dt,false);
-   /* жертва тянется МГНОВЕННО к gp */
-   if(kr.gp&&kr.gp[0]===D.me().id){
+   if(kr.gp&&kr.gp[0]===D.me().id&&!D.me().dead){
     const m=D.me();
     m.x=kr.gp[1];m.y=kr.gp[2];m.vx=0;m.vy=0;
    }
@@ -696,7 +761,7 @@ function silBody(g,s,a,t){
 function eyePair(g,s,base,t,dmgR){
  const hurt=s.hurt||0,ea=Math.max(base,.5);
  const me=D.me(),look=clamp(angDiff(s.a,Math.atan2(me.y-s.y,me.x-s.x)),-.55,.55);
- const happy=s.st==='eat'?.6:0;
+ const happy=(s.st==='eat')?(s.sated?.85:.6):0;
  for(const sd of[-1,1]){
   const ex=10,ey=sd*15,R=11.5;
   g.save();g.translate(ex,ey);
@@ -732,8 +797,8 @@ function eyePair(g,s,base,t,dmgR){
  }
 }
 function mawDraw(g,s,t){
- const chew=s.chew||0,eating=s.st==='eat';
- const open=eating?(.42+chew*.5):(s.st==='maw')?(.5+chew*.5):(s.st==='grab'?.5:.12);
+ const chew=s.chew||0,eating=s.st==='eat'&&!s.sated;
+ const open=eating?(.42+chew*.5):(s.st==='eat'?.18+chew*.2:(s.st==='maw')?(.5+chew*.5):(s.st==='grab'?.5:.12));
  g.save();g.translate(MOUTH,0);
  if(open>.2){
   const gg=g.createRadialGradient(0,0,1,0,0,26+open*12);
@@ -887,8 +952,7 @@ function drawTop(g){
   g.beginPath();g.arc(D.sx(p.x),D.sy(p.y),p.s*(p.ink?(1.3-a*.3):(.4+a*.8)),0,TAU);g.fill()}
  g.globalAlpha=1;
 }
-/* единый лут: узлы острова — обычные предметы мира (rest:true),
-   поэтому остаток считаем по маске taken, а не по isl.loot */
+/* единый лут: остаток на острове считаем по маске taken */
 function islandLootLeft(i){
  const L=window.RaftLoot;
  if(L&&typeof L.islandLeft==='function')return L.islandLeft(i)|0;
@@ -959,8 +1023,9 @@ function renderUI(){
     const d=Math.hypot(kr.x-me.x,kr.y-me.y);
     if(full){cls='hot';txt='🦑 Он услышал! Идёт к плоту'}
     else if(earshot&&heat>.08){cls='warn';txt='🦑 Он слышит шаги…'}
+    else if((kr.bored||0)>(kr.boredMax||BORED_MAX)*.6){cls='eye';txt='🦑 Кружит без дела… кажется, заскучал'}
     else if(d<430){cls='eye';txt='🦑 Что-то кружит под плотом'}
-    else if(Math.hypot(kr.x,kr.y)<520){cls='eye';txt='🦑 Тень скользит в глубине'}
+    else if(Math.hypot(kr.x,kr.y)<620){cls='eye';txt='🦑 Тень скользит в глубине'}
     else txt='Глубина тихо дышит…';break}
    case 'approach':cls='hot';txt=kr.mode==='hunt'?'🦑 Оно плывёт к пловцу!':'🦑 Идёт на шум шагов';break;
    case 'windup':cls='warn';txt='🦑 Замерло… готовится';break;
@@ -969,12 +1034,17 @@ function renderUI(){
    case 'maw':cls='hot';txt='🦑 Кусает! Бей копьём!';break;
    case 'eat':{
     cls='warn';
-    const chewing=(kr.eatT||0)<CHEW_TIME;
-    txt=chewing?'🦑 Жуёт…':'🦑 Выплёвывает вещи · '+Math.max(0,Math.ceil(kr.eatDur-kr.eatT))+'с';
+    if(kr.sated)txt='🦑 Насытилась… уходит на глубину · '+Math.max(0,Math.ceil(kr.satedT||0))+'с';
+    else{
+     const chewing=(kr.eatT||0)<CHEW_TIME;
+     txt=chewing?'🦑 Жуёт…':'🦑 Выплёвывает вещи · '+Math.max(0,Math.ceil((kr.eatDur||6)-(kr.eatT||0)))+'с';
+    }
     break}
    case 'retreat':cls=rv>.2?'warn':'';txt=rv>.2?'🦑 Тварь уходит на глубину':'🦑 Скрылось в глубине';break;
   }
   if(attackable(kr.st)&&(kr.hp<TENT_HP||rv>.3))txt+=' · '+Math.max(0,kr.hp)+'/50';
+ }else if((D.got()||0)>=threshold()&&cdHidden>1){
+  txt='🌊 Глубина спокойна · '+Math.ceil(cdHidden)+'с';
  }
  ui.head.className=cls;ui.txt.textContent=txt;
  ui.noise.style.width=Math.round(clamp(heat/HEAR_ON,0,1)*100)+'%';
@@ -1002,20 +1072,22 @@ function renderUI(){
 }
 /* ---------- сеть ---------- */
 function netState(){
+ const s=kr;
  return{
   c:Math.round(D.time()*1000),
-  k:kr?[Math.round(kr.x),Math.round(kr.y),+kr.a.toFixed(2),kr.st,kr.hp,Math.round(kr.ext*100),
-   Math.round(kr.tx),Math.round(kr.ty),kr.victim||'',Math.round(kr.biteT*10),kr.fk|0,kr.ph||'',
-   Math.round(kr.jet*100),Math.round(kr.slack*100),kr.dragging?1:0,kr.mode,
-   kr.blinking?1:0,Math.round((kr.tw||0)*100),Math.round((kr.reveal||0)*100),Math.round((kr.z||0)*100),
-   Math.round((kr.frv||0)*100),kr.seedInt|0,Math.round(kr.conv*100),Math.round(kr.angTip*100)/100,
-   Math.round(kr.breath*100)/100,Math.round((kr.hurt||0)*100),
-   Math.round((kr.chew||0)*100),Math.round((kr.swallow||0)*100),
-   kr.eatId||'']:null,
-  gp:kr&&kr.gp?[kr.gp[0],Math.round(kr.gp[1]*10)/10,Math.round(kr.gp[2]*10)/10]:null,
+  k:s?[Math.round(s.x),Math.round(s.y),+s.a.toFixed(2),s.st,s.hp,Math.round(s.ext*100),
+   Math.round(s.tx),Math.round(s.ty),s.victim||'',Math.round(s.biteT*10),s.fk|0,s.ph||'',
+   Math.round(s.jet*100),Math.round(s.slack*100),s.dragging?1:0,s.mode,
+   s.blinking?1:0,Math.round((s.tw||0)*100),Math.round((s.reveal||0)*100),Math.round((s.z||0)*100),
+   Math.round((s.frv||0)*100),s.seedInt|0,Math.round(s.conv*100),Math.round(s.angTip*100)/100,
+   Math.round(s.breath*100)/100,Math.round((s.hurt||0)*100),
+   Math.round((s.chew||0)*100),Math.round((s.swallow||0)*100),
+   s.eatId||'',s.sated?1:0,Math.round((s.eatT||0)*10),Math.round((s.eatDur||6)*10),
+   Math.round((s.satedT||0)*10)]:null,
+  gp:s&&s.gp?[s.gp[0],Math.round(s.gp[1]*10)/10,Math.round(s.gp[2]*10)/10]:null,
   h:hits.slice(-12),u:pushes.slice(-6),
-  et:eatings.map(e=>[e.id,Math.round(e.t*10)/10]),
-  n:Math.round((kr?(kr.heat||0):0)*100),e:earshot
+  et:(s&&s.st==='eat'&&s.eatId)?[[s.eatId,Math.max(.5,(s.sated?(s.satedT||0):((s.eatDur||6)-(s.eatT||0)))+.8)]]:[],
+  n:Math.round((s?(s.heat||0):0)*100),e:earshot
  };
 }
 function applyState(s){
@@ -1030,7 +1102,8 @@ function applyState(s){
    kr={x:k[0],y:k[1],nx:k[0],ny:k[1],a:k[2],na:k[2],st:k[3],hp:k[4],ext:0,tx:k[6],ty:k[7],
     ntx:k[6],nty:k[7],victim:null,biteT:0,vis:0,sub:1,jet:0,slack:.42,fk:0,ph:null,conv:.1,angTip:k[2],
     t:0,gp:null,seedInt:si,armLen:armLenOf(si),mode:'tile',dragging:false,blinkLeft:3,blinking:false,twT:2,tw:0,breath:0,hurt:0,reveal:0,frv:0,
-    chew:0,swallow:0,eatT:0,eatDur:6,eatList:[],eatIdx:0,eatNext:0,eatId:null,
+    chew:0,swallow:0,eatT:0,eatDur:6,eatList:[],eatIdx:0,eatNext:0,eatId:null,sated:0,satedT:0,
+    bored:0,boredMax:BORED_MAX,bye:0,
     z:.7,zT:.6,zW:6,heat:0,cool:0,raftCd:0,alert:0,hx0:0,hy0:0,wd:1,tries:0,attacks:0,maxAtk:3,notice:0,noAgro:0,agro:false,cd:0,pt:0,pt2:0,crawls:0,tipV:140,rd:0,ax:0,ay:0,sx:0,sy:0,wx:null,wy:0,target:null};
    buf.length=0;
   }
@@ -1041,11 +1114,13 @@ function applyState(s){
   if(k[4]<kr.hp)kr.hurt=1;
   kr.hp=k[4];kr.victim=k[8]||null;kr.biteT=(k[9]|0)/10;
   kr.fk=k[10]|0;kr.ph=k[11]||null;kr.dragging=!!k[14];kr.mode=k[15]||'tile';
-  kr.blinking=!!k[16];
+  kr.blinking=!!k[16];kr.sated=k[29]?1:0;
+  kr.eatDur=(k[31]!=null?k[31]:60)/10;
   kr.nx=k[0];kr.ny=k[1];kr.na=k[2];kr.ntx=k[6];kr.nty=k[7];
   pushBufK(k,s.c!=null?s.c:Math.round(D.time()*1000));
   if(buf.length===1){kr.x=k[0];kr.y=k[1];kr.a=k[2];kr.tx=k[6];kr.ty=k[7];
-   kr.ext=(k[5]|0)/100;kr.slack=(k[13]|0)/100;kr.z=(k[19]|0)/100;kr.reveal=(k[18]|0)/100;kr.frv=(k[20]|0)/100}
+   kr.ext=(k[5]|0)/100;kr.slack=(k[13]|0)/100;kr.z=(k[19]|0)/100;kr.reveal=(k[18]|0)/100;kr.frv=(k[20]|0)/100;
+   kr.eatT=(k[30]!=null?k[30]:0)/10;kr.satedT=(k[32]!=null?k[32]:0)/10}
  }else{kr=null;buf.length=0}
  if(typeof s.n==='number'&&kr)kr.heat=s.n/100;
  earshot=s.e?1:0;
@@ -1071,20 +1146,22 @@ function applyEvent(e){
    if(e.v===D.me().id)D.toast('🦑 КАЛЬМАР! Он схватил тебя — бей копьём!');
    else D.toast('🦑 Кальмар схватил игрока!');break;
   case 'eat':shakeReq=13;D.sfx('gulp');
-   if(D.setEaten)D.setEaten(e.v,true,e.dur||6);
+   if(D.setEaten)D.setEaten(e.v,true,e.dur||10);
    if(e.v===D.me().id)D.toast('🦑 Кальмар проглотил тебя…');
    else D.toast('🦑 Кальмар проглотил игрока!');break;
   case 'spit':
    if(e.b){burst(e.x,e.y,'#c9b79a',10,120,.5);D.sfx('crunch')}
    else{burst(e.x,e.y,'#dff2fb',7,90,.4);D.sfx('spit')}
    break;
+  case 'sated':
+   D.toast('🦑 Тварь насытилась и уходит на глубину…');break;
   case 'done':
    if(D.setEaten)D.setEaten(e.v,false,0);
    if(D.respawnEaten)D.respawnEaten(e.v);
-   D.toast('🦑 Тварь насытилась и уходит. Лови свои вещи!');break;
+   D.toast('🦑 Тварь уходит на глубину. Лови свои вещи!');break;
   case 'scare':buf.length=0;D.sfx('warn');D.toast('🦑 Тварь отступает и растворяется в глубине!');break;
   case 'warn':D.sfx('warn');D.toast(e.k==='hunt'?'🦑 Оно плывёт к пловцу!':'🦑 Он услышал шаги и идёт к плоту!');break;
-  case 'lose':D.toast('🦑 Кальмар потерял интерес и уплывает');break;
+  case 'lose':D.toast('🦑 Кальмар потерял интерес и уходит на глубину');break;
   case 'bite':D.sfx('nibble');shakeReq=Math.max(shakeReq,4);break;
   case 'stab':D.sfx('harpoon');shakeReq=Math.max(shakeReq,3);
    burst(e.x,e.y,'#8a3a52',10,140,.5);burst(e.x,e.y,'#ffd9d3',4,80,.35);break;
@@ -1092,11 +1169,13 @@ function applyEvent(e){
  renderUI();
 }
 const serialize=()=>({});
-function restore(){kr=null;cdHidden=5;ambientHeat=0;noiseFlash=0;earshot=0;parts.length=0;hits=[];lastHit=0;pushes=[];pushSeq=0;pin=null;buf.length=0;clockOff=null;lastVX=lastVY=lastVA=0;eatings=[];if(ui)ui.sig=null;renderUI()}
+function restore(){kr=null;cdHidden=5;farSpawn=false;ambientHeat=0;noiseFlash=0;earshot=0;parts.length=0;
+ hits=[];lastHit=0;pushes=[];pushSeq=0;pin=null;buf.length=0;clockOff=null;lastVX=lastVY=lastVA=0;
+ if(ui)ui.sig=null;renderUI()}
 function setDifficulty(v){
  if(!['calm','normal','storm'].includes(v))return;
  diff=v;try{localStorage.setItem('rif_threat',v)}catch(e){}
- if(v==='calm'&&kr&&kr.st!=='retreat'&&kr.st!=='roam'&&kr.st!=='eat'){release(false);kr.st='retreat';kr.rd=6}
+ if(v==='calm'&&kr&&kr.st!=='retreat'&&kr.st!=='roam'&&kr.st!=='eat')depart(BY_BORED,null,6);
  renderUI();
 }
 function init(d){if(ready)return true;D=d;buildUI();ready=true;GT=0;renderUI();return true}

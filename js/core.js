@@ -31,7 +31,6 @@ try{
  const sg=parseFloat(localStorage.getItem('raft_stepvol'));if(sg>=0&&sg<=1.5)stepGain=sg;
  const q=localStorage.getItem('raft_qual');if(['high','med','low'].includes(q))quality=q;
  if(localStorage.getItem('raft_names')==='0')showNames=false;
- if(localStorage.getItem('raft_stereo')==='0')stereo=false;
 }catch(e){}
 const QP={high:{wy:16,wx:20,G:90,glint:1},med:{wy:24,wx:28,G:132,glint:.8},low:{wy:34,wx:42,G:0,glint:0}};
 

@@ -1,37 +1,8 @@
 /* ============================================================
    RIF · ХАБ: бэкап, выбор персонажа и мира, редакторы,
-   запуск сессий (соло/хост/гость), настройки вида и захват клавиш.
+   запуск сессий (соло/хост/гость), настройки вида и полный экран.
    ============================================================ */
 'use strict';
-
-/* ---------- бэкап ---------- */
-document.getElementById('expBtn').onclick=()=>{
- const out={app:'rif',v:42,ts:Date.now(),chars:{},worlds:{},regs:{chars:chars.list,worlds:worlds.list}};
- chars.list.forEach(c=>out.chars[c.id]=getChar(c.id));
- worlds.list.forEach(w=>out.worlds[w.id]=getWorld(w.id));
- const a=document.createElement('a');
- a.href=URL.createObjectURL(new Blob([JSON.stringify(out,null,2)],{type:'application/json'}));
- a.download='rif-backup-'+new Date().toISOString().slice(0,10)+'.json';
- document.body.appendChild(a);a.click();a.remove();
- setTimeout(()=>URL.revokeObjectURL(a.href),4000);
- toast('Бэкап выгружен')};
-document.getElementById('impBtn').onclick=()=>document.getElementById('impFile').click();
-document.getElementById('impFile').onchange=e=>{
- const f=e.target.files&&e.target.files[0];if(!f)return;
- const rd=new FileReader();
- rd.onload=()=>{
-  try{
-   const p=JSON.parse(String(rd.result));
-   if(!p||!p.regs||!Array.isArray(p.regs.chars))throw 0;
-   p.regs.chars.forEach(c=>{if(c&&c.id&&p.chars[c.id]){setChar(c.id,p.chars[c.id]);
-    if(!chars.list.some(x=>x.id===c.id))chars.list.push({id:c.id,name:c.name,created:c.created})}});
-   p.regs.worlds.forEach(w=>{if(w&&w.id&&p.worlds[w.id]){setWorld(w.id,p.worlds[w.id]);
-    if(!worlds.list.some(x=>x.id===w.id))worlds.list.push({id:w.id,name:w.name,created:w.created})}});
-   saveReg(CHARS,chars);saveReg(WORLDS,worlds);
-   renderPick();refreshIntroHint();toast('Бэкап импортирован');
-  }catch(err){toast('Файл повреждён')}
-  e.target.value=''};
- rd.readAsText(f)};
 
 /* ---------- формат и лицо ---------- */
 const fmtDate=ts=>{try{return new Date(ts).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit',year:'2-digit'})}catch(e){return '—'}};
@@ -206,7 +177,6 @@ document.getElementById('wCreate').onclick=()=>{
   setWorld(editWorldId,Object.assign(base,{name,threat,ts:Date.now()}));
   const rec=worlds.list.find(w=>w.id===editWorldId);if(rec)rec.name=name;
   saveReg(WORLDS,worlds);
-  if(CUR.world===editWorldId&&wReady())WORLD.setDifficulty(threat);
   toast('🗺 Мир обновлён: '+name);
  }else{
   const id='w'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
@@ -281,12 +251,11 @@ function renderPick(){
    const meta=document.createElement('span');meta.className='meta';
    meta.innerHTML='<span class="nm">'+esc(w.name)+'</span><span class="sub">создан '+
     fmtDate(w.created||(d&&d.ts))+' · пройдено '+((d&&d.tr)|0)+' м · плит '+
-    (((d&&d.tiles)||[]).length)+' · '+
-    ({calm:'спокойно',normal:'обычно',storm:'шторм'}[(d&&d.threat)]||'обычно')+'</span>';
+    (((d&&d.tiles)||[]).length)+'</span>';
    row.appendChild(meta);
    const acts=document.createElement('span');acts.className='acts';
    const ed=document.createElement('button');ed.type='button';ed.className='edit';ed.textContent='✎';
-   ed.title='Название и сложность';
+   ed.title='Название';
    ed.onclick=e=>{e.stopPropagation();openWorldEdit(w.id)};acts.appendChild(ed);
    const del=document.createElement('button');del.type='button';del.className='del';del.textContent='🗑';del.title='Удалить мир';
    del.onclick=e=>{e.stopPropagation();
@@ -387,32 +356,39 @@ document.getElementById('netBtn').onclick=()=>{initAudio();if(MUS)MUS.start();op
 document.getElementById('setBtn2').onclick=()=>openModal('game');
 document.getElementById('menuBtn').onclick=()=>toMenu();
 
-/* ---------- вид / захват клавиш ---------- */
+/* ---------- вид / полный экран ---------- */
 const qualEl=document.getElementById('qual'),namesSw=document.getElementById('namesSw');
 function syncLook(){
  volEl.value=Math.round(volume*100);volVal.textContent=Math.round(volume*100)+'%';
  stepVolEl.value=Math.round(stepGain*100);stepVolVal.textContent=Math.round(stepGain*100)+'%';
- qualEl.value=quality;namesSw.checked=showNames;stereoSw.checked=stereo;
+ qualEl.value=quality;namesSw.checked=showNames;
  syncMute();recalcZoom();renderBinds();
- if(wReady())threatSel.value=WORLD.difficulty();
  if(MUS){const s=MUS.state();musicSw.checked=s.on;
   musVolEl.value=Math.round(s.vol*100);musVolVal.textContent=Math.round(s.vol*100)+'%';
   musNowEl.textContent=s.title||'—'}}
 qualEl.onchange=()=>{quality=qualEl.value;try{localStorage.setItem('raft_qual',quality)}catch(e){}};
 namesSw.onchange=()=>{showNames=namesSw.checked};
 document.getElementById('resetLook').onclick=()=>{
- quality='high';showNames=true;stereo=true;setZoomUser(1);setMute(false);setStepGain(1);setVolume(.8);syncLook()};
+ quality='high';showNames=true;setZoomUser(1);setMute(false);setStepGain(1);setVolume(.8);syncLook()};
+
+/* Полный экран БЕЗ захвата клавиатуры: клавиши не перехватываются,
+   рация в Discord продолжает работать. */
 const fsBtn=document.getElementById('fs'),fsState=document.getElementById('fsState');
-async function toggleKeyLock(){
- if(keyLocked){
-  try{navigator.keyboard&&navigator.keyboard.unlock()}catch(e){}
-  keyLocked=false;fsBtn.textContent='🔒 Захват клавиш';fsState.textContent='выкл';
-  try{if(document.fullscreenElement)await document.exitFullscreen()}catch(e){}
-  return}
+async function toggleFullscreen(){
  try{
-  if(!document.fullscreenElement)await document.documentElement.requestFullscreen();
-  if(navigator.keyboard&&navigator.keyboard.lock){
-   try{await navigator.keyboard.lock()}catch(e){}
-   keyLocked=true;fsBtn.textContent='🔓 Разблокировать';fsState.textContent='вкл'}
- }catch(e){toast('Браузер не разрешил')}}
-fsBtn.onclick=toggleKeyLock;
+  if(document.fullscreenElement){
+   await document.exitFullscreen();
+   fsBtn.textContent='⛶ Полный экран';
+   fsState.textContent='выкл';
+  }else{
+   await document.documentElement.requestFullscreen();
+   fsBtn.textContent='⛶ Выйти из полного экрана';
+   fsState.textContent='вкл';
+  }
+ }catch(e){toast('Браузер не разрешил полный экран')}}
+fsBtn.onclick=toggleFullscreen;
+document.addEventListener('fullscreenchange',()=>{
+ if(!document.fullscreenElement){
+  fsBtn.textContent='⛶ Полный экран';
+  fsState.textContent='выкл';
+ }});

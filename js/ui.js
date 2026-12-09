@@ -116,7 +116,6 @@ function selectTab(n){
  if(n==='net'&&RNET)RNET.renderPlayers();if(n==='ctrl')renderBinds()}
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>selectTab(t.dataset.tab));
 const threatSel=document.getElementById('threatSel');
-threatSel.onchange=()=>{if(wReady())WORLD.setDifficulty(threatSel.value);dirty=true};
 
 /* ---------- тосты / статус ---------- */
 let tt;
