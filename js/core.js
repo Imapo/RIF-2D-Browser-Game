@@ -1,0 +1,245 @@
+/* ============================================================
+   RIF · ЯДРО: канвас, ссылки на модули, настройки вида,
+   хранилище персонажей/миров, состояние мира, острова,
+   записи инвентаря (host-authoritative) и авторитет разрыва.
+   ============================================================ */
+'use strict';
+
+const cv=document.getElementById('c'),g=cv.getContext('2d');
+const isTouch=matchMedia('(pointer:coarse)').matches,
+      reduceMotion=matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+const INTRO=window.RaftIntro||null,MUS=window.RaftMusic||null,INV=window.RaftInv||null,
+      WORLD=window.RaftWorld||null,PLR=window.RaftPlayer||null,LOOT=window.RaftLoot||null,
+      RNET=window.RaftNet||null,UPG=window.RaftUp;
+
+const NAME=(LOOT&&LOOT.NAME)||{},ICON=LOOT?LOOT.icon:null;
+const NET=RNET?RNET.NET:{on:false,host:true,rp:{},send(){}};
+
+const lReady=()=>!!(LOOT&&LOOT.count),
+      wReady=()=>!!(WORLD&&WORLD.isReady&&WORLD.isReady()),
+      upReady=()=>!!(UPG&&UPG.isReady&&UPG.isReady());
+const canNoise=()=>wReady()&&typeof WORLD.noise==='function';
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* ---------- вид / качество ---------- */
+let W,H,DPR,ZOOM=1,viewR=600,zoomUser=1,volume=.8,stepGain=1,
+    quality='high',showNames=true,stereo=true,mode='intro',shake=0;
+try{
+ const z=parseFloat(localStorage.getItem('raft_zoom'));if(z>0)zoomUser=Math.min(2,Math.max(.6,z));
+ const v=parseFloat(localStorage.getItem('raft_vol'));if(v>=0&&v<=1)volume=v;
+ const sg=parseFloat(localStorage.getItem('raft_stepvol'));if(sg>=0&&sg<=1.5)stepGain=sg;
+ const q=localStorage.getItem('raft_qual');if(['high','med','low'].includes(q))quality=q;
+ if(localStorage.getItem('raft_names')==='0')showNames=false;
+ if(localStorage.getItem('raft_stereo')==='0')stereo=false;
+}catch(e){}
+const QP={high:{wy:16,wx:20,G:90,glint:1},med:{wy:24,wx:28,G:132,glint:.8},low:{wy:34,wx:42,G:0,glint:0}};
+
+function shade(hex,k){const n=parseInt(hex.slice(1),16);let r=(n>>16)&255,gg=(n>>8)&255,b=n&255;
+ if(k>=0){r+=(255-r)*k;gg+=(255-gg)*k;b+=(255-b)*k}else{r*=1+k;gg*=1+k;b*=1+k}
+ return 'rgb('+(r|0)+','+(gg|0)+','+(b|0)+')'}
+function lerpHex(a,b,t){const p=h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16)),A=p(a),B=p(b);
+ return 'rgb('+A.map((v,i)=>Math.round(v+(B[i]-v)*t)).join(',')+')'}
+const hs=(a,b)=>{const h=Math.sin(a*127.1+b*311.7)*43758.5453;return h-Math.floor(h)};
+const TAU=Math.PI*2,clamp=(v,a,b)=>v<a?a:v>b?b:v;
+const fin=v=>typeof v==='number'&&isFinite(v);
+
+/* ---------- хранилище ---------- */
+const CHARS='rif_chars_v1',WORLDS='rif_worlds_v1',LASTK='rif_last_v1';
+const charKey=id=>'rif_char_'+id,worldKey=id=>'rif_world_'+id;
+function loadReg(k){try{const p=JSON.parse(localStorage.getItem(k)||'null');if(p&&Array.isArray(p.list))return p}catch(e){}return{list:[]}}
+function saveReg(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+let chars=loadReg(CHARS),worlds=loadReg(WORLDS);
+function getChar(id){try{return JSON.parse(localStorage.getItem(charKey(id))||'null')}catch(e){return null}}
+function setChar(id,d){try{localStorage.setItem(charKey(id),JSON.stringify(d));return true}catch(e){return false}}
+function getWorld(id){try{return JSON.parse(localStorage.getItem(worldKey(id))||'null')}catch(e){return null}}
+function setWorld(id,d){try{localStorage.setItem(worldKey(id),JSON.stringify(d));return true}catch(e){return false}}
+
+(function migrate(){
+ if(chars.list.length||worlds.list.length)return;
+ try{
+  const pf=JSON.parse(localStorage.getItem('rif_profiles_v1')||'null');
+  const list=pf&&Array.isArray(pf.list)&&pf.list.length?pf.list:[{id:'p1',name:'Основной'}];
+  let any=false;
+  list.forEach(p=>{
+   const old=JSON.parse(localStorage.getItem('raft_save_v1:'+p.id)||'null');
+   if(!old)return;any=true;
+   const cid='c'+p.id,wid='w'+p.id;
+   chars.list.push({id:cid,name:old.name||p.name,created:old.ts||Date.now()});
+   worlds.list.push({id:wid,name:(p.name)+' — мир',created:old.ts||Date.now()});
+   setChar(cid,{id:cid,name:old.name||p.name,created:old.ts||Date.now(),ts:old.ts||Date.now(),playMs:0,
+    look:old.look||null,skin:old.skin||'#f3cfa6',eq:old.eq||{},
+    inv:{slots:old.slots||[],belt:old.belt||[],sel:old.sel||0},lv:old.lv||{hook:0}});
+   setWorld(wid,{id:wid,name:(p.name)+' — мир',created:old.ts||Date.now(),ts:old.ts||Date.now(),
+    threat:'normal',tiles:old.tiles||[],got:old.got||0,tr:old.tr||0,nx:old.nx||0,sq:old.sq||1,an:old.an||0,isl:old.isl||[]});
+  });
+  if(any){saveReg(CHARS,chars);saveReg(WORLDS,worlds)}
+ }catch(e){}
+})();
+
+let CUR={char:null,world:null,mode:'solo'},playAcc=0;
+const curWorldName=()=>CUR.mode==='guest'?'мир друга':(CUR.world?(getWorld(CUR.world)||{}).name||'мир':'—');
+
+/* ---------- мир ---------- */
+const TS=44,RAFT_SPEED=26,ISL_GAP=[2700,4700],LOST_WARN=620,LOST_HURT=1150;
+const TILE_COST={wood:4,rope:1},HOLD_DEL=4,REACH=150,SWING_EVERY=.55,TEAR_REACH=110;
+const S={tiles:new Set(),got:0,anchored:false};
+for(let x=-1;x<=1;x++)for(let y=0;y<=1;y++)S.tiles.add(x+','+y);
+
+let travel=0,travelBias=0,islands=[],islSeq=1,nextIsl=1150;
+const raftSpeed=()=>S.anchored?0:RAFT_SPEED;
+const myLv=()=>upReady()?UPG.levels():{hook:0};
+const range=()=>UPG.range(myLv());
+
+let cam={x:0,y:0},tm=0,fx=[],parts=[],keys={},joy=null,dirty=false;
+let mouseDown=false,hold=null,tear=null,mouse={x:0,y:0,has:false};
+
+const sx=x=>x-cam.x+W/2,sy=y=>y-cam.y+H/2;
+const raftAt=(x,y)=>S.tiles.has(Math.round(x/TS)+','+Math.round(y/TS));
+function bagFor(id){return RNET?RNET.bagFor(id):null}
+const allP=()=>RNET?RNET.allP():[ME],pById=id=>RNET?RNET.byId(id):ME;
+const s2w=(px,py)=>({x:(px-W/2)/ZOOM+cam.x,y:(py-H/2)/ZOOM+cam.y});
+function holdsTool(id,tool){const p=pById(id);return !!(p&&p.hold&&p.hold.main===tool)}
+function handOf(p,side){return PLR&&PLR.handWorld?PLR.handWorld(p,side,tm):{x:p.x,y:p.y-8}}
+function tileAfford(){for(const k in TILE_COST)if(INV.countAll(k)<TILE_COST[k])return false;return true}
+const inReach=(tx,ty)=>Math.hypot(ME.x-tx*TS,ME.y-ty*TS)<REACH;
+const isAdj=(tx,ty)=>[[1,0],[-1,0],[0,1],[0,-1]].some(d=>S.tiles.has((tx+d[0])+','+(ty+d[1])));
+function wheelOk(e){const t=e.target;return !!t&&(t===cv||t===document.body||t===document.documentElement)}
+
+const invProxy={
+ addIn:(bag,k,n)=>bag===bagFor(ME.id)?INV.addAny({k,n}):INV.addIn(bag,k,n),
+ addItem:(bag,it)=>bag===bagFor(ME.id)?INV.addAny(it):INV.addItem(bag,it),
+ countIn:(bag,k)=>INV.countIn(bag,k),takeIn:(bag,k,n)=>INV.takeIn(bag,k,n),
+ newArr:()=>INV.newArr(),slotsArray:()=>INV.slotsArray(),beltArray:()=>INV.beltArray(),eqObj:()=>INV.eqObj(),
+ takeAt:i=>INV.takeAt(i),countAll:k=>INV.countAll(k),takeAll:(k,n)=>INV.takeAll(k,n)};
+
+/* ---------- записи инвентаря: авторитет у хоста ---------- */
+function recOf(id){return{grid:(RNET&&RNET.INVS[id])||[],belt:(RNET&&RNET.BELTS[id])||[],eq:(RNET&&RNET.WORNS[id])||{}}}
+function placePlayer(id,list){
+ const left=[];
+ for(const it0 of list){
+  if(id===ME.id){const rem=INV.addAny({k:it0.k,n:it0.n||1,w:it0.w});if(rem>0)left.push({k:it0.k,n:rem,w:it0.w})}
+  else{
+   const rec=recOf(id);let n=it0.n||1;
+   if(LOOT.isUnique(it0.k)){
+    let placed=false;
+    for(let i=0;i<rec.belt.length&&!placed;i++)if(!rec.belt[i]){rec.belt[i]={k:it0.k,n:1,w:it0.w};placed=true}
+    if(!placed)for(let i=0;i<rec.grid.length&&!placed;i++)if(!rec.grid[i]){rec.grid[i]={k:it0.k,n:1,w:it0.w};placed=true}
+    if(!placed)left.push({k:it0.k,n:1,w:it0.w});
+    continue}
+   for(const arr of[rec.belt,rec.grid])for(let i=0;i<arr.length&&n>0;i++){const s=arr[i];
+    if(s&&s.k===it0.k&&!s.w&&s.n<99){const p=Math.min(99-s.n,n);s.n+=p;n-=p}}
+   for(let i=0;i<rec.belt.length&&n>0;i++)if(!rec.belt[i]){const p=Math.min(99,n);rec.belt[i]={k:it0.k,n:p,w:it0.w};n-=p}
+   for(let i=0;i<rec.grid.length&&n>0;i++)if(!rec.grid[i]){const p=Math.min(99,n);rec.grid[i]={k:it0.k,n:p,w:it0.w};n-=p}
+   if(n>0)left.push({k:it0.k,n,w:it0.w})}}
+ if(id!==ME.id)dirty=true;
+ return left}
+function takeFromRec(id,src){
+ const rec=recOf(id);if(!src)return null;
+ if(src.type==='grid'){const s=rec.grid[src.i];if(!s)return null;rec.grid[src.i]=null;return s}
+ if(src.type==='belt'){const s=rec.belt[src.i];if(!s)return null;rec.belt[src.i]=null;return s}
+ if(src.type==='eq'){const s=rec.eq[src.slot];if(!s)return null;rec.eq[src.slot]=null;return s}
+ return null}
+function putBackRec(id,src,it){
+ const rec=recOf(id);
+ if(src.type==='grid'&&src.i!=null&&!rec.grid[src.i]){rec.grid[src.i]=it;return}
+ if(src.type==='belt'&&src.i!=null&&!rec.belt[src.i]){rec.belt[src.i]=it;return}
+ if(src.type==='eq'&&src.slot&&!rec.eq[src.slot]&&LOOT.isWear(it.k)){
+  rec.eq[src.slot]={k:it.k,c:(it.w&&it.w.c)||'#c9a45a',c2:it.w&&it.w.c2};return}
+ const left=placePlayer(id,[it]);
+ if(left.length&&lReady())LOOT.dropNearPlayer(left[0],pById(id)||ME);
+}
+function applyMoveOn(id,src,dst){
+ const rec=recOf(id),get=t=>t.type==='grid'?rec.grid:t.type==='belt'?rec.belt:null;
+ if(src.type==='eq'&&dst.type!=='eq'){
+  const cur=rec.eq[src.slot];if(!cur)return;rec.eq[src.slot]=null;
+  const arr=get(dst);if(arr){const old=arr[dst.i];arr[dst.i]={k:cur.k,n:1,w:{c:cur.c,c2:cur.c2}};
+   if(old&&LOOT.isWear(old.k)&&INV.wearSlot(old.k)===src.slot)rec.eq[src.slot]={k:old.k,c:(old.w&&old.w.c)||'#c9a45a',c2:old.w&&old.w.c2}}
+ }else if(src.type!=='eq'&&dst.type==='eq'){
+  const A=get(src);if(!A)return;const it=A[src.i];
+  if(!it||!LOOT.isWear(it.k)||INV.wearSlot(it.k)!==dst.slot)return;
+  A[src.i]=null;const old=rec.eq[dst.slot];
+  rec.eq[dst.slot]={k:it.k,c:(it.w&&it.w.c)||'#c9a45a',c2:it.w&&it.w.c2};
+  if(old)A[src.i]={k:old.k,n:1,w:{c:old.c,c2:old.c2}};
+ }else{
+  const A=get(src),B=get(dst);if(!A||!B)return;
+  const a=A[src.i],b=B[dst.i];
+  if(a&&b&&a.k===b.k&&!a.w&&!b.w){const p=Math.min(99-b.n,a.n);b.n+=p;a.n-=p;if(a.n<=0)A[src.i]=null}
+  else{A[src.i]=b||null;B[dst.i]=a}}
+ dirty=true}
+
+/* ---------- разрыв: авторитет у хоста (анти-дюп) ---------- */
+const TEARING={};
+function tearRestore(from){
+ const rec=TEARING[from];if(!rec)return;
+ delete TEARING[from];
+ if(rec.src.type==='world'){if(lReady()&&LOOT.restore)LOOT.restore(rec.snap)}
+ else if(rec.src.type==='island'){const isl=islandById(rec.src.id);
+  if(isl&&Array.isArray(isl.loot)&&isl.loot[rec.src.idx])isl.loot[rec.src.idx].taken=false}
+ else putBackRec(from,rec.src,rec.item);
+ if(from===ME.id)INV.refresh();
+ dirty=true;
+}
+function actTear(from,p,d){
+ if(!NET.host||!from)return;
+ if(p===0){
+  if(TEARING[from])tearRestore(from);
+  const src=(d&&d.src)||{};let snap=null,item=null;
+  if(src.type==='world'){
+   if(!lReady()||!LOOT.takeById)return;
+   snap=LOOT.takeById(src.id);if(!snap)return;
+   item={k:snap.k,n:snap.n||1,w:snap.w};
+  }else if(src.type==='island'){
+   const isl=islandById(src.id);
+   if(!isl||!Array.isArray(isl.loot)||!isl.loot[src.idx]||isl.loot[src.idx].taken)return;
+   const nd=isl.loot[src.idx];nd.taken=true;
+   item={k:nd.k,n:1,w:nd.w};
+  }else{
+   item=takeFromRec(from,src);if(!item)return;
+  }
+  if(!LOOT.isWear(item.k)){
+   if(src.type==='world'&&LOOT.restore)LOOT.restore(snap);
+   else if(src.type==='island'){const isl=islandById(src.id);
+    if(isl&&Array.isArray(isl.loot)&&isl.loot[src.idx])isl.loot[src.idx].taken=false}
+   else putBackRec(from,src,item);
+   return}
+  TEARING[from]={src,snap,item};
+  if(from===ME.id)INV.refresh();
+  dirty=true;ui();return;
+ }
+ if(p===1){
+  if(!TEARING[from])return;
+  delete TEARING[from];
+  const n=clamp((d&&d.n)|0,0,12);
+  if(n>0){const rem=placePlayer(from,[{k:'cloth',n}]);
+   if(rem.length&&lReady())LOOT.dropNearPlayer(rem[0],pById(from)||ME)}
+  if(from===ME.id)INV.refresh();
+  dirty=true;ui();return;
+ }
+ if(p===2){tearRestore(from);ui()}
+}
+
+/* ---------- острова ---------- */
+function startTiles(){const s=new Set();for(let x=-1;x<=1;x++)for(let y=0;y<=1;y++)s.add(x+','+y);return s}
+const BIOMES=[
+ {id:'sand',n:'Песчаная коса',ic:'🏖',bias:{wood:14,leaf:12,rope:9,plastic:7,can:5,glass:4,w_hat_straw:5,w_top_tee:4,w_bot_shorts:4,w_shoes_sandals:4}},
+ {id:'rock',n:'Скалистый остров',ic:'🪨',bias:{scrap:14,glass:10,circuit:7,net:7,can:5,rope:4,w_shoes_boots:5,w_top_jacket:4,w_gloves_work:4}},
+ {id:'coral',n:'Коралловый атолл',ic:'🪸',bias:{glass:14,net:12,circuit:9,can:7,plastic:5,w_hat_cap:4,w_top_long:4,w_shoes_sneakers:4}},
+ {id:'trash',n:'Мусорный нанос',ic:'🗑',bias:{plastic:14,cloth:12,scrap:10,circuit:7,crate:5,can:5,w_top_hoodie:4,w_top_vest:4,w_bot_pants:4,w_gloves_mittens:3,w_hat_beanie:3}}];
+function wpickD(b,seed,salt){let s=0;for(const k in b)s+=b[k];let r=hs(seed,salt)*s;for(const k in b){if((r-=b[k])<0)return k}return Object.keys(b)[0]}
+function islR(i,a){return i.r*(0.86+0.09*Math.sin(3*a+i.seed)+0.06*Math.sin(5*a+i.seed*2.3)+0.04*Math.sin(7*a+i.seed*1.7))}
+function makeIsland(id,wx,y,seed,taken){
+ const b=BIOMES[Math.min(BIOMES.length-1,Math.floor(hs(seed,1)*BIOMES.length))];
+ const r=215+hs(seed,2)*155;
+ return{id,wx,y,r,seed,bio:b.id,name:b.n,ic:b.ic,bias:b.bias,taken:(taken|0),_seeded:false,x:wx-travel}}
+function islandAt(x,y){for(const i of islands){const dx=x-i.x,dy=y-i.y,d=Math.hypot(dx,dy);
+ if(d<i.r*1.06&&d<islR(i,Math.atan2(dy,dx)))return i}return null}
+const solid=(x,y)=>raftAt(x,y)||!!islandAt(x,y);
+function genIslands(){
+ const ahead=travel+viewR+2800;
+ while(nextIsl<ahead){const seed=islSeq*7.13+3.77,r=215+hs(seed,2)*155,side=hs(seed,4)<.5?-1:1;
+  islands.push(makeIsland(islSeq,nextIsl,side*(r+200+hs(seed,5)*380),seed,0));
+  islSeq++;nextIsl+=ISL_GAP[0]+hs(seed,6)*(ISL_GAP[1]-ISL_GAP[0])}
+ for(let i=islands.length-1;i>=0;i--){const s=islands[i];s.x=s.wx-travel;
+  if(s.x<-(viewR+1500)){islands.splice(i,1);continue}
+  if(lReady()&&LOOT.seedIsland&&(!NET.on||NET.host))LOOT.seedIsland(s)}}
