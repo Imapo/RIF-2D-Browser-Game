@@ -1179,10 +1179,16 @@ function setDifficulty(v){
  renderUI();
 }
 function init(d){if(ready)return true;D=d;buildUI();ready=true;GT=0;renderUI();return true}
+function krakenPhase(){
+ if(!kr)return null;
+ const me=D.me();
+ if(kr.victim===me.id||kr.eatId===me.id)return kr.st;
+ return null;
+}
 window.RaftWorld={
  init,tick,drawSea,drawTop,drawWaypoint,hit,danger,noise,
  strikeFrom:(id,x,y)=>strike(id,x,y),
- playerDied,holds,dropDead,
+ playerDied,holds,dropDead,krakenPhase,
  krakenPos:()=>kr?{x:kr.x,y:kr.y}:null,
  isGrabbed:()=>kr&&(kr.st==='grab'||kr.st==='maw')?kr.victim:null,
  netState,applyState,applyEvent,serialize,restore,setDifficulty,

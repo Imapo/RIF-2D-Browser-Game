@@ -71,7 +71,16 @@ addEventListener('keydown',e=>{
   if(!keyLocked){closeModal();closeShop();closeCtx();closePick();hold=null}
   if(tear)cancelTear();return}
  if(isAction(e.code,'mute')&&!e.ctrlKey&&!e.metaKey){initAudio();setMute(!muted);return}
- if(isAction(e.code,'call')&&!e.repeat&&!e.ctrlKey&&!e.metaKey){if(mode==='play'){initAudio();funnyCall()}return}
+ if(isAction(e.code,'call')&&!e.repeat&&!e.ctrlKey&&!e.metaKey){
+ if(mode==='play'){
+  const held=typeof env!=='undefined'&&env.krakenHolds&&env.krakenHolds(ME);
+  if(!ME.dead&&!ME.eaten&&!held){
+   initAudio();
+   funnyCall();
+  }
+ }
+ return;
+ }
  if(mode!=='play'||ME.eaten||ME.dead)return;
  if(isAction(e.code,'bag')&&!e.repeat&&!e.ctrlKey&&!e.metaKey){if(INV&&INV.isReady())INV.toggle();return}
  if(isAction(e.code,'tear')&&!e.repeat&&!tear)beginTearByG();

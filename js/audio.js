@@ -16,13 +16,61 @@ const muBtn=document.getElementById('mu'),muteSw=document.getElementById('muteSw
       introMute=document.getElementById('introMute'),
       stepVolEl=document.getElementById('stepVol'),stepVolVal=document.getElementById('stepVolVal'),
       musicSw=document.getElementById('musicSw'),musVolEl=document.getElementById('musVol'),
-      musVolVal=document.getElementById('musVolVal'),musNowEl=document.getElementById('musNow');
+      musVolVal=document.getElementById('musVolVal'),musNowEl=document.getElementById('musNow'),callSrcSel=document.getElementById('callSrc');;
 
 if(MUS)MUS.init({onTitle:t=>{if(musNowEl)musNowEl.textContent=t}});
+if(callSrcSel){
+ callSrcSel.value=callMode;
+ callSrcSel.onchange=()=>{
+  callMode=callSrcSel.value==='synth'?'synth':'file';
+  try{localStorage.setItem('raft_callmode',callMode)}catch(e){}
+  if(callMode==='file')loadCallBuf();
+  sfx('pick','cloth');
+ };
+}
 
-function syncMute(){const t=muted?'🔇':'🔊';if(muBtn)muBtn.textContent=t;if(introMute)introMute.textContent=t;if(muteSw)muteSw.checked=!muted}
+/* ---------- высота голоса (в полутонах -12..+12) ---------- */
+let voicePitchSemitones = 0;
+let voicePitch = 1.0;
+try{
+ const vp = parseInt(localStorage.getItem('raft_voicepitch'), 10);
+ if(!isNaN(vp)){
+  voicePitchSemitones = Math.max(-12, Math.min(12, vp));
+  voicePitch = Math.pow(2, voicePitchSemitones / 12);
+ }
+}catch(e){}
+const voicePitchSel = document.getElementById('voicePitch');
+const voicePitchVal = document.getElementById('voicePitchVal');
+function fmtPitch(n){ return (n > 0 ? '+' : '') + n; }
+if(voicePitchSel){
+ voicePitchSel.value = String(voicePitchSemitones);
+ if(voicePitchVal) voicePitchVal.textContent = fmtPitch(voicePitchSemitones);
+ voicePitchSel.oninput = () => {
+  voicePitchSemitones = parseInt(voicePitchSel.value, 10) || 0;
+  voicePitch = Math.pow(2, voicePitchSemitones / 12);
+  if(voicePitchVal) voicePitchVal.textContent = fmtPitch(voicePitchSemitones);
+  try{ localStorage.setItem('raft_voicepitch', String(voicePitchSemitones)); }catch(e){}
+ };
+}
+
+function syncMute(){
+ const t=muted?'🔇':'🔊';
+ if(muBtn)muBtn.textContent=t;
+ if(introMute)introMute.textContent=t;
+ if(muteSw)muteSw.checked=!muted;
+ if(musicSw)musicSw.checked=!muted;
+}
 function applyGain(){if(MG&&AC)try{MG.gain.setTargetAtTime(muted?0:volume,AC.currentTime,.05)}catch(e){}}
-function setMute(m){muted=m;try{localStorage.setItem('raft_mute',m?'1':'0')}catch(e){}applyGain();syncMute();if(MUS)MUS.setMuted(m)}
+function setMute(m){
+ muted=m;
+ try{localStorage.setItem('raft_mute',m?'1':'0')}catch(e){}
+ applyGain();
+ syncMute();
+ if(MUS){
+  MUS.setMuted(m);
+  MUS.setEnabled(!m);
+ }
+}
 function setVolume(v){volume=clamp(v,0,1);volEl.value=Math.round(volume*100);
  volVal.textContent=Math.round(volume*100)+'%';
  try{localStorage.setItem('raft_vol',String(volume))}catch(e){}applyGain()}
@@ -119,13 +167,18 @@ function onSound(d){
  if(!d||typeof d.x!=='number')return;
  const a=attOf(d.x,d.y);if(a<=.02)return;
  const vol=(d.q==null?1:d.q)*a,pan=panOf(d.x);
+ const pitch=d.p||1.0;
+ if(d.n==='panicfile'){
+  if(callBufState==='ready'&&callBuf)playPanicClip(d.o||0,d.d||1,pan,vol,pitch);
+  else if(callBufState==='element'&&callElReady(callEl))playPanicClipEl(d.o||0,d.d||1,vol,pitch);
+  return;
+ }
  if(d.n==='callfile'||d.n==='call'){
-  if(playCallLocal(pan,vol,d.n==='callfile'?{o:+d.o||0,d:+d.d||1}:null))return;
+  if(playCallLocal(pan,vol,d.n==='callfile'?{o:+d.o||0,d:+d.d||1}:null,pitch))return;
   if(d.n==='callfile'){playSfx('call',1+Math.floor(Math.random()*CALL_VARIANTS.length),vol,pan,'p'+d.id);return}
   playSfx('call',d.k,vol,pan,'p'+d.id);return;
  }
  playSfx(d.n,d.k,vol,pan,'p'+d.id);
- /* визуальный всплеск от чужого гребка */
  if(d.n==='stroke'){
   try{
    if(typeof burstAt==='function')burstAt(d.x,d.y-4,'#eaf6ff',4,60,.35);
@@ -177,13 +230,15 @@ function makeClip(){
   const d=Math.min(CALL_MIN+Math.random()*(CALL_MAX-CALL_MIN),a.duration);
   return{o:Math.random()*Math.max(0,a.duration-d),d}}
  return null}
-function playCallLocal(pan,vol,clip){
+function playCallLocal(pan,vol,clip,pitch){
  if(!clip)return false;
- if(callBufState==='ready'&&callBuf){playCallClip(clip.o,clip.d,pan,vol);return true}
- if(callBufState==='element'&&callElReady(callEl)){playCallClipEl(clip.o,clip.d,vol);return true}
+ pitch=pitch||voicePitch;
+ if(callBufState==='ready'&&callBuf){playCallClip(clip.o,clip.d,pan,vol,pitch);return true}
+ if(callBufState==='element'&&callElReady(callEl)){playCallClipEl(clip.o,clip.d,vol,pitch);return true}
  return false}
-function playCallClip(offset,duration,pan,vol){
+function playCallClip(offset,duration,pan,vol,pitch){
  if(!AC||AC.state!=='running'||!callBuf||!MG||!(vol>0))return;
+ pitch=pitch||voicePitch;
  try{
   const t0=AC.currentTime;
   const bus=voiceBus(pan,vol);
@@ -194,21 +249,34 @@ function playCallClip(offset,duration,pan,vol){
   bus.gain.linearRampToValueAtTime(0,t0+duration);
   const src=AC.createBufferSource();
   src.buffer=callBuf;
+  src.playbackRate.value=pitch;
   src.connect(bus);
-  src.onended=()=>{try{bus.disconnect()}catch(e){}};
+  src.onended=()=>{
+   try{bus.disconnect()}catch(e){}
+   if(currentCallSource===src){
+    currentCallSource=null;
+    currentCallGain=null;
+   }
+  };
   src.start(t0,offset,duration);
+  currentCallSource=src;
+  currentCallGain=bus.gain;
  }catch(e){}}
-function playCallClipEl(offset,duration,vol){
+function playCallClipEl(offset,duration,vol,pitch){
  if(muted)return;
  vol=clamp(vol*volume,0,1);
  if(vol<=0)return;
+ pitch=pitch||voicePitch;
  const a=callElement();
  const start=()=>{
   try{
    const dur0=isFinite(a.duration)?a.duration:0;
    a.currentTime=Math.max(0,Math.min(offset,Math.max(0,dur0-0.05)));
    a.volume=vol;
+   try{a.playbackRate=pitch;a.preservesPitch=false}catch(e){}
+   try{a.mozPreservesPitch=false;a.webkitPreservesPitch=false}catch(e){}
    const pr=a.play();if(pr&&pr.catch)pr.catch(()=>{});
+   currentCallAudio=a;
    const fade=Math.min(CALL_FADE,duration*.5);
    clearTimeout(a._pt);clearInterval(a._fi);
    a._pt=setTimeout(()=>{
@@ -220,12 +288,58 @@ function playCallClipEl(offset,duration,vol){
      if(s>=steps){
       clearInterval(a._fi);a._fi=0;
       try{a.pause()}catch(e){}
+      if(currentCallAudio===a)currentCallAudio=null;
      }
     },iv);
    },Math.max(0,duration-fade)*1000);
   }catch(e){}};
  if(callElReady(a))start();
  else a.addEventListener('loadedmetadata',start,{once:true})}
+
+/* ---------- управление текущим звуком подзыва для прерывания ---------- */
+let currentCallSource = null;
+let currentCallGain = null;
+let currentCallAudio = null;
+
+function stopCurrentCall(fadeMs = 50) {
+  if (currentCallGain && AC) {
+    const now = AC.currentTime;
+    currentCallGain.gain.cancelScheduledValues(now);
+    currentCallGain.gain.setValueAtTime(currentCallGain.gain.value, now);
+    currentCallGain.gain.linearRampToValueAtTime(0, now + fadeMs / 1000);
+    
+    const src = currentCallSource;
+    setTimeout(() => {
+      if (src) {
+        try { src.stop(); } catch(e) {}
+      }
+    }, fadeMs + 10);
+    
+    currentCallSource = null;
+    currentCallGain = null;
+  }
+  
+  if (currentCallAudio) {
+    const a = currentCallAudio;
+    const startVol = a.volume;
+    const steps = Math.max(1, Math.floor(fadeMs / 10));
+    const iv = fadeMs / steps;
+    let s = 0;
+    
+    const fadeInterval = setInterval(() => {
+      s++;
+      try {
+        a.volume = Math.max(0, startVol * (1 - s / steps));
+      } catch(e) {}
+      
+      if (s >= steps) {
+        clearInterval(fadeInterval);
+        try { a.pause(); } catch(e) {}
+        if (currentCallAudio === a) currentCallAudio = null;
+      }
+    }, iv);
+  }
+}
 
 /* ---------- водный язык: синтез как запасной вариант ---------- */
 function wSyl(B,t,f0,dur,vol){
@@ -299,8 +413,8 @@ function funnyCall(){
  loadCallBuf();
  const clip=makeClip();
  if(clip){
-  playCallLocal(panOf(ME.x),1,clip);
-  if(NET.on)NET.send('snd',{n:'callfile',o:clip.o,d:clip.d,q:1,x:Math.round(ME.x),y:Math.round(ME.y),id:ME.id});
+  playCallLocal(panOf(ME.x),1,clip,voicePitch);
+  if(NET.on)NET.send('snd',{n:'callfile',o:clip.o,d:clip.d,q:1,p:voicePitch,x:Math.round(ME.x),y:Math.round(ME.y),id:ME.id});
   if(typeof fx!=='undefined')fx.push({x:ME.x,y:ME.y-22,t:0,txt:'📣'});
   return;
  }
@@ -311,6 +425,143 @@ function funnyCall(){
   try{if(typeof toast==='function')toast('🔇 '+CALL_FILE+' не найден или не читается — звучит синтез')}catch(e){}
  }
  if(typeof fx!=='undefined')fx.push({x:ME.x,y:ME.y-22,t:0,txt:'📣'})}
+
+/* ---------- панические звуки при захвате кальмаром ---------- */
+let currentPanicSource = null;
+let currentPanicGain = null;
+let currentPanicAudio = null;
+
+/* воспроизвести кусок с сохранением ссылок для возможности прерывания */
+function playPanicClip(offset, duration, pan, vol, pitch) {
+ if (!AC || AC.state !== 'running' || !callBuf || !MG || !(vol > 0)) return;
+ pitch=pitch||voicePitch;
+ try {
+  const t0 = AC.currentTime;
+  const bus = voiceBus(pan, vol);
+  const fade = Math.min(CALL_FADE, duration * 0.5);
+  bus.gain.cancelScheduledValues(t0);
+  bus.gain.setValueAtTime(vol, t0);
+  bus.gain.setValueAtTime(vol, t0 + Math.max(0, duration - fade));
+  bus.gain.linearRampToValueAtTime(0, t0 + duration);
+  const src = AC.createBufferSource();
+  src.buffer = callBuf;
+  src.playbackRate.value = pitch;
+  src.connect(bus);
+  src.onended = () => {
+   try { bus.disconnect(); } catch(e) {}
+   if (currentPanicSource === src) {
+    currentPanicSource = null;
+    currentPanicGain = null;
+   }
+  };
+  src.start(t0, offset, duration);
+  currentPanicSource = src;
+  currentPanicGain = bus.gain;
+ } catch(e) {}
+}
+
+/* воспроизвести через <audio> с сохранением ссылки */
+function playPanicClipEl(offset, duration, vol, pitch) {
+ if (muted) return;
+ vol = clamp(vol * volume, 0, 1);
+ if (vol <= 0) return;
+ pitch=pitch||voicePitch;
+ const a = callElement();
+ const start = () => {
+  try {
+   const dur0 = isFinite(a.duration) ? a.duration : 0;
+   a.currentTime = Math.max(0, Math.min(offset, Math.max(0, dur0 - 0.05)));
+   a.volume = vol;
+   try{a.playbackRate=pitch;a.preservesPitch=false}catch(e){}
+   try{a.mozPreservesPitch=false;a.webkitPreservesPitch=false}catch(e){}
+   const pr = a.play();
+   if (pr && pr.catch) pr.catch(() => {});
+   currentPanicAudio = a;
+   const fade = Math.min(CALL_FADE, duration * 0.5);
+   clearTimeout(a._pt);
+   a._pt = setTimeout(() => {
+    try { a.pause(); } catch(e) {}
+    if (currentPanicAudio === a) currentPanicAudio = null;
+   }, duration * 1000);
+  } catch(e) {}
+ };
+ if (callElReady(a)) start();
+ else a.addEventListener('loadedmetadata', start, { once: true });
+}
+
+/* остановить текущий панический звук с затуханием 50мс */
+function stopPanicWithFade() {
+  if (currentPanicGain && AC) {
+    const now = AC.currentTime;
+    currentPanicGain.gain.cancelScheduledValues(now);
+    currentPanicGain.gain.setValueAtTime(currentPanicGain.gain.value, now);
+    currentPanicGain.gain.linearRampToValueAtTime(0, now + 0.05);
+    
+    const src = currentPanicSource;
+    setTimeout(() => {
+      if (src) {
+        try { src.stop(); } catch(e) {}
+      }
+    }, 60);
+    
+    currentPanicSource = null;
+    currentPanicGain = null;
+  }
+  
+  if (currentPanicAudio) {
+    const a = currentPanicAudio;
+    const startVol = a.volume;
+    const steps = 5;
+    const iv = 10;
+    let s = 0;
+    
+    const fadeInterval = setInterval(() => {
+      s++;
+      try {
+        a.volume = Math.max(0, startVol * (1 - s / steps));
+      } catch(e) {}
+      
+      if (s >= steps) {
+        clearInterval(fadeInterval);
+        try { a.pause(); } catch(e) {}
+        if (currentPanicAudio === a) currentPanicAudio = null;
+      }
+    }, iv);
+  }
+}
+
+/* воспроизвести случайный панический звук */
+function playPanicSound() {
+ loadCallBuf();
+ if (callBufState === 'ready' && callBuf && callBuf.duration > 0.2) {
+  const clipDur = Math.min(0.2 + Math.random() * 1.8, callBuf.duration);
+  const off = Math.random() * Math.max(0, callBuf.duration - clipDur);
+  playPanicClip(off, clipDur, panOf(ME.x), 1, voicePitch);
+  if (NET.on) NET.send('snd', { n: 'panicfile', o: off, d: clipDur, q: 1, p: voicePitch, x: Math.round(ME.x), y: Math.round(ME.y), id: ME.id });
+ } else if (callBufState === 'element' && callElReady(callEl)) {
+  const a = callEl;
+  const clipDur = Math.min(0.2 + Math.random() * 1.8, a.duration);
+  const off = Math.random() * Math.max(0, a.duration - clipDur);
+  playPanicClipEl(off, clipDur, 1, voicePitch);
+  if (NET.on) NET.send('snd', { n: 'panicfile', o: off, d: clipDur, q: 1, p: voicePitch, x: Math.round(ME.x), y: Math.round(ME.y), id: ME.id });
+ } else {
+  const idx = Math.floor(Math.random() * CALL_VARIANTS.length);
+  sfxMe('panic', idx + 1, 1);
+  if (callMode === 'file' && callBufState === 'failed' && !scareWarned) {
+   scareWarned = true;
+   try { if (typeof toast === 'function') toast('🔇 ' + SCARE_FILE + ' не найден — звучит синтез'); } catch(e) {}
+  }
+ }
+ if (typeof fx !== 'undefined') fx.push({ x: ME.x, y: ME.y - 22, t: 0, txt: '😱' });
+}
+
+/* укус: прервать текущий крик с фейдом 50мс и запустить новый */
+function triggerPanicBite() {
+  stopPanicWithFade();
+  setTimeout(() => {
+    playPanicSound();
+  }, 50);
+}
 
 /* ---------- библиотека эффектов ---------- */
 function playSfx(n,k,v,pan,src){

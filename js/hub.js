@@ -363,9 +363,36 @@ function syncLook(){
  stepVolEl.value=Math.round(stepGain*100);stepVolVal.textContent=Math.round(stepGain*100)+'%';
  qualEl.value=quality;namesSw.checked=showNames;
  syncMute();recalcZoom();renderBinds();
- if(MUS){const s=MUS.state();musicSw.checked=s.on;
-  musVolEl.value=Math.round(s.vol*100);musVolVal.textContent=Math.round(s.vol*100)+'%';
-  musNowEl.textContent=s.title||'—'}}
+ 
+ /* синхронизация выбора источника подзыва */
+ const cs=document.getElementById('callSrc');
+ if(cs){
+  try{
+   const cm=localStorage.getItem('raft_callmode');
+   cs.value=(cm==='synth')?'synth':'file';
+  }catch(e){}
+ }
+ 
+ if(MUS){
+  const s=MUS.state();
+  /* musicSw.checked уже установлен в syncMute() */
+  musVolEl.value=Math.round(s.vol*100);
+  musVolVal.textContent=Math.round(s.vol*100)+'%';
+  musNowEl.textContent=s.title||'—';
+ }
+
+ /* синхронизация высоты голоса (в полутонах) */
+  const vp = document.getElementById('voicePitch');
+  const vpVal = document.getElementById('voicePitchVal');
+  if(vp){
+   try{
+    const n = parseInt(localStorage.getItem('raft_voicepitch'), 10);
+    const semitones = isNaN(n) ? 0 : Math.max(-8, Math.min(8, n));
+    vp.value = String(semitones);
+    if(vpVal) vpVal.textContent = (semitones > 0 ? '+' : '') + semitones;
+   }catch(e){}
+  }
+}
 qualEl.onchange=()=>{quality=qualEl.value;try{localStorage.setItem('raft_qual',quality)}catch(e){}};
 namesSw.onchange=()=>{showNames=namesSw.checked};
 document.getElementById('resetLook').onclick=()=>{

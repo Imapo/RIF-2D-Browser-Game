@@ -86,10 +86,53 @@ const env={keys:envKeys,joy:()=>joy,ptr:()=>null,view:()=>({W,H,ZOOM}),cam,raftA
  burst:(x,y,c,n,sp,life)=>burstAt(x,y,c,n,sp,life),
  respawn:p=>respawnPlayer(p),
  krakenHolds:p=>!!(p&&wReady()&&WORLD.holds&&WORLD.holds(p.id)),
+ /* определить фазу кальмара для локального игрока */
+ krakenPhase:()=>{
+  if(!wReady()||!WORLD.krakenPhase)return null;
+  return WORLD.krakenPhase();
+ },
  onDeath:p=>{
   if(!p||p.id!==ME.id)return false;
   if(NET.on&&!NET.host)return false;
   return !!(wReady()&&WORLD.playerDied&&WORLD.playerDied(p.id))}};
+
+/* панические звуки при захвате кальмаром:
+   - фаза grab: случайные крики каждые 1-3 секунды (через funnyCall)
+   - фаза maw: каждый укус прерывает текущий крик и запускает новый */
+let panicTimer=null;
+let panicPhase=null;
+let lastPanicHp=null;
+
+function schedulePanicGrab(){
+ if(panicPhase!=='grab')return;
+ const delay=1000+Math.random()*2000;
+ panicTimer=setTimeout(()=>{
+  const held=env.krakenHolds&&env.krakenHolds(ME);
+  const phase=env.krakenPhase?env.krakenPhase():null;
+  if(held&&!ME.dead&&!ME.eaten&&phase==='grab'){
+   funnyCall();
+   schedulePanicGrab();
+  }else{
+   panicTimer=null;
+  }
+ },delay);
+}
+
+function startPanicGrab(){
+ if(panicTimer)return;
+ panicPhase='grab';
+ funnyCall();
+ schedulePanicGrab();
+}
+
+function stopPanic(){
+ if(panicTimer){
+  clearTimeout(panicTimer);
+  panicTimer=null;
+ }
+ panicPhase=null;
+ lastPanicHp=null;
+}
 
 function update(dt){
  playAcc+=dt*1000;
@@ -103,6 +146,44 @@ function update(dt){
   if(p!==ME&&p.dead&&PLR.tickDeath&&!NET.host)PLR.tickDeath(p,dt,null)}
 
  if((!NET.on||NET.host)&&wReady()&&WORLD.dropDead)WORLD.dropDead();
+
+ /* панические звуки при захвате кальмаром */
+ const isHeld=env.krakenHolds&&env.krakenHolds(ME);
+ const phase=env.krakenPhase?env.krakenPhase():null;
+ 
+ if(isHeld&&!ME.dead&&!ME.eaten){
+  if(phase==='grab'&&panicPhase!=='grab'){
+   // Перешли в фазу захвата — запускаем таймер
+   if(panicTimer){clearTimeout(panicTimer);panicTimer=null}
+   startPanicGrab();
+   lastPanicHp=ME.hp;
+  }else if(phase==='maw'){
+   // Фаза укусов — каждый укус прерывает предыдущий крик и запускает новый
+   if(panicPhase!=='maw'){
+    if(panicTimer){clearTimeout(panicTimer);panicTimer=null}
+    panicPhase='maw';
+    lastPanicHp=ME.hp;
+   }
+   
+   // Проверяем укус по уменьшению HP
+   if(lastPanicHp!==null&&ME.hp<lastPanicHp){
+    // Мгновенно прерываем текущий звук и запускаем новый
+    funnyCall();
+   }
+   lastPanicHp=ME.hp;
+  }
+  
+  if(!ME._panicStarted){
+   ME._panicStarted=true;
+  }
+ }else{
+  // Не схвачен или мёртв — останавливаем всё
+  if(ME._panicStarted){
+   ME._panicStarted=false;
+   stopPanic();
+  }
+  lastPanicHp=null;
+ }
 
  if(ME.eaten){
   if(tear)cancelTear(true);hold=null;

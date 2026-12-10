@@ -303,6 +303,11 @@ body.in-intro #leftcol,body.in-intro #topbtns,body.in-intro #shop,body.in-intro 
  <div class="row tight"><span class="lbl" style="margin:0">Эффекты</span><input type="range" id="vol" class="grow" min="0" max="100" value="80"><span class="val" id="volVal">80%</span></div>
  <div class="row tight" style="margin-top:6px"><span class="lbl" style="margin:0">Шаги</span><input type="range" id="stepVol" class="grow" min="0" max="150" step="5" value="100"><span class="val" id="stepVolVal">100%</span></div>
  <div class="row tight" style="margin-top:6px"><span class="lbl" style="margin:0">Подзыв</span><select class="sel" id="callSrc" style="flex:1;min-height:34px;padding:6px 9px;font-size:12px"><option value="file">📼 Файл sfx/call.mp3</option><option value="synth">🫧 Синтез (водный язык)</option></select></div>
+ <div class="row tight" style="margin-top:6px">
+ <span class="lbl" style="margin:0">Высота голоса</span>
+ <input type="range" id="voicePitch" class="grow" min="-12" max="12" step="1" value="0">
+ <span class="val" id="voicePitchVal" style="min-width:32px">0</span>
+ </div>
  <input type="checkbox" class="sw" id="stereoSw" checked style="display:none"></div>
    <div class="card"><h4>🎵 Музыка<span class="hint" id="musNow">—</span></h4><div class="swrow"><span class="grow">Музыка включена</span><input type="checkbox" class="sw" id="musicSw" checked></div>
 	 <div class="row tight"><span class="lbl" style="margin:0">Громкость</span><input type="range" id="musVol" class="grow" min="0" max="100" value="60"><span class="val" id="musVolVal">60%</span></div>
