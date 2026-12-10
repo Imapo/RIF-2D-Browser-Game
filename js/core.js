@@ -226,19 +226,74 @@ const BIOMES=[
  {id:'coral',n:'Коралловый атолл',ic:'🪸',bias:{glass:14,net:12,circuit:9,can:7,plastic:5,w_hat_cap:4,w_top_long:4,w_shoes_sneakers:4}},
  {id:'trash',n:'Мусорный нанос',ic:'🗑',bias:{plastic:14,cloth:12,scrap:10,circuit:7,crate:5,can:5,w_top_hoodie:4,w_top_vest:4,w_bot_pants:4,w_gloves_mittens:3,w_hat_beanie:3}}];
 function wpickD(b,seed,salt){let s=0;for(const k in b)s+=b[k];let r=hs(seed,salt)*s;for(const k in b){if((r-=b[k])<0)return k}return Object.keys(b)[0]}
-function islR(i,a){return i.r*(0.86+0.09*Math.sin(3*a+i.seed)+0.06*Math.sin(5*a+i.seed*2.3)+0.04*Math.sin(7*a+i.seed*1.7))}
-function makeIsland(id,wx,y,seed,taken){
+function islR(i,a){
+ return i.r*(0.82
+  +0.11*Math.sin(3*a+i.seed)
+  +0.07*Math.cos(5*a+i.seed*2.3)
+  +0.045*Math.sin(7*a+i.seed*1.7)
+  +0.03*Math.cos(2*a-i.seed*0.9));
+}
+function islandTier(seed){
+ const h=hs(seed,9);
+ if(h<0.16)return'tiny';
+ if(h>0.72)return'major';
+ return'medium';
+}
+function makeIsland(id,wx,y,seed,taken,opts){
  const b=BIOMES[Math.min(BIOMES.length-1,Math.floor(hs(seed,1)*BIOMES.length))];
- const r=215+hs(seed,2)*155;
- return{id,wx,y,r,seed,bio:b.id,name:b.n,ic:b.ic,bias:b.bias,taken:(taken|0),_seeded:false,x:wx-travel}}
-function islandAt(x,y){for(const i of islands){const dx=x-i.x,dy=y-i.y,d=Math.hypot(dx,dy);
- if(d<i.r*1.06&&d<islR(i,Math.atan2(dy,dx)))return i}return null}
+ const tier=(opts&&opts.tier)||islandTier(seed);
+ const baseR=opts&&opts.r!=null?opts.r:(
+  tier==='tiny'?175+hs(seed,2)*75:
+  tier==='major'?620+hs(seed,2)*240:
+  360+hs(seed,2)*170
+ );
+ const landmark=hs(seed,11)>(tier==='major'?0.15:0.45);
+ return{
+  id,wx,y,r:baseR,seed,tier,landmark,
+  bio:b.id,name:b.n,ic:b.ic,bias:b.bias,
+  taken:(taken|0),_seeded:false,x:wx-travel
+ };
+}
+function islandAt(x,y){
+ for(const i of islands){
+  const dx=x-i.x,dy=y-i.y,d=Math.hypot(dx,dy);
+  if(d<i.r*1.16&&d<islR(i,Math.atan2(dy,dx)))return i;
+ }
+ return null;
+}
 const solid=(x,y)=>raftAt(x,y)||!!islandAt(x,y);
 function genIslands(){
- const ahead=travel+viewR+2800;
- while(nextIsl<ahead){const seed=islSeq*7.13+3.77,r=215+hs(seed,2)*155,side=hs(seed,4)<.5?-1:1;
-  islands.push(makeIsland(islSeq,nextIsl,side*(r+200+hs(seed,5)*380),seed,0));
-  islSeq++;nextIsl+=ISL_GAP[0]+hs(seed,6)*(ISL_GAP[1]-ISL_GAP[0])}
- for(let i=islands.length-1;i>=0;i--){const s=islands[i];s.x=s.wx-travel;
-  if(s.x<-(viewR+1500)){islands.splice(i,1);continue}
-  if(lReady()&&LOOT.seedIsland&&(!NET.on||NET.host))LOOT.seedIsland(s)}}
+ const ahead=travel+viewR+3400;
+ while(nextIsl<ahead){
+  const seed=islSeq*7.13+3.77;
+  const tier=islandTier(seed);
+  const main=makeIsland(islSeq,nextIsl,0,seed,0,{tier});
+  const side=hs(seed,4)<.5?-1:1;
+  main.y=side*(main.r+240+hs(seed,5)*380);
+  main.x=main.wx-travel;
+  islands.push(main);
+  islSeq++;
+
+  const satCount=tier==='major'?3+(hs(seed,13)>.45?1:0):(tier==='medium'?1+(hs(seed,14)>.45?1:0):0);
+  for(let sIdx=0;sIdx<satCount;sIdx++){
+   const sSeed=seed+101*(sIdx+1)+hs(seed,20+sIdx)*19;
+   const ang=hs(sSeed,3)*TAU;
+   const satR=Math.max(125,main.r*(0.28+hs(sSeed,2)*0.24));
+   const distFromMain=main.r+satR+85+hs(sSeed,7)*130;
+   const swx=main.wx+Math.cos(ang)*distFromMain;
+   const sy=main.y+Math.sin(ang)*distFromMain*0.85;
+   const sat=makeIsland(islSeq,swx,sy,sSeed,0,{tier:'tiny',r:satR});
+   sat.bio=main.bio;sat.name=main.name;sat.ic=main.ic;sat.bias=main.bias;
+   sat.x=sat.wx-travel;
+   islands.push(sat);
+   islSeq++;
+  }
+
+  nextIsl+=ISL_GAP[0]+hs(seed,6)*(ISL_GAP[1]-ISL_GAP[0])+(tier==='major'?950:350);
+ }
+ for(let i=islands.length-1;i>=0;i--){
+  const s=islands[i];s.x=s.wx-travel;
+  if(s.x<-(viewR+1900)){islands.splice(i,1);continue}
+  if(lReady()&&LOOT.seedIsland&&(!NET.on||NET.host))LOOT.seedIsland(s);
+ }
+}

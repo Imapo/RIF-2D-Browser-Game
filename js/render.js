@@ -22,63 +22,272 @@ for(let gy=Math.floor((cam.y-H/2)/G);gy<=(cam.y+H/2)/G;gy++){
 const h=hs(gx,gy),a=Math.sin(tm*2.2+h*20);if(a<.35)continue;
 g.fillStyle='rgba(255,255,240,'+(a-.35)*.7*q.glint+')';
 g.beginPath();g.ellipse(wsx(gx*G+h*G),sy(gy*G+hs(gy,gx)*G),3+h*3,1+h,0,0,7);g.fill()}}}
+function traceIslandPath(g,isl,scaleR,extra){
+ g.beginPath();
+ for(let i=0;i<=64;i++){
+  const a=i/64*TAU;
+  const rr=islR(isl,a)*(scaleR||1)+(extra||0);
+  const x=Math.cos(a)*rr,y=Math.sin(a)*rr*.82;
+  i?g.lineTo(x,y):g.moveTo(x,y);
+ }
+ g.closePath();
+}
+function drawPalm(g,px,py,hgt,lean,fl,sway,sd,p){
+ // Тень кроны и ствола на земле
+ g.save();
+ g.fillStyle='rgba(20,14,6,.24)';
+ g.beginPath();
+ g.ellipse(px+hgt*.28,py+6,fl*.92,fl*.34,.22,0,TAU);
+ g.fill();
+ g.restore();
+
+ // Объёмный ствол с сегментами
+ const segs=7,cx0=px,cy0=py,cx1=px+lean+sway*4,cy1=py-hgt;
+ for(let s=0;s<segs;s++){
+  const t0=s/segs,t1=(s+1)/segs;
+  const x0=cx0+(cx1-cx0)*t0+Math.sin(t0*Math.PI)*lean*.12;
+  const y0=cy0+(cy1-cy0)*t0;
+  const x1=cx0+(cx1-cx0)*t1+Math.sin(t1*Math.PI)*lean*.12;
+  const y1=cy0+(cy1-cy0)*t1;
+  const w=(hgt*.085)*(1-t0*.42);
+  g.strokeStyle='#2b1a0c';g.lineWidth=w+2.2;g.lineCap='round';
+  g.beginPath();g.moveTo(x0,y0);g.lineTo(x1,y1);g.stroke();
+  const sg=g.createLinearGradient(x0-w,y0,x0+w,y0);
+  sg.addColorStop(0,'#4c3016');sg.addColorStop(.5,'#875c32');sg.addColorStop(1,'#5e3d1e');
+  g.strokeStyle=sg;g.lineWidth=w;g.beginPath();g.moveTo(x0,y0);g.lineTo(x1,y1);g.stroke();
+ }
+
+ // Пышная многослойная крона (сначала нижние тёмные листья, затем верхние освещённые)
+ const fronds=9;
+ for(let layer=0;layer<2;layer++){
+  for(let q=0;q<fronds;q++){
+   if(layer===0&&q%2===1)continue;
+   if(layer===1&&q%2===0)continue;
+   const baseAn=-Math.PI*.95+q*(Math.PI*1.1/fronds)+sway*.08+Math.sin(tm*1.2+p+q)*.05;
+   const len=fl*(layer===0?1.05:.92)*(0.85+hs(sd,240+p*13+q)*.3);
+   const tipX=cx1+Math.cos(baseAn)*len;
+   const tipY=cy1+Math.sin(baseAn)*len*.65+len*.28;
+   const midX=cx1+Math.cos(baseAn)*len*.52;
+   const midY=cy1+Math.sin(baseAn)*len*.42-len*.22;
+
+   g.save();
+   g.beginPath();
+   g.moveTo(cx1,cy1);
+   g.quadraticCurveTo(midX,midY-len*.16,tipX,tipY);
+   g.quadraticCurveTo(midX,midY+len*.14,cx1,cy1);
+   g.closePath();
+   const fg=g.createLinearGradient(cx1,cy1-len*.3,tipX,tipY+len*.2);
+   if(layer===0){
+    fg.addColorStop(0,'#275c24');fg.addColorStop(1,'#1c4419');
+   }else{
+    fg.addColorStop(0,'#69be4b');fg.addColorStop(.6,'#499835');fg.addColorStop(1,'#347527');
+   }
+   g.fillStyle=fg;g.fill();
+   g.strokeStyle='rgba(20,38,14,.45)';g.lineWidth=.9;g.stroke();
+   // Центральная жилка листа
+   g.strokeStyle=layer===1?'rgba(195,240,145,.45)':'rgba(120,190,90,.25)';
+   g.lineWidth=1;
+   g.beginPath();g.moveTo(cx1,cy1);g.quadraticCurveTo(midX,midY,tipX,tipY);g.stroke();
+   g.restore();
+  }
+ }
+}
+function drawCoralCluster(g,px,py,sc,colA,colB,seed){
+ g.save();
+ g.translate(px,py);
+ // Мягкая подводная тень
+ g.fillStyle='rgba(4,32,48,.35)';
+ g.beginPath();g.ellipse(2,4*sc,14*sc,7*sc,0,0,TAU);g.fill();
+ const branches=4;
+ for(let b=0;b<branches;b++){
+  const ang=-Math.PI*.5+(b-(branches-1)/2)*.42+Math.sin(tm*1.4+seed+b)*.04;
+  const h=(11+hs(seed,410+b)*7)*sc;
+  const ex=Math.cos(ang)*h,ey=Math.sin(ang)*h*.85;
+  g.strokeStyle='#231822';g.lineWidth=4.6*sc;g.lineCap='round';
+  g.beginPath();g.moveTo(0,2*sc);g.quadraticCurveTo(ex*.5,ey*.5,ex,ey);g.stroke();
+  const cg=g.createLinearGradient(0,2*sc,ex,ey);
+  cg.addColorStop(0,colB);cg.addColorStop(1,colA);
+  g.strokeStyle=cg;g.lineWidth=3.1*sc;
+  g.beginPath();g.moveTo(0,2*sc);g.quadraticCurveTo(ex*.5,ey*.5,ex,ey);g.stroke();
+  // Боковые отростки
+  const bx=ex*.62,by=ey*.62;
+  const sAng=ang+(b%2?.55:-.55);
+  g.strokeStyle=colA;g.lineWidth=2.2*sc;
+  g.beginPath();g.moveTo(bx,by);g.lineTo(bx+Math.cos(sAng)*h*.42,by+Math.sin(sAng)*h*.42);g.stroke();
+ }
+ g.restore();
+}
+function drawRockFormation(g,px,py,r,tall,seed){
+ g.save();
+ g.translate(px,py);
+ // Тень
+ g.fillStyle='rgba(12,18,24,.32)';
+ g.beginPath();g.ellipse(r*.22,r*.25,r*1.05,r*.55,0,0,TAU);g.fill();
+ const h=r*(tall?1.35:.95);
+ // Теневая правая грань
+ g.fillStyle='#3c454d';g.strokeStyle='#1b2126';g.lineWidth=1.2;
+ g.beginPath();
+ g.moveTo(-r*.85,r*.25);g.lineTo(-r*.45,-h*.75);g.lineTo(r*.15,-h);
+ g.lineTo(r*.88,-r*.1);g.lineTo(r*.75,r*.35);
+ g.closePath();g.fill();g.stroke();
+ // Освещённая левая грань
+ g.fillStyle='#8c99a3';
+ g.beginPath();
+ g.moveTo(-r*.85,r*.25);g.lineTo(-r*.45,-h*.75);g.lineTo(r*.15,-h);
+ g.lineTo(r*.05,r*.05);g.lineTo(-r*.35,r*.38);
+ g.closePath();g.fill();g.stroke();
+ // Блики и трещина
+ g.strokeStyle='rgba(225,238,248,.35)';g.lineWidth=1;
+ g.beginPath();g.moveTo(-r*.42,-h*.7);g.lineTo(r*.12,-h*.95);g.stroke();
+ g.restore();
+}
+function drawTrashDebris(g,px,py,r,seed,landmark){
+ g.save();g.translate(px,py);
+ g.fillStyle='rgba(10,12,14,.35)';
+ g.beginPath();g.ellipse(3,4,r*1.1,r*.55,.2,0,TAU);g.fill();
+ // Бочка / обломок каркаса
+ const cg=g.createLinearGradient(-r,-r,r,r);
+ cg.addColorStop(0,'#7a4b32');cg.addColorStop(.5,'#573523');cg.addColorStop(1,'#341f14');
+ g.fillStyle=cg;g.strokeStyle='#1a100a';g.lineWidth=1.1;
+ g.beginPath();g.roundRect(-r*.7,-r*.55,r*1.4,r*1.1,3);g.fill();g.stroke();
+ // Ржавый обод и тёмный мусорный след
+ g.strokeStyle='#9e5b34';g.lineWidth=1.2;
+ g.beginPath();g.moveTo(-r*.65,-r*.15);g.lineTo(r*.65,-r*.15);g.stroke();
+ if(landmark){
+  g.strokeStyle='#2c2017';g.lineWidth=2.6;
+  g.beginPath();g.moveTo(0,-r*.4);g.lineTo(r*.35,-r*2.4);g.stroke();
+  g.strokeStyle='#8f3d2e';g.lineWidth=1.3;
+  g.beginPath();g.moveTo(r*.35,-r*2.4);g.lineTo(r*1.25,-r*1.85);g.lineTo(r*.35,-r*1.55);g.closePath();g.fill();
+ }
+ g.restore();
+}
 function drawIslands(){
 for(const isl of islands){
 const X=sx(isl.x),Y=sy(isl.y),R=isl.r;
-if(X<-R*1.7-W*.5||X>W*1.5+R*1.7||Y<-R*1.7-H*.5||Y>H*1.5+R*1.7)continue;
+if(X<-R*2.2-W*.6||X>W*1.6+R*2.2||Y<-R*2.2-H*.6||Y>H*1.6+R*2.2)continue;
 const sd=isl.seed;g.save();g.translate(X,Y);
-g.fillStyle='rgba(3,26,44,.36)';g.beginPath();g.ellipse(8,14,R*1.03,R*.74,0,0,TAU);g.fill();
-for(let ring=0;ring<2;ring++){
-g.strokeStyle='rgba(232,246,252,'+(ring?.24:.44)+')';g.lineWidth=ring?3.4:2.4;g.beginPath();
-for(let i=0;i<=44;i++){
-const a=i/44*TAU,rr=islR(isl,a)+8+ring*11+Math.sin(tm*(ring?1.5:2.3)+a*4)*(3+ring*2);
-const x=Math.cos(a)*rr,y=Math.sin(a)*rr*.82;i?g.lineTo(x,y):g.moveTo(x,y)}
-g.closePath();g.stroke()}
-const pal={sand:['#f4e2b6','#dcc38c','#bb9c66'],rock:['#95a1a9','#6f7a82','#4d575e'],
-coral:['#f6d2b8','#dfa88f','#bb7f6c'],trash:['#8f7f56','#6f6247','#4b4333']}[isl.bio];
-const mg=g.createLinearGradient(-R*.3,-R,R*.3,R);
-mg.addColorStop(0,pal[0]);mg.addColorStop(.55,pal[1]);mg.addColorStop(1,pal[2]);
-g.fillStyle=mg;g.beginPath();
-for(let i=0;i<=44;i++){const a=i/44*TAU,rr=islR(isl,a);
-const x=Math.cos(a)*rr,y=Math.sin(a)*rr*.82;i?g.lineTo(x,y):g.moveTo(x,y)}
-g.closePath();g.fill();g.strokeStyle='rgba(24,18,10,.42)';g.lineWidth=2;g.stroke();
-if(isl.bio==='sand'||isl.bio==='coral'){
-for(let p=0;p<5;p++){
-const a=hs(sd,190+p)*TAU,rr=R*(.14+hs(sd,200+p)*.5),px=Math.cos(a)*rr,py=Math.sin(a)*rr*.72;
-const hgt=R*(.3+hs(sd,210+p)*.2),lean=(hs(sd,220+p)-.5)*hgt*.32;
-g.strokeStyle='#6d4c22';g.lineWidth=Math.max(5,hgt*.075);g.lineCap='round';
-g.beginPath();g.moveTo(px,py);g.quadraticCurveTo(px+lean*.5,py-hgt*.55,px+lean,py-hgt);g.stroke();
-const cx=px+lean,cy=py-hgt,fl=R*.24;
-for(let q=0;q<7;q++){
-const an=-Math.PI+q*(Math.PI/6)+Math.sin(tm*.9+p+q)*.05;
-g.strokeStyle=q%2?'#3f8a3a':'#57ab48';g.lineWidth=Math.max(3,hgt*.045);
-g.beginPath();g.moveTo(cx,cy);
-g.quadraticCurveTo(cx+Math.cos(an)*fl*.6,cy+Math.sin(an)*fl*.5-fl*.18,
-cx+Math.cos(an)*fl,cy+Math.sin(an)*fl*.62+fl*.12);g.stroke()}}}
-if(isl.bio==='rock'){
-for(let p=0;p<6;p++){
-const a=hs(sd,190+p)*TAU,rr=R*(.1+hs(sd,200+p)*.58),px=Math.cos(a)*rr,py=Math.sin(a)*rr*.72,
-h=R*(.14+hs(sd,210+p)*.16);
-g.fillStyle='#5f6a72';g.beginPath();
-g.moveTo(px-h*.8,py+h*.42);g.lineTo(px-h*.42,py-h*.62);g.lineTo(px+h*.18,py-h*.86);
-g.lineTo(px+h*.72,py-h*.24);g.lineTo(px+h*.86,py+h*.42);g.closePath();g.fill()}}
+
+// Глубокая тень и бирюзовая отмель вокруг острова
+g.fillStyle='rgba(4,34,54,.36)';
+traceIslandPath(g,isl,1.04,10);g.fill();
+
+const shoal=g.createRadialGradient(0,0,R*.65,0,0,R*1.28);
 if(isl.bio==='coral'){
-for(let p=0;p<12;p++){
-const a=hs(sd,190+p)*TAU,rr=R*(.14+hs(sd,200+p)*.62),px=Math.cos(a)*rr,py=Math.sin(a)*rr*.72,
-h=R*(.07+hs(sd,210+p)*.09);
-g.strokeStyle=['#e0567f','#f0a03c','#5fd0c8','#c86bd8'][p%4];
-g.lineWidth=Math.max(3,h*.24);g.lineCap='round';
-g.beginPath();g.moveTo(px,py+h*.4);g.lineTo(px,py-h*.5);
-for(let q=0;q<4;q++){const an=-2.1+q*.72;
-g.moveTo(px,py-h*.1*q);g.lineTo(px+Math.cos(an)*h*.7,py-h*.1*q+Math.sin(an)*h*.7)}
-g.stroke()}}
+ shoal.addColorStop(0,'rgba(72,196,204,.34)');
+ shoal.addColorStop(.7,'rgba(44,154,182,.18)');
+ shoal.addColorStop(1,'rgba(26,120,153,0)');
+}else{
+ shoal.addColorStop(0,'rgba(110,206,214,.24)');
+ shoal.addColorStop(.75,'rgba(52,152,178,.11)');
+ shoal.addColorStop(1,'rgba(26,120,153,0)');
+}
+g.fillStyle=shoal;
+traceIslandPath(g,isl,1.26,12);g.fill();
+
+// Кольца прибоя
+for(let ring=0;ring<3;ring++){
+g.strokeStyle='rgba(232,248,255,'+(ring===0?.44:ring===1?.24:.11)+')';
+g.lineWidth=ring===0?2.2:ring===1?2.8:1.8;
+g.beginPath();
+for(let i=0;i<=56;i++){
+const a=i/56*TAU;
+const rr=islR(isl,a)+7+ring*12+Math.sin(tm*(1.3+ring*.45)+a*(3+ring))*(2.5+ring*1.6);
+const x=Math.cos(a)*rr,y=Math.sin(a)*rr*.82;
+i?g.lineTo(x,y):g.moveTo(x,y)}
+g.closePath();g.stroke()}
+
+const pal={
+sand:['#f5e4b8','#dec288','#b59457'],
+rock:['#9aa7b0','#6d7882','#465058'],
+coral:['#f4d8be','#dfb093','#b8826a'],
+trash:['#8f8159','#695d42','#433b29']
+}[isl.bio];
+
+// Мокрая прибрежная полоса
+g.fillStyle=shade(pal[2],-.14);
+traceIslandPath(g,isl,1,5);g.fill();
+
+// Основная суша с объёмным градиентом
+const mg=g.createLinearGradient(-R*.4,-R*.9,R*.4,R*.9);
+mg.addColorStop(0,pal[0]);mg.addColorStop(.55,pal[1]);mg.addColorStop(1,pal[2]);
+g.fillStyle=mg;
+traceIslandPath(g,isl,1,0);g.fill();
+g.strokeStyle='rgba(26,18,9,.48)';g.lineWidth=2;g.stroke();
+
+// Внутренние возвышенности / рельеф с тенью и светом
+const bumps=isl.tier==='major'?6:isl.tier==='tiny'?2:3;
+for(let b=0;b<bumps;b++){
+const ba=hs(sd,300+b)*TAU;
+const br=R*(0.14+hs(sd,310+b)*0.36);
+const bx=Math.cos(ba)*br,by=Math.sin(ba)*br*.72;
+const rad=R*(0.16+hs(sd,320+b)*0.15);
+g.save();
+g.translate(bx,by);
+g.fillStyle='rgba(25,16,8,.11)';
+g.beginPath();g.ellipse(3,4,rad,rad*.7,0,0,TAU);g.fill();
+const bg=g.createRadialGradient(-rad*.3,-rad*.3,rad*.1,0,0,rad);
+if(isl.bio==='rock'){
+ bg.addColorStop(0,'rgba(220,232,240,.14)');bg.addColorStop(1,'rgba(45,52,58,.14)');
+}else if(isl.bio==='trash'){
+ bg.addColorStop(0,'rgba(130,115,82,.16)');bg.addColorStop(1,'rgba(38,32,22,.22)');
+}else{
+ bg.addColorStop(0,'rgba(255,248,220,.16)');bg.addColorStop(1,'rgba(145,112,56,.14)');
+}
+g.fillStyle=bg;
+g.beginPath();g.ellipse(0,0,rad,rad*.7,0,0,TAU);g.fill();
+g.restore()}
+
+// Подводные / береговые коралловые рифы у кромки воды (для coral и части sand)
+if(isl.bio==='coral'){
+ const cCols=[['#d95b78','#8f2e47'],['#e3943c','#995816'],['#4eb8b0','#246e69'],['#a966c4','#65327a']];
+ const cCount=isl.tier==='major'?16:isl.tier==='tiny'?5:10;
+ for(let p=0;p<cCount;p++){
+  const a=hs(sd,190+p)*TAU;
+  const edgeBoost=p%2===0?0.92:0.58;
+  const rr=R*edgeBoost*(0.55+hs(sd,200+p)*.35);
+  const px=Math.cos(a)*rr,py=Math.sin(a)*rr*.78;
+  const cc=cCols[p%cCols.length];
+  drawCoralCluster(g,px,py,(isl.tier==='major'?1.15:.92)*(0.75+hs(sd,210+p)*.45),cc[0],cc[1],sd+p*17);
+ }
+}
+
+// Пальмы (для sand и немного для coral)
+if(isl.bio==='sand'||isl.bio==='coral'){
+ const palmCount=isl.bio==='sand'?(isl.tier==='major'?9:isl.tier==='tiny'?2:5):(isl.tier==='major'?3:1);
+ for(let p=0;p<palmCount;p++){
+  const a=hs(sd,260+p)*TAU,rr=R*(.12+hs(sd,270+p)*.52);
+  const px=Math.cos(a)*rr,py=Math.sin(a)*rr*.72;
+  const tall=isl.landmark&&p===0?1.35:1;
+  const hgt=R*(.24+hs(sd,280+p)*.18)*tall;
+  const lean=(hs(sd,290+p)-.5)*hgt*.32;
+  const sway=Math.sin(tm*.9+p)*0.22;
+  drawPalm(g,px,py,hgt,lean,R*(.21+tall*.03),sway,sd,p);
+ }
+}
+
+// Скалы (для rock и крупных/средних островков)
+if(isl.bio==='rock'){
+ const rockCount=isl.tier==='major'?11:isl.tier==='tiny'?3:6;
+ for(let p=0;p<rockCount;p++){
+  const a=hs(sd,350+p)*TAU,rr=R*(.1+hs(sd,360+p)*.58);
+  const px=Math.cos(a)*rr,py=Math.sin(a)*rr*.72;
+  const tall=isl.landmark&&p===0;
+  drawRockFormation(g,px,py,R*(.09+hs(sd,370+p)*.08),tall,sd+p*11);
+ }
+}
+
+// Мусорный нанос (обломки, бочки, ориентир)
 if(isl.bio==='trash'){
-for(let p=0;p<6;p++){
-const a=hs(sd,190+p)*TAU,rr=R*(.12+hs(sd,200+p)*.6),px=Math.cos(a)*rr,py=Math.sin(a)*rr*.72,
-rw=R*(.07+hs(sd,210+p)*.05);
-g.fillStyle='#2f3740';g.beginPath();g.ellipse(px,py,rw,rw*.62,.3,0,TAU);g.fill();
-g.fillStyle='#1b2129';g.beginPath();g.ellipse(px,py,rw*.46,rw*.28,.3,0,TAU);g.fill()}}
-g.restore()}}
+ const tCount=isl.tier==='major'?10:isl.tier==='tiny'?3:6;
+ for(let p=0;p<tCount;p++){
+  const a=hs(sd,450+p)*TAU,rr=R*(.1+hs(sd,460+p)*.58);
+  const px=Math.cos(a)*rr,py=Math.sin(a)*rr*.72;
+  drawTrashDebris(g,px,py,R*(.065+hs(sd,470+p)*.045),sd+p*13,isl.landmark&&p===0);
+ }
+}
+
+g.restore()}
+}
 function tileDraw(tx,ty){
 const x=tx*TS-TS/2,y=ty*TS-TS/2,ph=TS/4;
 for(let i=0;i<4;i++){const h=hs(tx*4+i,ty*7+i*3);
