@@ -1,6 +1,6 @@
 /* ============================================================
-   RIF · СЕТЬ И ЦИКЛ: пакеты состояния/зеркала, шаги, окружение
-   игрока (env) и главный update — приоритет смерти от кальмара.
+   RIF · СЕТЬ И ЦИКЛ: пакеты состояния/зеркала, шаги, всплески
+   гребков, окружение игрока (env) и главный update.
    ============================================================ */
 'use strict';
 
@@ -61,13 +61,31 @@ function emitStep(side,onRaft,isl,spd,bare,fins){
  parts.push({x:ME.x+side*3.5,y:ME.y+10,vx:(Math.random()-.5)*10,vy:-6-Math.random()*8,g:28,
   life:.4,max:.4,col:fins?'#bfe6f5':(bare?'#e8d2b4':(onRaft?'#3a2412':'#7a6644')),sz:fins?1.6:1.2})}
 
+/* всплеск под вход руки в воду: координаты вычисляются из траектории
+   swimHand(u=0) с учётом масштаба тела, clip-сдвига и bobbing'а */
+function emitStroke(side, spd) {
+  const f = (ME.f < 0) ? -1 : 1;
+  const S = 1.1;
+  const bob = Math.sin(tm * 3.1) * 1.6 + Math.sin(tm * 5.7) * 0.4 + Math.sin(tm * 1.3) * 0.7;
+  // swimHand(u=0, side): локальные координаты кисти при входе в воду
+  //   x = side * 18  (далеко впереди)
+  //   y = -4         (у поверхности)
+  // Трансформация в мировые: scale(f*S, S), translate(0, 10.5), + bob
+  const hx = ME.x + side * 18 * f * S;
+  const hy = ME.y + (-4 + 10.5 + bob) * S;
+  
+  const q = clamp(0.45 + spd / 160, 0.4, 1);
+  sfxMe('stroke', null, q, hx, hy);
+  burstAt(hx, hy, '#bfeeff', 5, 70, 0.42);
+  fx.push({x: hx, y: hy, t: 0, ring: 1});
+}
+
 const env={keys:envKeys,joy:()=>joy,ptr:()=>null,view:()=>({W,H,ZOOM}),cam,raftAt,islandAt,
  swimMul:()=>1,airMax:()=>100,LOST_WARN,LOST_HURT,setAlert,toast,sfx,splash,raftSpeed,
  sfxMe:(n,k,q,x,y)=>sfxMe(n,k,q,x,y),
  burst:(x,y,c,n,sp,life)=>burstAt(x,y,c,n,sp,life),
  respawn:p=>respawnPlayer(p),
  krakenHolds:p=>!!(p&&wReady()&&WORLD.holds&&WORLD.holds(p.id)),
- /* про поедание решает ТОЛЬКО хост; гость свою смерть играет сам */
  onDeath:p=>{
   if(!p||p.id!==ME.id)return false;
   if(NET.on&&!NET.host)return false;
@@ -82,10 +100,8 @@ function update(dt){
  for(const p of allP()){
   if((p.immune||0)>0&&!p.dead)p.immune=Math.max(0,p.immune-dt);
   if(p.eaten)p.vx=p.vy=0;
-  if(p!==ME&&p.dead&&PLR.tickDeath)PLR.tickDeath(p,dt,null)}
+  if(p!==ME&&p.dead&&PLR.tickDeath&&!NET.host)PLR.tickDeath(p,dt,null)}
 
- /* ХОСТ: разруливает нулевое HP у любого игрока в пасти раньше,
-    чем кальмар успеет отпустить жертву — убирает цикл «схватил-отпустил» */
  if((!NET.on||NET.host)&&wReady()&&WORLD.dropDead)WORLD.dropDead();
 
  if(ME.eaten){
@@ -104,7 +120,7 @@ function update(dt){
   document.getElementById('hpb').style.width='0%';
   return}
 
- const res=PLR?PLR.update(ME,dt,env):{spd:0,foot:0};
+ const res=PLR?PLR.update(ME,dt,env):{spd:0,foot:0,stroke:0};
  if(!fin(ME.x)||!fin(ME.y)){ME.x=ME.y=ME.vx=ME.vy=0}
 
  if(ME.dead){
@@ -123,6 +139,7 @@ function update(dt){
   return}
 
  if(res.foot&&!tear)emitStep(res.foot,res.onRaft,res.isl,res.spd,res.bare,res.fins);
+ if(res.stroke&&!tear)emitStroke(res.stroke,res.spd);
 
  if(tear){
   const moving=Math.hypot(ME.vx,ME.vy)>26;
@@ -160,7 +177,8 @@ function update(dt){
     else breakTile(h.tx,h.ty,ME.id)}}}
 
  syncHooks();
- audioTick(res.sw?Math.min(1,res.spd/85):0);
+ /* шипение воды при плавании приглушено: основную озвучку несут всплески гребков */
+ audioTick(res.sw?Math.min(1,res.spd/85)*.4:0);
  shake=Math.max(0,shake-dt*28);
  cam.x+=(ME.x-cam.x)*Math.min(1,dt*5);cam.y+=(ME.y-cam.y)*Math.min(1,dt*5);
  if(!fin(cam.x)||!fin(cam.y)){cam.x=ME.x;cam.y=ME.y}
