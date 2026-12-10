@@ -212,7 +212,7 @@ function tickDeath(p,dt,env){
  const local=!D.remote;
  if(D.phase==='act'){
   if(D.water){D.bt-=dt;if(D.bt<=0){D.bt=.11+Math.random()*.16;pushBubble(D,1+(Math.random()*2|0))}}
-  else if(D.t>.85&&!D.thud){D.thud=1;
+  else if(D.t>.85&&!D.thud){D.thud=true;
    if(local&&env){env.sfxMe&&env.sfxMe('thud',null,1,p.x,p.y);env.burst&&env.burst(p.x,p.y+7,'#c9b79a',9,62,.42)}}
   if(!D.water&&D.t>1.5&&!D.buzz){D.buzz=1;if(local&&env&&env.sfxMe)env.sfxMe('buzz',null,.85,p.x,p.y)}
   if(D.t>=D.dur){D.phase='after';D.t=0;
