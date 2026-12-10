@@ -1,9 +1,9 @@
 /* ============================================================
    RIF · РЕНДЕР: океан, острова, плот, лут, игроки, эффекты,
-   оверлей (курс на плот, подсказки, прогресс разбора/разрыва).
+   оверлей — только навигация и прогресс действий.
+   Текстовые подсказки над поясом и всплывающие ярлыки убраны.
    ============================================================ */
 'use strict';
-
 function water(){
  const q=QP[quality]||QP.high,ox=cam.x+travel,wsx=wx=>wx-travel-cam.x+W/2;
  const gr=g.createLinearGradient(0,0,0,H);
@@ -22,7 +22,6 @@ function water(){
     const h=hs(gx,gy),a=Math.sin(tm*2.2+h*20);if(a<.35)continue;
     g.fillStyle='rgba(255,255,240,'+(a-.35)*.7*q.glint+')';
     g.beginPath();g.ellipse(wsx(gx*G+h*G),sy(gy*G+hs(gy,gx)*G),3+h*3,1+h,0,0,7);g.fill()}}}
-
 function drawIslands(){
  for(const isl of islands){
   const X=sx(isl.x),Y=sy(isl.y),R=isl.r;
@@ -59,14 +58,14 @@ function drawIslands(){
   if(isl.bio==='rock'){
    for(let p=0;p<6;p++){
     const a=hs(sd,190+p)*TAU,rr=R*(.1+hs(sd,200+p)*.58),px=Math.cos(a)*rr,py=Math.sin(a)*rr*.72,
-          h=R*(.14+hs(sd,210+p)*.16);
+     h=R*(.14+hs(sd,210+p)*.16);
     g.fillStyle='#5f6a72';g.beginPath();
     g.moveTo(px-h*.8,py+h*.42);g.lineTo(px-h*.42,py-h*.62);g.lineTo(px+h*.18,py-h*.86);
     g.lineTo(px+h*.72,py-h*.24);g.lineTo(px+h*.86,py+h*.42);g.closePath();g.fill()}}
   if(isl.bio==='coral'){
    for(let p=0;p<12;p++){
     const a=hs(sd,190+p)*TAU,rr=R*(.14+hs(sd,200+p)*.62),px=Math.cos(a)*rr,py=Math.sin(a)*rr*.72,
-          h=R*(.07+hs(sd,210+p)*.09);
+     h=R*(.07+hs(sd,210+p)*.09);
     g.strokeStyle=['#e0567f','#f0a03c','#5fd0c8','#c86bd8'][p%4];
     g.lineWidth=Math.max(3,h*.24);g.lineCap='round';
     g.beginPath();g.moveTo(px,py+h*.4);g.lineTo(px,py-h*.5);
@@ -76,11 +75,10 @@ function drawIslands(){
   if(isl.bio==='trash'){
    for(let p=0;p<6;p++){
     const a=hs(sd,190+p)*TAU,rr=R*(.12+hs(sd,200+p)*.6),px=Math.cos(a)*rr,py=Math.sin(a)*rr*.72,
-          rw=R*(.07+hs(sd,210+p)*.05);
+     rw=R*(.07+hs(sd,210+p)*.05);
     g.fillStyle='#2f3740';g.beginPath();g.ellipse(px,py,rw,rw*.62,.3,0,TAU);g.fill();
     g.fillStyle='#1b2129';g.beginPath();g.ellipse(px,py,rw*.46,rw*.28,.3,0,TAU);g.fill()}}
   g.restore()}}
-
 function tileDraw(tx,ty){
  const x=tx*TS-TS/2,y=ty*TS-TS/2,ph=TS/4;
  for(let i=0;i<4;i++){const h=hs(tx*4+i,ty*7+i*3);
@@ -90,7 +88,6 @@ function tileDraw(tx,ty){
  g.fillStyle='#3a3e42';
  [[4,3],[TS-4,3],[4,TS-3],[TS-4,TS-3]].forEach(p=>{g.beginPath();g.arc(x+p[0],y+p[1],1.5,0,7);g.fill()});
  g.strokeStyle='rgba(30,15,5,.6)';g.lineWidth=1;g.strokeRect(x+.5,y+.5,TS-1,TS-1)}
-
 function hammerOverlay(arr){
  const can=tileAfford(),pu=.5+.5*Math.sin(tm*3.4),hv=hoverTile();
  const seen=new Set(),cand=[];
@@ -123,7 +120,6 @@ function hammerOverlay(arr){
   g.font='700 15px system-ui';g.textAlign='center';g.textBaseline='middle';
   g.fillStyle='rgba('+col+',.95)';g.fillText(hv.ex?'🔨':(hv.ok?'+':'✕'),x+TS/2,y+TS/2)}
  g.restore()}
-
 function raft(){
  g.save();g.translate(sx(0),sy(0)+Math.sin(tm*1.6)*1.5);g.rotate(Math.sin(tm*1.1)*.012);
  const arr=[...S.tiles].map(k=>k.split(',').map(Number));
@@ -131,7 +127,6 @@ function raft(){
  arr.forEach(([a,b])=>tileDraw(a,b));
  if(holdsTool(ME.id,'hammer')&&!tear&&!ME.eaten&&!ME.dead)hammerOverlay(arr);
  g.restore()}
-
 function effectsUnder(){
  for(const f of fx){
   if(!f.ring)continue;
@@ -143,7 +138,6 @@ function effectsUnder(){
   g.stroke();
  }
 }
-
 function effects(){
  for(const f of fx){
   if(f.ring)continue;
@@ -158,14 +152,8 @@ function effects(){
   g.globalAlpha=1;
  }
 }
-
-function label(X,Y,txt,col){
- g.save();g.font='600 11px system-ui';g.textAlign='center';
- const w=g.measureText(txt).width+16;
- g.fillStyle='rgba(6,24,38,.78)';g.beginPath();g.roundRect(X-w/2,Y-12,w,22,10);g.fill();
- g.strokeStyle='rgba(255,255,255,.16)';g.lineWidth=1;g.stroke();
- g.fillStyle=col||'#eaf6fb';g.fillText(txt,X,Y+3);g.restore()}
-
+/* оверлей: только указатель на плот, курс мира и кольца прогресса.
+   Никаких текстовых подсказок и всплывающих ярлыков. */
 function drawOverlay(){
  const rx=(0-cam.x)*ZOOM+W/2,ry=(0-cam.y)*ZOOM+H/2,m=48,dR=Math.round(Math.hypot(ME.x,ME.y));
  if(!ME.eaten&&!ME.dead&&(rx<m||rx>W-m||ry<m||ry>H-m)){
@@ -175,26 +163,11 @@ function drawOverlay(){
   g.save();g.globalAlpha=.9;g.font='600 11px system-ui';g.textAlign='center';
   g.fillStyle=hot?'#ffd9d3':'#fff';g.fillText('🛶 плот '+dR+'м',cx,cy+22);g.restore()}
  if(wReady())WORLD.drawWaypoint(g);
- if(ME.eaten||ME.dead){
-  const msg=ME.dead?(ME.dead.water?'🫧 Ты тонешь… руки сами молотят воду':'🪰 Ты отключился… мухи уже кружат')
-   :'🦑 Тварь жуёт и выплёвывает вещи…';
-  g.save();g.font='600 12px system-ui';g.textAlign='center';
-  g.fillStyle='rgba(0,20,40,.6)';g.fillText(msg,W/2+1,H-103);
-  g.fillStyle='#ffd9d3';g.fillText(msg,W/2,H-104);g.restore();return}
- const hammer=holdsTool(ME.id,'hammer')&&!tear;
- if(hammer){
+ if(ME.eaten||ME.dead)return;
+ if(holdsTool(ME.id,'hammer')&&!tear){
   const px=(ME.x-cam.x)*ZOOM+W/2,py=(ME.y-cam.y)*ZOOM+H/2;
   g.save();g.setLineDash([7,9]);g.lineWidth=1.4;g.strokeStyle='rgba(255,196,107,.22)';
   g.beginPath();g.arc(px,py,REACH*ZOOM,0,TAU);g.stroke();g.restore()}
- if(!tear&&!hold){
-  const hw=hoverWear(),hi=hw?null:hoverIslandWear();
-  const tgt=hw?{x:hw.x,y:hw.y}:hi?{x:hi.x,y:hi.y}:null;
-  if(tgt){
-   const X=(tgt.x-cam.x)*ZOOM+W/2,Y=(tgt.y-cam.y)*ZOOM+H/2-30*ZOOM,pu=.72+.28*Math.sin(tm*4.2);
-   g.save();g.globalAlpha=pu;
-   label(X,Y,'Держите '+keyName(BIND.tear[0]||'KeyG')+', чтобы разорвать','#b6ffd4');g.restore();
-   g.save();g.strokeStyle='rgba(95,208,200,'+(.4+pu*.35).toFixed(2)+')';g.lineWidth=2;
-   g.beginPath();g.ellipse(X,(tgt.y-cam.y)*ZOOM+H/2,20*ZOOM,11*ZOOM,0,0,TAU);g.stroke();g.restore()}}
  if(hold){
   const X=(hold.tx*TS-cam.x)*ZOOM+W/2,Y=(hold.ty*TS-cam.y)*ZOOM+H/2,R=Math.max(15,21*ZOOM);
   const left=Math.max(0,1-hold.t/HOLD_DEL);
@@ -208,7 +181,7 @@ function drawOverlay(){
   g.fillText(Math.ceil(HOLD_DEL-hold.t),X,Y);g.restore()}
  if(tear){
   const X=(ME.x-cam.x)*ZOOM+W/2,Y=(ME.y-cam.y)*ZOOM+H/2-44*ZOOM,R=Math.max(16,22*ZOOM),
-        u=clamp(tear.t/tear.dur,0,1);
+   u=clamp(tear.t/tear.dur,0,1);
   g.save();
   g.fillStyle='rgba(6,24,38,.66)';g.beginPath();g.arc(X,Y,R+6,0,TAU);g.fill();
   g.lineWidth=Math.max(3,5*ZOOM);g.lineCap='round';
@@ -217,32 +190,13 @@ function drawOverlay(){
   lg.addColorStop(0,'#5fd0c8');lg.addColorStop(1,'#ffc46b');
   g.strokeStyle=lg;g.beginPath();g.arc(X,Y,R,-Math.PI/2,-Math.PI/2+TAU*u);g.stroke();
   g.font='700 '+Math.max(12,14*ZOOM)+'px system-ui';g.textAlign='center';g.textBaseline='middle';
-  g.fillStyle='#eaf6fb';g.fillText('✂',X,Y);g.restore();
-  label(X,Y-R-16,'Рвём: '+(NAME[tear.item.k]||'')+' · '+Math.max(0,tear.dur-tear.t).toFixed(1)+' с','#b6ffd4')}
- const hv=hammer?hoverTile():null;
- if(hv&&!hold){
-  const X=(hv.tx*TS-cam.x)*ZOOM+W/2,Y=(hv.ty*TS-cam.y)*ZOOM+H/2-TS*.62*ZOOM;
-  label(X,Y,hv.ex?'зажми ЛКМ · разобрать':(hv.ok?'ЛКМ · построить':'нет ресурсов'),
-   hv.ex?'#ffd9d3':(hv.ok?'#b6ffd4':'#ffb3a6'))}
- let msg=null;
- if(tear)msg=tear.hold?('Держи '+keyName(BIND.tear[0]||'G')+' · отпусти или двинься, чтобы прервать')
-  :'Esc или движение — прервать разрыв';
- else if(hold)msg='Разбор… отпусти ЛКМ, чтобы прервать';
- else if(hammer)msg='🔨 Подсвечены плиты в радиусе досягаемости';
- else if(holdsTool(ME.id,'spear'))msg='🗡 ЛКМ — выпад копьём (удар виден и слышен другу)';
- else if((ME.immune||0)>0&&(ME.immune||0)<20)msg='🩲 Иммунитет '+Math.ceil(ME.immune)+' с · лови свои вещи крюком!';
- else msg='ПКМ по предмету — меню · наведи на одежду рядом и держи '+keyName(BIND.tear[0]||'G');
- if(msg){g.save();g.font='600 12px system-ui';g.textAlign='center';
-  g.fillStyle='rgba(0,20,40,.6)';g.fillText(msg,W/2+1,H-103);
-  g.fillStyle=tear?'#b6ffd4':(hold?'#ffd9d3':'#ffd76a');g.fillText(msg,W/2,H-104);g.restore()}}
-
+  g.fillStyle='#eaf6fb';g.fillText('✂',X,Y);g.restore()}}
 function drawPlayers(){
  for(const p of allP().sort((a,b)=>a.y-b.y)){
   if(p.eaten)continue;
   if(PLR)PLR.draw(g,p,{x:sx(p.x),y:sy(p.y),t:tm,names:showNames,
    name:p===ME?(ME.name||'Вы'):(p.name||'Друг'),icon:ICON,
    grabbed:wReady()&&WORLD.isGrabbed&&WORLD.isGrabbed()===p.id})}}
-
 function draw(){
  if(!fin(W)||!fin(H)||W<2||H<2){rs();return}
  const sh=shake>0?shake:0;

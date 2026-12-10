@@ -2,18 +2,19 @@
    RIF — МАСТЕРСКАЯ: прокачка крюка + крафт.
    window.RaftUp — только UI и уровни; ресурсы считает хост-игра
    через D.countRes (пояс + рюкзак вместе).
+   Карточки крафта: иконка, текст и кнопка прижаты к верхнему краю.
    ============================================================ */
 (function(){
 'use strict';
 const HOOK_COST=[{wood:6,rope:2},{wood:10,scrap:4},{wood:14,scrap:6,circuit:2}];
 const RECIPES=[
- {id:'t_spear',n:'Примитивное копьё',d:'Удар — ЛКМ в сторону курсора. Урон наносит наконечник.',cost:{wood:10,rope:2},tool:1},
- {id:'t_hammer',n:'Примитивный молоток',d:'Строит плиты и разбирает их удержанием ЛКМ 4 секунды.',cost:{wood:10},tool:1},
- {id:'w_hat_diver',n:'Шлем аквалангиста',d:'−20% к скорости замерзания в воде.',cost:{glass:4,plastic:2,rope:1},diver:1},
- {id:'w_top_diver',n:'Куртка аквалангиста',d:'−20% к скорости замерзания в воде.',cost:{cloth:6,plastic:3,rope:2},diver:1},
- {id:'w_bot_diver',n:'Штаны аквалангиста',d:'−20% к скорости замерзания в воде.',cost:{cloth:5,plastic:2,rope:1},diver:1},
- {id:'w_gloves_diver',n:'Перчатки аквалангиста',d:'−20% к скорости замерзания в воде.',cost:{cloth:3,plastic:2},diver:1},
- {id:'w_shoes_fins',n:'Ласты',d:'В воде +50% скорости, по плоту −50% и чавканье.',cost:{plastic:4,scrap:2,rope:1},diver:1}
+{id:'t_spear',n:'Примитивное копьё',d:'Удар — ЛКМ в сторону курсора. Урон наносит наконечник.',cost:{wood:10,rope:2},tool:1},
+{id:'t_hammer',n:'Примитивный молоток',d:'Строит плиты и разбирает их удержанием ЛКМ 4 секунды.',cost:{wood:10},tool:1},
+{id:'w_hat_diver',n:'Шлем аквалангиста',d:'−20% к скорости замерзания в воде.',cost:{glass:4,plastic:2,rope:1},diver:1},
+{id:'w_top_diver',n:'Куртка аквалангиста',d:'−20% к скорости замерзания в воде.',cost:{cloth:6,plastic:3,rope:2},diver:1},
+{id:'w_bot_diver',n:'Штаны аквалангиста',d:'−20% к скорости замерзания в воде.',cost:{cloth:5,plastic:2,rope:1},diver:1},
+{id:'w_gloves_diver',n:'Перчатки аквалангиста',d:'−20% к скорости замерзания в воде.',cost:{cloth:3,plastic:2},diver:1},
+{id:'w_shoes_fins',n:'Ласты',d:'В воде +50% скорости, по плоту −50% и чавканье.',cost:{plastic:4,scrap:2,rope:1},diver:1}
 ];
 let D=null,ready=false,lvs={},box=null,sig='';
 const meId=()=>D.meId();
@@ -43,7 +44,6 @@ function render(){
   h+='<div class="up craft'+(ok?' can':'')+'"><div class="ci" data-ic="'+r.id+'"></div><div class="cb">'+
    '<b>'+r.n+'</b><small>'+r.d+'</small><div class="cc">'+costStr(r.cost)+'</div></div>'+
    '<button class="mk" data-craft="'+r.id+'"'+(ok?'':' disabled')+'>Создать</button></div>'}
- h+='<div class="upNote">Ресурсы считаются из пояса и рюкзака вместе. Готовая вещь ложится в свободный слот, иначе — рядом с тобой.</div>';
  box.innerHTML=h;
  box.querySelectorAll('[data-ic]').forEach(el=>{
   const cv=document.createElement('canvas');cv.width=cv.height=38;
@@ -56,21 +56,23 @@ function injectStyle(){
  if(document.getElementById('upStyle'))return;
  const st=document.createElement('style');st.id='upStyle';
  st.textContent=`
-#ups .upSec{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut,#4b6a78);margin:2px 0 6px;font-weight:700}
-#ups .up.craft{display:flex;align-items:center;gap:9px;cursor:default;padding:8px 9px}
+#ups .upSec{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;
+ color:var(--mut,#4b6a78);margin:2px 0 6px;font-weight:700}
+#ups .up.craft{display:flex;align-items:flex-start;gap:9px;cursor:default;padding:8px 9px}
 #ups .up.craft.can{border-color:rgba(95,208,200,.6);background:rgba(95,208,200,.14)}
-#ups .up.craft .ci{flex:0 0 auto;width:38px;height:38px;display:flex;align-items:center;justify-content:center;
- border-radius:10px;background:rgba(255,255,255,.3);border:1px solid rgba(255,255,255,.4)}
+#ups .up.craft .ci{flex:0 0 auto;align-self:flex-start;width:38px;height:38px;
+ display:flex;align-items:center;justify-content:center;border-radius:10px;
+ background:rgba(255,255,255,.3);border:1px solid rgba(255,255,255,.4)}
 #ups .up.craft .ci canvas{position:static!important;inset:auto!important;width:38px!important;height:38px!important}
-#ups .up.craft .cb{flex:1;min-width:0}
+#ups .up.craft .cb{flex:1;min-width:0;align-self:flex-start}
 #ups .up.craft .cb b{font-size:12.5px;display:block}
 #ups .up.craft .cb small{margin:1px 0 3px}
 #ups .up.craft .cc{display:flex;flex-wrap:wrap;gap:4px}
-#ups .mk{flex:0 0 auto;border:1px solid rgba(255,255,255,.5);border-radius:10px;padding:7px 10px;font-size:11.5px;font-weight:700;cursor:pointer;
+#ups .mk{flex:0 0 auto;align-self:flex-start;border:1px solid rgba(255,255,255,.5);
+ border-radius:10px;padding:7px 10px;font-size:11.5px;font-weight:700;cursor:pointer;
  background:linear-gradient(135deg,#ffdca6,#e0922f);color:#2a1602;min-height:34px}
 #ups .mk:disabled{opacity:.45;cursor:default;background:rgba(255,255,255,.2);color:inherit}
-#ups .mk:not(:disabled):active{transform:scale(.95)}
-#ups .upNote{font-size:10.5px;color:var(--mut,#4b6a78);padding:4px 2px;line-height:1.4}`;
+#ups .mk:not(:disabled):active{transform:scale(.95)}`;
  document.head.appendChild(st)}
 function init(d){if(ready)return true;D=d;ready=true;
  box=document.querySelector(d.container||'#ups');injectStyle();ensure(meId());render();return true}

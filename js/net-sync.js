@@ -1,6 +1,8 @@
 /* ============================================================
    RIF · СЕТЬ И ЦИКЛ: пакеты состояния/зеркала, шаги, всплески
    гребков, окружение игрока (env) и главный update.
+   Полоски HUD обновляются в самом начале кадра — они видны
+   и живут в любом состоянии, включая смерть и поедание.
    ============================================================ */
 'use strict';
 
@@ -61,23 +63,17 @@ function emitStep(side,onRaft,isl,spd,bare,fins){
  parts.push({x:ME.x+side*3.5,y:ME.y+10,vx:(Math.random()-.5)*10,vy:-6-Math.random()*8,g:28,
   life:.4,max:.4,col:fins?'#bfe6f5':(bare?'#e8d2b4':(onRaft?'#3a2412':'#7a6644')),sz:fins?1.6:1.2})}
 
-/* всплеск под вход руки в воду: координаты вычисляются из траектории
-   swimHand(u=0) с учётом масштаба тела, clip-сдвига и bobbing'а */
-function emitStroke(side, spd) {
-  const f = (ME.f < 0) ? -1 : 1;
-  const S = 1.1;
-  const bob = Math.sin(tm * 3.1) * 1.6 + Math.sin(tm * 5.7) * 0.4 + Math.sin(tm * 1.3) * 0.7;
-  // swimHand(u=0, side): локальные координаты кисти при входе в воду
-  //   x = side * 18  (далеко впереди)
-  //   y = -4         (у поверхности)
-  // Трансформация в мировые: scale(f*S, S), translate(0, 10.5), + bob
-  const hx = ME.x + side * 18 * f * S;
-  const hy = ME.y + (-4 + 10.5 + bob) * S;
-  
-  const q = clamp(0.45 + spd / 160, 0.4, 1);
-  sfxMe('stroke', null, q, hx, hy);
-  burstAt(hx, hy, '#bfeeff', 5, 70, 0.42);
-  fx.push({x: hx, y: hy, t: 0, ring: 1});
+/* всплеск под вход руки в воду: координаты из траектории swimHand(u=0)
+   с учётом масштаба тела, clip-сдвига и bobbing'а */
+function emitStroke(side,spd){
+ const f=(ME.f<0)?-1:1,S=1.1;
+ const bob=Math.sin(tm*3.1)*1.6+Math.sin(tm*5.7)*.4+Math.sin(tm*1.3)*.7;
+ const hx=ME.x+side*18*f*S;
+ const hy=ME.y+(-4+10.5+bob)*S;
+ const q=clamp(.45+spd/160,.4,1);
+ sfxMe('stroke',null,q,hx,hy);
+ burstAt(hx,hy,'#bfeeff',5,70,.42);
+ fx.push({x:hx,y:hy,t:0,ring:1});
 }
 
 const env={keys:envKeys,joy:()=>joy,ptr:()=>null,view:()=>({W,H,ZOOM}),cam,raftAt,islandAt,
@@ -86,55 +82,38 @@ const env={keys:envKeys,joy:()=>joy,ptr:()=>null,view:()=>({W,H,ZOOM}),cam,raftA
  burst:(x,y,c,n,sp,life)=>burstAt(x,y,c,n,sp,life),
  respawn:p=>respawnPlayer(p),
  krakenHolds:p=>!!(p&&wReady()&&WORLD.holds&&WORLD.holds(p.id)),
- /* определить фазу кальмара для локального игрока */
  krakenPhase:()=>{
   if(!wReady()||!WORLD.krakenPhase)return null;
-  return WORLD.krakenPhase();
- },
+  return WORLD.krakenPhase()},
  onDeath:p=>{
   if(!p||p.id!==ME.id)return false;
   if(NET.on&&!NET.host)return false;
   return !!(wReady()&&WORLD.playerDied&&WORLD.playerDied(p.id))}};
 
 /* панические звуки при захвате кальмаром:
-   - фаза grab: случайные крики каждые 1-3 секунды (через funnyCall)
-   - фаза maw: каждый укус прерывает текущий крик и запускает новый */
-let panicTimer=null;
-let panicPhase=null;
-let lastPanicHp=null;
-
+   grab — крики каждые 1–3 с, maw — новый крик на каждый укус */
+let panicTimer=null,panicPhase=null,lastPanicHp=null;
 function schedulePanicGrab(){
  if(panicPhase!=='grab')return;
  const delay=1000+Math.random()*2000;
  panicTimer=setTimeout(()=>{
   const held=env.krakenHolds&&env.krakenHolds(ME);
   const phase=env.krakenPhase?env.krakenPhase():null;
-  if(held&&!ME.dead&&!ME.eaten&&phase==='grab'){
-   funnyCall();
-   schedulePanicGrab();
-  }else{
-   panicTimer=null;
-  }
+  if(held&&!ME.dead&&!ME.eaten&&phase==='grab'){funnyCall();schedulePanicGrab()}
+  else panicTimer=null;
  },delay);
 }
-
 function startPanicGrab(){
  if(panicTimer)return;
- panicPhase='grab';
- funnyCall();
- schedulePanicGrab();
+ panicPhase='grab';funnyCall();schedulePanicGrab();
 }
-
 function stopPanic(){
- if(panicTimer){
-  clearTimeout(panicTimer);
-  panicTimer=null;
- }
- panicPhase=null;
- lastPanicHp=null;
+ if(panicTimer){clearTimeout(panicTimer);panicTimer=null}
+ panicPhase=null;lastPanicHp=null;
 }
 
 function update(dt){
+ syncVitals();
  playAcc+=dt*1000;
  const rs=raftSpeed();
  travel+=rs*dt;
@@ -150,38 +129,21 @@ function update(dt){
  /* панические звуки при захвате кальмаром */
  const isHeld=env.krakenHolds&&env.krakenHolds(ME);
  const phase=env.krakenPhase?env.krakenPhase():null;
- 
  if(isHeld&&!ME.dead&&!ME.eaten){
   if(phase==='grab'&&panicPhase!=='grab'){
-   // Перешли в фазу захвата — запускаем таймер
    if(panicTimer){clearTimeout(panicTimer);panicTimer=null}
-   startPanicGrab();
-   lastPanicHp=ME.hp;
+   startPanicGrab();lastPanicHp=ME.hp;
   }else if(phase==='maw'){
-   // Фаза укусов — каждый укус прерывает предыдущий крик и запускает новый
    if(panicPhase!=='maw'){
     if(panicTimer){clearTimeout(panicTimer);panicTimer=null}
-    panicPhase='maw';
-    lastPanicHp=ME.hp;
+    panicPhase='maw';lastPanicHp=ME.hp;
    }
-   
-   // Проверяем укус по уменьшению HP
-   if(lastPanicHp!==null&&ME.hp<lastPanicHp){
-    // Мгновенно прерываем текущий звук и запускаем новый
-    funnyCall();
-   }
+   if(lastPanicHp!==null&&ME.hp<lastPanicHp)funnyCall();
    lastPanicHp=ME.hp;
   }
-  
-  if(!ME._panicStarted){
-   ME._panicStarted=true;
-  }
+  if(!ME._panicStarted)ME._panicStarted=true;
  }else{
-  // Не схвачен или мёртв — останавливаем всё
-  if(ME._panicStarted){
-   ME._panicStarted=false;
-   stopPanic();
-  }
+  if(ME._panicStarted){ME._panicStarted=false;stopPanic()}
   lastPanicHp=null;
  }
 
@@ -198,7 +160,6 @@ function update(dt){
   const kw=(wReady()&&WORLD.krakenPos)?WORLD.krakenPos():null;
   cam.x+=((kw?kw.x:ME.x)-cam.x)*Math.min(1,dt*2.2);
   cam.y+=((kw?kw.y:ME.y)-cam.y)*Math.min(1,dt*2.2);
-  document.getElementById('hpb').style.width='0%';
   return}
 
  const res=PLR?PLR.update(ME,dt,env):{spd:0,foot:0,stroke:0};
@@ -216,7 +177,6 @@ function update(dt){
   if(wReady())WORLD.tick(dt);
   partsTick(dt);
   for(let i=fx.length-1;i>=0;i--){fx[i].t+=dt;if(fx[i].t>1.2)fx.splice(i,1)}
-  document.getElementById('hpb').style.width='0%';
   return}
 
  if(res.foot&&!tear)emitStep(res.foot,res.onRaft,res.isl,res.spd,res.bare,res.fins);
@@ -258,7 +218,7 @@ function update(dt){
     else breakTile(h.tx,h.ty,ME.id)}}}
 
  syncHooks();
- /* шипение воды при плавании приглушено: основную озвучку несут всплески гребков */
+ /* шипение воды приглушено: основную озвучку несут всплески гребков */
  audioTick(res.sw?Math.min(1,res.spd/85)*.4:0);
  shake=Math.max(0,shake-dt*28);
  cam.x+=(ME.x-cam.x)*Math.min(1,dt*5);cam.y+=(ME.y-cam.y)*Math.min(1,dt*5);
@@ -270,8 +230,4 @@ function update(dt){
  if(wReady())WORLD.tick(dt);
  partsTick(dt);
  for(let i=fx.length-1;i>=0;i--){fx[i].t+=dt;if(fx[i].t>1.2)fx.splice(i,1)}
- document.getElementById('hpb').style.width=Math.max(0,ME.hp)+'%';
- const warm=100-clamp(ME.cold||0,0,100),cb=document.getElementById('coldb');
- cb.style.width=warm+'%';
- cb.style.background=warm>50?'linear-gradient(90deg,#4aa8e8,#8fd0ff)':
-  (warm>25?'linear-gradient(90deg,#c98a2a,#e8b13a)':'linear-gradient(90deg,#b3382c,#ff8a7a)')}
+ syncVitals()}

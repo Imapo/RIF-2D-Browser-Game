@@ -1,15 +1,12 @@
 /* ============================================================
    RIF — ИГРОК: гардероб, инструменты, тепло, ласты, шаги,
    удары (ac), РАЗРЫВ ТКАНИ (tr) и СМЕРТЬ (dd) — всё в presence.
-   ПЛАВАНИЕ: кроль — руки идут по естественной траектории
-   (захват/гребок под водой, recovery с высоким локтем),
-   тело слегка ролится; фаза выдаёт события гребка (stroke),
-   по которым синхронизируются всплески воды и звук.
-   СМЕРТЬ ЯКОРИТСЯ К МЕСТУ:
-   • умер на плоту  → тело лежит на плоту и едет вместе с ним;
-   • умер в воде/на острове → тело остаётся в той же точке моря
-     (движется вместе с течением, как острова), НЕ проплывает
-     сквозь мир со скоростью плота.
+   ПЛАВАНИЕ: кроль — руки идут по естественной траектории,
+   тело слегка ролится; фаза выдаёт события гребка (stroke).
+   ПОЛОСКИ НАД ГОЛОВОЙ: у себя — здоровье (если <100%) и
+   замерзание (если мёрзнем); у друзей — только здоровье.
+   СМЕРТЬ ЯКОРИТСЯ К МЕСТУ: на плоту едет с плотом,
+   в воде/на острове остаётся в точке моря.
    ============================================================ */
 (function(){
 'use strict';
@@ -309,7 +306,7 @@ function update(p,dt,env){
  return{onRaft,isl,sw,spd:spdNow,mv:moving&&!held,foot,stroke,bare:isBarefoot(p),fins,cold:p.cold,diver:dn,held}}
 
 function netOut(p){
- const o={h:(p.hold.main||'')+','+(p.hold.off||'')},n=Date.now();
+ const o={h:(p.hold.main||'')+','+(p.hold.off||''),hp:Math.round(clamp(p.hp==null?100:p.hp,0,100))},n=Date.now();
  if(!p._apT||n-p._apT>2500){p._apT=n;o.ap=pack(p.look)}
  if(p.act&&p.act.seq)o.ac={k:p.act.kind,a:+p.act.ang.toFixed(2),s:p.act.seq};
  if(p.dead)o.dd={s:p.dead.seq,m:p.dead.water?1:0,r:p.dead.onRaft?1:0,ps:p.dead.ps,d:+p.dead.dur.toFixed(2)};
@@ -317,6 +314,7 @@ function netOut(p){
   c:(p.tear.w&&p.tear.w.c)||'',c2:(p.tear.w&&p.tear.w.c2)||''};
  return o}
 function netIn(q,d){
+ if(typeof d.hp==='number')q.hp=clamp(d.hp,0,100);
  if(typeof d.ap==='string'){const L=unpack(d.ap);if(L){q.look=L;q.col=L.top.s==='none'?L.skin:L.top.c}}
  if(!q.look){q.look=defaults();q.look.top.c=HEX.test(d.c)?d.c:'#3b82c4';q.col=q.look.top.c}
  if(typeof d.h==='string'){const a=d.h.split(',');q.hold={main:heldDef(a[0])?a[0]:null,off:heldDef(a[1])?a[1]:null}}
@@ -464,19 +462,10 @@ function head(g,L,p,o){
 /* ---------- КРОЛЬ: траектория руки ---------- */
 const qbez=(a,b,c,t)=>{const u=1-t;
  return[u*u*a[0]+2*u*t*b[0]+t*t*c[0],u*u*a[1]+2*u*t*b[1]+t*t*c[1]]};
-function swimHand(u, s) {
-  /* u=0: вход кисти в воду (впереди, у поверхности)
-     u=0..PULL: гребок под водой назад к бедру
-     u=PULL..1: recovery над водой (высокий локоть) вперёд */
-  const PULL = 0.45;
-  if (u < PULL) {
-    const t = u / PULL;
-    return qbez([s*18, -4], [s*14, 8], [s*6, 10], t);
-  } else {
-    const t = (u - PULL) / (1 - PULL);
-    return qbez([s*6, 10], [s*12, -22], [s*18, -4], t);
-  }
-}
+function swimHand(u,s){
+ const PULL=.45;
+ if(u<PULL){const t=u/PULL;return qbez([s*18,-4],[s*14,8],[s*6,10],t)}
+ const t=(u-PULL)/(1-PULL);return qbez([s*6,10],[s*12,-22],[s*18,-4],t)}
 
 function armTargets(p,mv,swim,o){
  const ph=p.ph,br=Math.sin(o.t*1.8)*.35,main=heldDef(p.hold.main),off=heldDef(p.hold.off),A=p.act;
@@ -488,16 +477,14 @@ function armTargets(p,mv,swim,o){
  if(main){m=[sm[0]+4.4,sm[1]+6.2+br*.4];if(mv)m[1]+=Math.abs(Math.sin(ph))-.8}
  if(off){f=[so[0]+1.4,so[1]+8.4+br*.3];oAng=off.rest+1}
  const attacking=A&&main&&(A.kind==='thrust'||A.kind==='chop'||A.kind==='throw');
-  if(swim&&!attacking){
-    const w = ph;
-    const uM = ((w/TAU)%1+1)%1, uF = (((w+Math.PI)/TAU)%1+1)%1;
-    m = swimHand(uM, 1);
-    f = swimHand(uF, -1);
-    /* кисть: при гребке (u<0.45) повёрнута назад-наружу,
-       при recovery — вперёд-внутрь (высокий локоть) */
-    mAng = -0.3 + Math.sin(uM * Math.PI * 2) * 0.5;
-    oAng =  0.3 - Math.sin(uF * Math.PI * 2) * 0.5;
-  }else if(attacking){
+ if(swim&&!attacking){
+  const w=ph;
+  const uM=((w/TAU)%1+1)%1,uF=(((w+Math.PI)/TAU)%1+1)%1;
+  m=swimHand(uM,1);
+  f=swimHand(uF,-1);
+  mAng=-.3+Math.sin(uM*TAU)*.5;
+  oAng=.3-Math.sin(uF*TAU)*.5;
+ }else if(attacking){
   const la=Math.atan2(Math.sin(A.ang),Math.cos(A.ang)*p.f),u=A.t/A.dur,lift=swim?3.4:0;
   if(A.kind==='thrust'){
    const wind=u<.26?u/.26:0;
@@ -521,19 +508,14 @@ function armTargets(p,mv,swim,o){
  }
  return{m,f,mAng,oAng,main,off}}
 function bobOf(p,swim,t){
- if(swim){
-  /* при плавании: основное покачивание + мелкая дрожь —
-     как будто персонажу тяжело держаться на воде */
-  return Math.sin(t*3.1)*1.6+Math.sin(t*5.7)*.4+Math.sin(t*1.3)*.7;
- }
- return (p.sp>10)?-Math.abs(Math.sin(p.ph||0))*1.3:Math.sin(t*1.8)*.3;
-}
+ if(swim)return Math.sin(t*3.1)*1.6+Math.sin(t*5.7)*.4+Math.sin(t*1.3)*.7;
+ return (p.sp>10)?-Math.abs(Math.sin(p.ph||0))*1.3:Math.sin(t*1.8)*.3}
 function drawFigure(g,p,o,swim){
  const L=p.look||(p.look=defaults()),bareTop=L.top.s==='none';
  const T=bareTop?{sl:'none'}:(P.top[L.top.s]||P.top.tee),mv=p.sp>10;
  const waddle=(!swim&&mv&&hasFins(p))?Math.sin(p.ph||0)*1.15:0;
  g.translate(waddle,bobOf(p,swim,o.t));
- if(swim) g.rotate(Math.sin(p.ph) * 0.08);
+ if(swim)g.rotate(Math.sin(p.ph)*.08);
  const tg=armTargets(p,mv,swim,o);
  if(!swim)legs(g,L,p,mv);
  torso(g,L,T);
@@ -544,7 +526,7 @@ function drawHeld(g,p,o,swim){
  const L=p.look||(p.look=defaults()),bareTop=L.top.s==='none';
  const T=bareTop?{sl:'none'}:(P.top[L.top.s]||P.top.tee),mv=p.sp>10;
  g.translate(0,bobOf(p,swim,o.t));
- if(swim) g.rotate(Math.sin(p.ph) * 0.08);
+ if(swim)g.rotate(Math.sin(p.ph)*.08);
  const tg=armTargets(p,mv,swim,o);
  if(p.tear){
   const u=clamp(p.tear.u||0,0,1),sp=2.4+u*5.4,y=-4.4-(swim?3:0),jit=Math.sin(o.t*25)*(.35+u*1.1);
@@ -667,6 +649,39 @@ function spearTip(p,t){
  const B=bodyFrame(p,t),r=ik(7,-7.4,B.tg.m[0],B.tg.m[1],5.4,5.2,-1),a=B.tg.mAng;
  return{x:p.x+B.f*B.S*(r.hx+Math.cos(a)*SPEAR_LEN),
   y:p.y+B.S*(B.bob+r.hy+Math.sin(a)*SPEAR_LEN+(B.swim?10.5:0))}}
+
+/* --------- полоски над головой ---------
+   друзья: только здоровье, если оно не 100%;
+   вы: здоровье (<100%) + запас тепла, если мёрзнем. */
+function headBars(p){
+ const out=[];
+ if(p.dead||p.eaten)return out;
+ const self=(typeof ME!=='undefined'&&p===ME);
+ const hp=clamp(p.hp==null?100:p.hp,0,100);
+ if(self){
+  const cold=clamp(p.cold||0,0,100);
+  if(cold>.5)out.push({v:clamp(1-cold/100,0,1),k:'cold'});
+ }
+ if(hp<99.5)out.push({v:hp/100,k:'hp'});
+ return out}
+function drawBars(g,bars,nameY){
+ const BW=26,BH=4;
+ for(let i=0;i<bars.length;i++){
+  const b=bars[i],y=nameY+5+i*6;
+  g.fillStyle='rgba(4,18,30,.62)';
+  g.beginPath();g.roundRect(-BW/2-1.5,y-1.5,BW+3,BH+3,3.5);g.fill();
+  g.fillStyle='rgba(255,255,255,.16)';
+  g.beginPath();g.roundRect(-BW/2,y,BW,BH,2);g.fill();
+  if(b.v>0){
+   g.fillStyle=b.k==='hp'
+    ?(b.v>.5?'#ff7a63':(b.v>.25?'#e8b13a':'#e8483c'))
+    :(b.v>.5?'#4aa8e8':(b.v>.25?'#e8b13a':'#e84a4a'));
+   g.beginPath();g.roundRect(-BW/2,y,Math.max(2.5,BW*b.v),BH,2);g.fill();
+   g.fillStyle='rgba(255,255,255,.3)';
+   g.beginPath();g.roundRect(-BW/2,y,Math.max(2.5,BW*b.v),1.3,1);g.fill();
+  }
+ }
+}
 function draw(g,p,o){
  if(!p.hold)p.hold={main:null,off:'hook'};if(p.ph==null)p.ph=0;if(p.sp==null)p.sp=0;
  const t=o.t||0;o.t=t;trailTick(p,t);
@@ -684,13 +699,12 @@ function draw(g,p,o){
   g.save();g.scale(f*S,S);g.translate(0,10.5);drawHeld(g,p,o,true);g.restore();
  }else{
   g.save();g.scale(f*S,S);drawFigure(g,p,o,false);drawHeld(g,p,o,false);g.restore()}
- if(p.sw&&!p.dead){const warm=clamp(1-(p.cold||0)/100,0,1);
-  g.fillStyle='rgba(0,0,0,.5)';g.fillRect(-12,-19,24,4);
-  g.fillStyle=warm>.5?'#4aa8e8':(warm>.25?'#e8b13a':'#e84a4a');
-  g.fillRect(-12,-19,24*warm,4)}
- if(o.names&&o.name){g.font='600 11px system-ui,sans-serif';g.textAlign='center';const y=p.sw?-25:-31;
-  g.fillStyle='rgba(0,20,40,.6)';g.fillText(o.name,1,y+1);
-  g.fillStyle=p.dead?'#ffb3a6':'#fff';g.fillText(o.name,0,y)}
+ const bars=headBars(p);
+ const nameY=(p.sw?-25:-31)-bars.length*6;
+ if(bars.length)drawBars(g,bars,nameY);
+ if(o.names&&o.name){g.font='600 11px system-ui,sans-serif';g.textAlign='center';
+  g.fillStyle='rgba(0,20,40,.6)';g.fillText(o.name,1,nameY+1);
+  g.fillStyle=p.dead?'#ffb3a6':'#fff';g.fillText(o.name,0,nameY)}
  g.globalAlpha=1;g.restore()}
 function preview(canvas,look,opt){opt=opt||{};const g=canvas.getContext('2d'),s=opt.scale||8,p=create({f:opt.f||1,sw:!!opt.sw,hold:opt.hold||{main:null,off:'hook'},ph:opt.ph||0,sp:opt.walk?20:0});
  p.look=sanitize(look);g.save();g.clearRect(0,0,canvas.width,canvas.height);g.translate(canvas.width/2,canvas.height*.62);g.scale(s,s);
