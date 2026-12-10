@@ -246,14 +246,18 @@ function animate(p,dt,drivePhase){
 
 function update(p,dt,env){
  if(p.dead){
-  const dr=typeof env.raftSpeed==='function'?env.raftSpeed():CUR_DRIFT;
+  const baseDr=typeof env.raftSpeed==='function'?env.raftSpeed():CUR_DRIFT;
+  const df=window.RaftAnchor&&typeof window.RaftAnchor.driftFactor==='function'?window.RaftAnchor.driftFactor():1;
+  const dr=baseDr*df;
   p.vx=0;p.vy=0;
   if(!p.dead.onRaft)p.x-=dr*dt;
   tickDeath(p,dt,env);animate(p,dt,false);
   return{onRaft:false,isl:null,sw:false,spd:0,mv:false,foot:0,stroke:0,bare:false,fins:false,
    cold:p.cold||0,diver:diverCount(p),dead:true}}
  const k=env.keys(),j=env.joy();
- CUR_DRIFT=typeof env.raftSpeed==='function'?env.raftSpeed():0;
+ const baseDrift=typeof env.raftSpeed==='function'?env.raftSpeed():0;
+ const driftFactor=window.RaftAnchor&&typeof window.RaftAnchor.driftFactor==='function'?window.RaftAnchor.driftFactor():1;
+ CUR_DRIFT=baseDrift*driftFactor;
  const held=!!(env.krakenHolds&&env.krakenHolds(p));
  let dx=(k.KeyD||k.ArrowRight?1:0)-(k.KeyA||k.ArrowLeft?1:0),dy=(k.KeyS||k.ArrowDown?1:0)-(k.KeyW||k.ArrowUp?1:0);
  if(j){dx=j.vx;dy=j.vy}

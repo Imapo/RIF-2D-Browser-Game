@@ -40,6 +40,7 @@ const WEAR={
  w_gloves_diver:{n:'Перчатки аквалангиста',slot:'gloves',s:'divergloves',w:0,diver:1}
 };
 const TOOL={t_spear:{n:'Примитивное копьё',tool:'spear'},t_hammer:{n:'Деревянная киянка',tool:'hammer'}};
+const CUSTOM={};
 for(const k in WEAR){NAME[k]=WEAR[k].n;ALLW[k]=WEAR[k].w}
 for(const k in TOOL)NAME[k]=TOOL[k].n;
 const TEAR_TIME={cap:1.2,beanie:1.3,straw:1.5,pirate:1.6,captain:1.4,
@@ -187,6 +188,7 @@ function drawWear(c,k,r,col){
    if(st==='fingerless'){c.fillStyle='#e2ae82';c.beginPath();c.arc(x,-r*.4,r*.16,0,TAU);c.fill()}}}}
  c.restore()}
 function icon(c,k,r,w){
+ if(CUSTOM[k]){CUSTOM[k].draw(c,k,r,w);return}
  if(TOOL[k]){drawTool(c,k,r);return}
  if(WEAR[k]){drawWear(c,k,r,(w&&w.c)||'#c9a45a');return}
  c.save();c.lineJoin='round';
@@ -605,8 +607,10 @@ function unpackState(arr,tms){
  items=next}
 function reset(){items=[];lootTrail=[];IID=0;spawnT=1.2;hookLock=false;clockOffL=null;removedRecent.clear()}
 function init(d){if(ready)return true;D=d;ready=true;return true}
-window.RaftLoot={NAME,WEAR,TOOL,icon,init,reset,seedFlow,spawnFlow,seedIsland,islandNodes,
- simTick,guestTick,trailTick,packState,unpackState,
+window.RaftLoot={NAME,WEAR,TOOL,icon,
+register:(k,def)=>{CUSTOM[k]=def;if(def&&def.name)NAME[k]=def.name;return true},
+init,reset,seedFlow,spawnFlow,seedIsland,islandNodes,
+simTick,guestTick,trailTick,packState,unpackState,
  requestDrop,dropItem,dropItemNet,dropNearPlayer,spawnDropped,spitOut,netDrop,
  collect,collectById,take,takeWithId,takeById,restore,nearestWear,tearInfo,
  itemAt,hookItem,netHook,applyHook,hasActiveHook,hookedFor,lockHook,

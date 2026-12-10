@@ -1,149 +1,150 @@
 /* ============================================================
    RIF · ВВОД: переназначаемые клавиши, джойстик для тача,
-   клики по миру (крюк / киянка / копьё), ПКМ-меню.
-   Вредные сочетания Ctrl+… (W/D/S/A/P/F) гасятся через
-   preventDefault во время игры, чтобы не закрыть вкладку
-   и не наставить закладок движением персонажа.
+   клики по миру: предмет в руках (секция/якорь) ставит плиту,
+   киянка — только разбирает удержанием, копьё — выпад, ПКМ-меню.
+   Вредные сочетания Ctrl+… (W/D/S/A/P/F) гасятся preventDefault.
    ============================================================ */
 'use strict';
-
 const DEF_BIND={up:['KeyW','ArrowUp'],down:['KeyS','ArrowDown'],left:['KeyA','ArrowLeft'],right:['KeyD','ArrowRight'],bag:['KeyB'],tear:['KeyG'],mute:['KeyM'],call:['KeyR']};
 const BIND_LABEL={up:'Движение вверх',down:'Движение вниз',left:'Движение влево',right:'Движение вправо',bag:'Рюкзак и гардероб',tear:'Разорвать ткань (удерживать)',mute:'Звук: вкл / выкл',call:'Подозвать друга (смешной звук)'};
-
 function loadBinds(){
- try{const b=JSON.parse(localStorage.getItem('rif_binds')||'null');
-  if(b&&typeof b==='object'){const o={};
-   for(const k in DEF_BIND)o[k]=(Array.isArray(b[k])&&b[k].length)?b[k].slice():DEF_BIND[k].slice();
-   return o}}catch(e){}
- return JSON.parse(JSON.stringify(DEF_BIND))}
+try{const b=JSON.parse(localStorage.getItem('rif_binds')||'null');
+if(b&&typeof b==='object'){const o={};
+for(const k in DEF_BIND)o[k]=(Array.isArray(b[k])&&b[k].length)?b[k].slice():DEF_BIND[k].slice();
+return o}}catch(e){}
+return JSON.parse(JSON.stringify(DEF_BIND))}
 let BIND=loadBinds(),capture=null,keyLocked=false;
 function saveBinds(){try{localStorage.setItem('rif_binds',JSON.stringify(BIND))}catch(e){}}
 const down=a=>{const c=BIND[a];if(!c)return false;for(const k of c)if(keys[k])return true;return false};
 const isAction=(code,a)=>!!(BIND[a]&&BIND[a].indexOf(code)>=0);
 function envKeys(){const k={};
- if(down('up')){k.KeyW=1;k.ArrowUp=1}
- if(down('down')){k.KeyS=1;k.ArrowDown=1}
- if(down('left')){k.KeyA=1;k.ArrowLeft=1}
- if(down('right')){k.KeyD=1;k.ArrowRight=1}
- return k}
+if(down('up')){k.KeyW=1;k.ArrowUp=1}
+if(down('down')){k.KeyS=1;k.ArrowDown=1}
+if(down('left')){k.KeyA=1;k.ArrowLeft=1}
+if(down('right')){k.KeyD=1;k.ArrowRight=1}
+return k}
 function keyName(c){
- if(!c)return '—';
- if(c.indexOf('Key')===0)return c.slice(3);
- if(c.indexOf('Digit')===0)return c.slice(5);
- const m={ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→',Space:'Пробел',Escape:'Esc',
-  ShiftLeft:'L-Shift',ShiftRight:'R-Shift',ControlLeft:'L-Ctrl',ControlRight:'R-Ctrl',
-  AltLeft:'L-Alt',AltRight:'R-Alt',Enter:'Enter',Tab:'Tab',Backspace:'⌫',Comma:',',Period:'.',
-  Slash:'/',Semicolon:';',Quote:'’',BracketLeft:'[',BracketRight:']',Backslash:'\\',
-  Minus:'-',Equal:'=',Backquote:'~'};
- return m[c]||c}
+if(!c)return '—';
+if(c.indexOf('Key')===0)return c.slice(3);
+if(c.indexOf('Digit')===0)return c.slice(5);
+const m={ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→',Space:'Пробел',Escape:'Esc',
+ShiftLeft:'L-Shift',ShiftRight:'R-Shift',ControlLeft:'L-Ctrl',ControlRight:'R-Ctrl',
+AltLeft:'L-Alt',AltRight:'R-Alt',Enter:'Enter',Tab:'Tab',Backspace:'⌫',Comma:',',Period:'.',
+Slash:'/',Semicolon:';',Quote:'’',BracketLeft:'[',BracketRight:']',Backslash:'\\',
+Minus:'-',Equal:'=',Backquote:'~'};
+return m[c]||c}
 function renderBinds(){
- const box=document.getElementById('bindList');if(!box)return;
- box.textContent='';
- for(const a in BIND_LABEL){
-  const row=document.createElement('div');row.className='bindRow'+(capture===a?' cap':'');
-  const lb=document.createElement('span');lb.className='bl';lb.textContent=BIND_LABEL[a];row.appendChild(lb);
-  const bc=document.createElement('span');bc.className='bc';
-  BIND[a].forEach(code=>{
-   const ch=document.createElement('button');ch.type='button';ch.className='chip2';ch.title='Убрать клавишу';
-   ch.innerHTML='<b>'+keyName(code)+'</b><i>×</i>';
-   ch.onclick=()=>{BIND[a]=BIND[a].filter(c=>c!==code);saveBinds();renderBinds()};
-   bc.appendChild(ch)});
-  const add=document.createElement('button');add.type='button';add.className='chip2 add';
-  add.textContent=capture===a?'нажмите клавишу… (Esc — отмена)':'+ назначить';
-  add.onclick=()=>{capture=(capture===a?null:a);renderBinds()};
-  bc.appendChild(add);row.appendChild(bc);box.appendChild(row)}}
+const box=document.getElementById('bindList');if(!box)return;
+box.textContent='';
+for(const a in BIND_LABEL){
+const row=document.createElement('div');row.className='bindRow'+(capture===a?' cap':'');
+const lb=document.createElement('span');lb.className='bl';lb.textContent=BIND_LABEL[a];row.appendChild(lb);
+const bc=document.createElement('span');bc.className='bc';
+BIND[a].forEach(code=>{
+const ch=document.createElement('button');ch.type='button';ch.className='chip2';ch.title='Убрать клавишу';
+ch.innerHTML='<b>'+keyName(code)+'</b><i>×</i>';
+ch.onclick=()=>{BIND[a]=BIND[a].filter(c=>c!==code);saveBinds();renderBinds()};
+bc.appendChild(ch)});
+const add=document.createElement('button');add.type='button';add.className='chip2 add';
+add.textContent=capture===a?'нажмите клавишу… (Esc — отмена)':'+ назначить';
+add.onclick=()=>{capture=(capture===a?null:a);renderBinds()};
+bc.appendChild(add);row.appendChild(bc);box.appendChild(row)}}
 document.getElementById('bindReset').onclick=()=>{
- BIND=JSON.parse(JSON.stringify(DEF_BIND));saveBinds();capture=null;renderBinds();
- toast('Управление сброшено')};
+BIND=JSON.parse(JSON.stringify(DEF_BIND));saveBinds();capture=null;renderBinds();
+toast('Управление сброшено')};
 
 addEventListener('keydown',e=>{
- if(capture){
-  e.preventDefault();e.stopPropagation();
-  if(e.code!=='Escape'){
-   for(const a in BIND)if(a!==capture)BIND[a]=BIND[a].filter(c=>c!==e.code);
-   if(BIND[capture].indexOf(e.code)<0)BIND[capture].push(e.code);
-   saveBinds();toast('Назначено: '+keyName(e.code)+' → '+BIND_LABEL[capture])}
-  capture=null;renderBinds();return}
- if(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)){
-  if(e.code==='Escape'){closeModal();closePick()}return}
- keys[e.code]=1;
- if(e.code==='Escape'){
-  if(!keyLocked){closeModal();closeShop();closeCtx();closePick();hold=null}
-  if(tear)cancelTear();return}
- if(isAction(e.code,'mute')&&!e.ctrlKey&&!e.metaKey){initAudio();setMute(!muted);return}
- if(isAction(e.code,'call')&&!e.repeat&&!e.ctrlKey&&!e.metaKey){
- if(mode==='play'){
-  const held=typeof env!=='undefined'&&env.krakenHolds&&env.krakenHolds(ME);
-  if(!ME.dead&&!ME.eaten&&!held){
-   initAudio();
-   funnyCall();
-  }
- }
- return;
- }
- if(mode!=='play'||ME.eaten||ME.dead)return;
- if(isAction(e.code,'bag')&&!e.repeat&&!e.ctrlKey&&!e.metaKey){if(INV&&INV.isReady())INV.toggle();return}
- if(isAction(e.code,'tear')&&!e.repeat&&!tear)beginTearByG();
- /* ВОТ ЭТА СТРОКА ВЕРНУЛАСЬ: гасим браузерные действия Ctrl+движение/служебные */
- if((e.ctrlKey||e.metaKey)&&['KeyS','KeyW','KeyD','KeyA','KeyP','KeyF'].includes(e.code))e.preventDefault();
- if(e.code.startsWith('Arrow')||e.code==='Space')e.preventDefault()},true);
+if(capture){
+e.preventDefault();e.stopPropagation();
+if(e.code!=='Escape'){
+for(const a in BIND)if(a!==capture)BIND[a]=BIND[a].filter(c=>c!==e.code);
+if(BIND[capture].indexOf(e.code)<0)BIND[capture].push(e.code);
+saveBinds();toast('Назначено: '+keyName(e.code)+' → '+BIND_LABEL[capture])}
+capture=null;renderBinds();return}
+if(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)){
+if(e.code==='Escape'){closeModal();closePick()}return}
+keys[e.code]=1;
+if(e.code==='Escape'){
+if(!keyLocked){closeModal();closeShop();closeCtx();closePick();hold=null}
+if(tear)cancelTear();return}
+if(isAction(e.code,'mute')&&!e.ctrlKey&&!e.metaKey){initAudio();setMute(!muted);return}
+if(isAction(e.code,'call')&&!e.repeat&&!e.ctrlKey&&!e.metaKey){
+if(mode==='play'){
+const held=typeof env!=='undefined'&&env.krakenHolds&&env.krakenHolds(ME);
+if(!ME.dead&&!ME.eaten&&!held){initAudio();funnyCall()}
+}
+return}
+if(mode!=='play'||ME.eaten||ME.dead)return;
+if(isAction(e.code,'bag')&&!e.repeat&&!e.ctrlKey&&!e.metaKey){if(INV&&INV.isReady())INV.toggle();return}
+if(isAction(e.code,'tear')&&!e.repeat&&!tear)beginTearByG();
+if((e.ctrlKey||e.metaKey)&&['KeyS','KeyW','KeyD','KeyA','KeyP','KeyF'].includes(e.code))e.preventDefault();
+if(e.code.startsWith('Arrow')||e.code==='Space')e.preventDefault()},true);
 addEventListener('keyup',e=>{keys[e.code]=0;
- if(isAction(e.code,'tear')&&tear&&tear.hold)cancelTear()});
+if(isAction(e.code,'tear')&&tear&&tear.hold)cancelTear()});
 
 function joyAnchor(){const r=H<500?40:54;
- return{x:Math.max(r+16,Math.min(W*.24,120)),y:Math.max(H*.42,H-66-(H<500?74:112)),r}}
+return{x:Math.max(r+16,Math.min(W*.24,120)),y:Math.max(H*.42,H-66-(H<500?74:112)),r}}
 
 cv.addEventListener('contextmenu',e=>{
- e.preventDefault();
- if(mode!=='play'||!lReady()||ME.eaten||ME.dead)return;
- closeCtx();
- const it=LOOT.itemAt(e.clientX,e.clientY,32);
- if(it&&Math.hypot(it.x-ME.x,it.y-ME.y)<=Math.max(TEAR_REACH,range())){
-  openCtx(e.clientX,e.clientY,{type:'world'},it);return}
- if(it){toast('Подойди ближе к находке');sfx('no')}});
+e.preventDefault();
+if(mode!=='play'||!lReady()||ME.eaten||ME.dead)return;
+closeCtx();
+const it=LOOT.itemAt(e.clientX,e.clientY,32);
+if(it&&Math.hypot(it.x-ME.x,it.y-ME.y)<=Math.max(TEAR_REACH,range())){
+openCtx(e.clientX,e.clientY,{type:'world'},it);return}
+if(it){toast('Подойди ближе к находке');sfx('no')}});
 
 cv.addEventListener('pointerdown',e=>{
- if(mode!=='play'||!lReady()||ME.eaten||ME.dead)return;
- if(e.button===2)return;
- closeCtx();
- if(tear){cancelTear();return}
- cv.setPointerCapture(e.pointerId);
- mouseDown=true;mouse.x=e.clientX;mouse.y=e.clientY;mouse.has=true;
- const p=s2w(e.clientX,e.clientY);
- if(holdsTool(ME.id,'hammer')){
-  const tx=Math.round(p.x/TS),ty=Math.round(p.y/TS),k=tx+','+ty;
-  if(inReach(tx,ty)){
-   if(S.tiles.has(k)){
-    if(S.tiles.size<=1){toast('Последнюю плиту не разобрать');sfx('no');return}
-    hold={k,tx,ty,t:0,next:0};return}
-   if(isAdj(tx,ty)){
-    hammerSwing(tx,ty);
-    if(NET.on&&!NET.host)NET.send('act',{a:'tile',tx,ty,mode:'add',from:ME.id});
-    else buildTile(tx,ty,ME.id);
-    return}}}
- const it=LOOT.itemAt(e.clientX,e.clientY,e.pointerType==='touch'?46:34);
- if(it){
-  if(LOOT.hookItem(it))PLR.act(ME,'throw',Math.atan2(it.y-ME.y,it.x-ME.x));
-  else toast('Слишком далеко — подплыви ближе');
-  return}
- if(e.pointerType==='touch'){
-  const a=joyAnchor(),inB=Math.hypot(e.clientX-a.x,e.clientY-a.y)<=a.r+12,
-        busy=!!(joy&&joy.id!==e.pointerId);
-  if(inB&&!busy){
-   const tr=a.r*.8;let vx=(e.clientX-a.x)/tr,vy=(e.clientY-a.y)/tr;
-   const l=Math.hypot(vx,vy);if(l>1){vx/=l;vy/=l}
-   joy={id:e.pointerId,ox:a.x,oy:a.y,r:a.r,vx,vy};return}}
- if(holdsTool(ME.id,'spear')){startThrust(Math.atan2(p.y-ME.y,p.x-ME.x));return}
- if(wReady()&&WORLD.hit(e.clientX,e.clientY))return;
- fx.push({x:p.x,y:p.y,t:0,ring:1})});
+if(mode!=='play'||!lReady()||ME.eaten||ME.dead)return;
+if(e.button===2)return;
+closeCtx();
+if(tear){cancelTear();return}
+cv.setPointerCapture(e.pointerId);
+mouseDown=true;mouse.x=e.clientX;mouse.y=e.clientY;mouse.has=true;
+const p=s2w(e.clientX,e.clientY);
+/* предмет в руках: секция или якорь ставятся кликом по свободной клетке */
+const sel=INV&&INV.isReady&&INV.selected?INV.selected():null;
+const placeKey=sel&&(sel.k==='raft_kit'||sel.k==='anchor')?sel.k:null;
+if(placeKey){
+const tx=Math.round(p.x/TS),ty=Math.round(p.y/TS),k=tx+','+ty;
+if(inReach(tx,ty)&&!S.tiles.has(k)&&isAdj(tx,ty)){
+PLR.act(ME,'chop',Math.atan2(ty*TS-ME.y,tx*TS-ME.x));
+sfxMe('swing',null,1,ME.x,ME.y);
+const m=placeKey==='raft_kit'?'kit':'anchor';
+if(NET.on&&!NET.host)NET.send('act',{a:'tile',tx,ty,mode:m,from:ME.id});
+else tileAction(tx,ty,m,ME.id);
+return}
+return}
+/* киянка: только разбор удержанием */
+if(holdsTool(ME.id,'hammer')){
+const tx=Math.round(p.x/TS),ty=Math.round(p.y/TS),k=tx+','+ty;
+if(inReach(tx,ty)&&S.tiles.has(k)){
+if(S.tiles.size<=1){toast('Последнюю плиту не разобрать');sfx('no');return}
+hold={k,tx,ty,t:0,next:0};return}
+return}
+const it=LOOT.itemAt(e.clientX,e.clientY,e.pointerType==='touch'?46:34);
+if(it){
+if(LOOT.hookItem(it))PLR.act(ME,'throw',Math.atan2(it.y-ME.y,it.x-ME.x));
+else toast('Слишком далеко — подплыви ближе');
+return}
+if(e.pointerType==='touch'){
+const a=joyAnchor(),inB=Math.hypot(e.clientX-a.x,e.clientY-a.y)<=a.r+12,
+busy=!!(joy&&joy.id!==e.pointerId);
+if(inB&&!busy){
+const tr=a.r*.8;let vx=(e.clientX-a.x)/tr,vy=(e.clientY-a.y)/tr;
+const l=Math.hypot(vx,vy);if(l>1){vx/=l;vy/=l}
+joy={id:e.pointerId,ox:a.x,oy:a.y,r:a.r,vx,vy};return}}
+if(holdsTool(ME.id,'spear')){startThrust(Math.atan2(p.y-ME.y,p.x-ME.x));return}
+if(wReady()&&WORLD.hit(e.clientX,e.clientY))return;
+fx.push({x:p.x,y:p.y,t:0,ring:1})});
 
 cv.addEventListener('pointermove',e=>{
- mouse.x=e.clientX;mouse.y=e.clientY;mouse.has=true;
- if(hold){const w=s2w(e.clientX,e.clientY);
-  if(Math.round(w.x/TS)!==hold.tx||Math.round(w.y/TS)!==hold.ty)hold=null}
- if(joy&&e.pointerId===joy.id){
-  const tr=joy.r*.8;let vx=(e.clientX-joy.ox)/tr,vy=(e.clientY-joy.oy)/tr;
-  const l=Math.hypot(vx,vy);if(l>1){vx/=l;vy/=l}joy.vx=vx;joy.vy=vy}});
+mouse.x=e.clientX;mouse.y=e.clientY;mouse.has=true;
+if(hold){const w=s2w(e.clientX,e.clientY);
+if(Math.round(w.x/TS)!==hold.tx||Math.round(w.y/TS)!==hold.ty)hold=null}
+if(joy&&e.pointerId===joy.id){
+const tr=joy.r*.8;let vx=(e.clientX-joy.ox)/tr,vy=(e.clientY-joy.oy)/tr;
+const l=Math.hypot(vx,vy);if(l>1){vx/=l;vy/=l}joy.vx=vx;joy.vy=vy}});
 cv.addEventListener('pointerleave',()=>{mouse.has=false});
 ['pointerup','pointercancel'].forEach(n=>cv.addEventListener(n,e=>{
- mouseDown=false;hold=null;if(joy&&e.pointerId===joy.id)joy=null}));
+mouseDown=false;hold=null;if(joy&&e.pointerId===joy.id)joy=null}));
