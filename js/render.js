@@ -22,6 +22,17 @@ for(let gy=Math.floor((cam.y-H/2)/G);gy<=(cam.y+H/2)/G;gy++){
 const h=hs(gx,gy),a=Math.sin(tm*2.2+h*20);if(a<.35)continue;
 g.fillStyle='rgba(255,255,240,'+(a-.35)*.7*q.glint+')';
 g.beginPath();g.ellipse(wsx(gx*G+h*G),sy(gy*G+hs(gy,gx)*G),3+h*3,1+h,0,0,7);g.fill()}}}
+const SUN_ANG=0.48;
+function drawShadowBlob(g,x,y,rx,ry,ang){
+ g.save();
+ g.translate(x,y);
+ g.rotate(ang||0);
+ g.fillStyle='rgba(10,20,30,0.22)';
+ g.beginPath();
+ g.ellipse(0,0,rx,ry,0,0,TAU);
+ g.fill();
+ g.restore();
+}
 function traceIslandPath(g,isl,scaleR,extra){
  g.beginPath();
  for(let i=0;i<=64;i++){
@@ -32,16 +43,23 @@ function traceIslandPath(g,isl,scaleR,extra){
  }
  g.closePath();
 }
-function drawPalm(g,px,py,hgt,lean,fl,sway,sd,p){
- // Тень кроны и ствола на земле
+function drawPalmShadow(g,px,py,hgt,lean,fl,sway){
+ const sunX=Math.cos(SUN_ANG),sunY=Math.sin(SUN_ANG);
+ const cx1=px+lean+sway*4;
+ const shX=cx1+sunX*hgt*0.95;
+ const shY=py+sunY*hgt*0.62+5;
+ drawShadowBlob(g,shX,shY,fl*0.95,fl*0.36,SUN_ANG*0.65);
  g.save();
- g.fillStyle='rgba(20,14,6,.24)';
+ g.strokeStyle='rgba(10,20,30,0.22)';
+ g.lineWidth=Math.max(4,hgt*0.075);
+ g.lineCap='round';
  g.beginPath();
- g.ellipse(px+hgt*.28,py+6,fl*.92,fl*.34,.22,0,TAU);
- g.fill();
+ g.moveTo(px,py);
+ g.lineTo(shX,shY);
+ g.stroke();
  g.restore();
-
- // Объёмный ствол с сегментами
+}
+function drawPalm(g,px,py,hgt,lean,fl,sway,sd,p){
  const segs=7,cx0=px,cy0=py,cx1=px+lean+sway*4,cy1=py-hgt;
  for(let s=0;s<segs;s++){
   const t0=s/segs,t1=(s+1)/segs;
@@ -56,8 +74,6 @@ function drawPalm(g,px,py,hgt,lean,fl,sway,sd,p){
   sg.addColorStop(0,'#4c3016');sg.addColorStop(.5,'#875c32');sg.addColorStop(1,'#5e3d1e');
   g.strokeStyle=sg;g.lineWidth=w;g.beginPath();g.moveTo(x0,y0);g.lineTo(x1,y1);g.stroke();
  }
-
- // Пышная многослойная крона (сначала нижние тёмные листья, затем верхние освещённые)
  const fronds=9;
  for(let layer=0;layer<2;layer++){
   for(let q=0;q<fronds;q++){
@@ -84,7 +100,6 @@ function drawPalm(g,px,py,hgt,lean,fl,sway,sd,p){
    }
    g.fillStyle=fg;g.fill();
    g.strokeStyle='rgba(20,38,14,.45)';g.lineWidth=.9;g.stroke();
-   // Центральная жилка листа
    g.strokeStyle=layer===1?'rgba(195,240,145,.45)':'rgba(120,190,90,.25)';
    g.lineWidth=1;
    g.beginPath();g.moveTo(cx1,cy1);g.quadraticCurveTo(midX,midY,tipX,tipY);g.stroke();
@@ -95,7 +110,6 @@ function drawPalm(g,px,py,hgt,lean,fl,sway,sd,p){
 function drawCoralCluster(g,px,py,sc,colA,colB,seed){
  g.save();
  g.translate(px,py);
- // Мягкая подводная тень
  g.fillStyle='rgba(4,32,48,.35)';
  g.beginPath();g.ellipse(2,4*sc,14*sc,7*sc,0,0,TAU);g.fill();
  const branches=4;
@@ -109,7 +123,6 @@ function drawCoralCluster(g,px,py,sc,colA,colB,seed){
   cg.addColorStop(0,colB);cg.addColorStop(1,colA);
   g.strokeStyle=cg;g.lineWidth=3.1*sc;
   g.beginPath();g.moveTo(0,2*sc);g.quadraticCurveTo(ex*.5,ey*.5,ex,ey);g.stroke();
-  // Боковые отростки
   const bx=ex*.62,by=ey*.62;
   const sAng=ang+(b%2?.55:-.55);
   g.strokeStyle=colA;g.lineWidth=2.2*sc;
@@ -117,40 +130,40 @@ function drawCoralCluster(g,px,py,sc,colA,colB,seed){
  }
  g.restore();
 }
+function drawRockShadow(g,px,py,r,tall){
+ const sunX=Math.cos(SUN_ANG),sunY=Math.sin(SUN_ANG);
+ const h=r*(tall?1.35:.95);
+ drawShadowBlob(g,px+sunX*h*0.72,py+sunY*h*0.45+3,r*1.12,r*0.56,SUN_ANG*0.5);
+}
 function drawRockFormation(g,px,py,r,tall,seed){
  g.save();
  g.translate(px,py);
- // Тень
- g.fillStyle='rgba(12,18,24,.32)';
- g.beginPath();g.ellipse(r*.22,r*.25,r*1.05,r*.55,0,0,TAU);g.fill();
  const h=r*(tall?1.35:.95);
- // Теневая правая грань
  g.fillStyle='#3c454d';g.strokeStyle='#1b2126';g.lineWidth=1.2;
  g.beginPath();
  g.moveTo(-r*.85,r*.25);g.lineTo(-r*.45,-h*.75);g.lineTo(r*.15,-h);
  g.lineTo(r*.88,-r*.1);g.lineTo(r*.75,r*.35);
  g.closePath();g.fill();g.stroke();
- // Освещённая левая грань
  g.fillStyle='#8c99a3';
  g.beginPath();
  g.moveTo(-r*.85,r*.25);g.lineTo(-r*.45,-h*.75);g.lineTo(r*.15,-h);
  g.lineTo(r*.05,r*.05);g.lineTo(-r*.35,r*.38);
  g.closePath();g.fill();g.stroke();
- // Блики и трещина
  g.strokeStyle='rgba(225,238,248,.35)';g.lineWidth=1;
  g.beginPath();g.moveTo(-r*.42,-h*.7);g.lineTo(r*.12,-h*.95);g.stroke();
  g.restore();
 }
+function drawTrashShadow(g,px,py,r,landmark){
+ const sunX=Math.cos(SUN_ANG),sunY=Math.sin(SUN_ANG);
+ const reach=r*(landmark?2.2:1.1);
+ drawShadowBlob(g,px+sunX*reach*0.7,py+sunY*reach*0.45+3,r*1.18,r*0.56,SUN_ANG*0.5);
+}
 function drawTrashDebris(g,px,py,r,seed,landmark){
  g.save();g.translate(px,py);
- g.fillStyle='rgba(10,12,14,.35)';
- g.beginPath();g.ellipse(3,4,r*1.1,r*.55,.2,0,TAU);g.fill();
- // Бочка / обломок каркаса
  const cg=g.createLinearGradient(-r,-r,r,r);
  cg.addColorStop(0,'#7a4b32');cg.addColorStop(.5,'#573523');cg.addColorStop(1,'#341f14');
  g.fillStyle=cg;g.strokeStyle='#1a100a';g.lineWidth=1.1;
  g.beginPath();g.roundRect(-r*.7,-r*.55,r*1.4,r*1.1,3);g.fill();g.stroke();
- // Ржавый обод и тёмный мусорный след
  g.strokeStyle='#9e5b34';g.lineWidth=1.2;
  g.beginPath();g.moveTo(-r*.65,-r*.15);g.lineTo(r*.65,-r*.15);g.stroke();
  if(landmark){
@@ -161,13 +174,11 @@ function drawTrashDebris(g,px,py,r,seed,landmark){
  }
  g.restore();
 }
-function drawIslands(){
-for(const isl of islands){
+function drawIslandGround(isl,propQueue){
 const X=sx(isl.x),Y=sy(isl.y),R=isl.r;
-if(X<-R*2.2-W*.6||X>W*1.6+R*2.2||Y<-R*2.2-H*.6||Y>H*1.6+R*2.2)continue;
+if(X<-R*2.2-W*.6||X>W*1.6+R*2.2||Y<-R*2.2-H*.6||Y>H*1.6+R*2.2)return;
 const sd=isl.seed;g.save();g.translate(X,Y);
 
-// Глубокая тень и бирюзовая отмель вокруг острова
 g.fillStyle='rgba(4,34,54,.36)';
 traceIslandPath(g,isl,1.04,10);g.fill();
 
@@ -184,7 +195,6 @@ if(isl.bio==='coral'){
 g.fillStyle=shoal;
 traceIslandPath(g,isl,1.26,12);g.fill();
 
-// Кольца прибоя
 for(let ring=0;ring<3;ring++){
 g.strokeStyle='rgba(232,248,255,'+(ring===0?.44:ring===1?.24:.11)+')';
 g.lineWidth=ring===0?2.2:ring===1?2.8:1.8;
@@ -203,91 +213,64 @@ coral:['#f4d8be','#dfb093','#b8826a'],
 trash:['#8f8159','#695d42','#433b29']
 }[isl.bio];
 
-// Мокрая прибрежная полоса
 g.fillStyle=shade(pal[2],-.14);
 traceIslandPath(g,isl,1,5);g.fill();
 
-// Основная суша с объёмным градиентом
 const mg=g.createLinearGradient(-R*.4,-R*.9,R*.4,R*.9);
 mg.addColorStop(0,pal[0]);mg.addColorStop(.55,pal[1]);mg.addColorStop(1,pal[2]);
 g.fillStyle=mg;
 traceIslandPath(g,isl,1,0);g.fill();
 g.strokeStyle='rgba(26,18,9,.48)';g.lineWidth=2;g.stroke();
 
-// Внутренние возвышенности / рельеф с тенью и светом
-const bumps=isl.tier==='major'?6:isl.tier==='tiny'?2:3;
-for(let b=0;b<bumps;b++){
-const ba=hs(sd,300+b)*TAU;
-const br=R*(0.14+hs(sd,310+b)*0.36);
-const bx=Math.cos(ba)*br,by=Math.sin(ba)*br*.72;
-const rad=R*(0.16+hs(sd,320+b)*0.15);
-g.save();
-g.translate(bx,by);
-g.fillStyle='rgba(25,16,8,.11)';
-g.beginPath();g.ellipse(3,4,rad,rad*.7,0,0,TAU);g.fill();
-const bg=g.createRadialGradient(-rad*.3,-rad*.3,rad*.1,0,0,rad);
-if(isl.bio==='rock'){
- bg.addColorStop(0,'rgba(220,232,240,.14)');bg.addColorStop(1,'rgba(45,52,58,.14)');
-}else if(isl.bio==='trash'){
- bg.addColorStop(0,'rgba(130,115,82,.16)');bg.addColorStop(1,'rgba(38,32,22,.22)');
-}else{
- bg.addColorStop(0,'rgba(255,248,220,.16)');bg.addColorStop(1,'rgba(145,112,56,.14)');
-}
-g.fillStyle=bg;
-g.beginPath();g.ellipse(0,0,rad,rad*.7,0,0,TAU);g.fill();
-g.restore()}
+const props=typeof islandProps==='function'?islandProps(isl):[];
 
-// Подводные / береговые коралловые рифы у кромки воды (для coral и части sand)
-if(isl.bio==='coral'){
- const cCols=[['#d95b78','#8f2e47'],['#e3943c','#995816'],['#4eb8b0','#246e69'],['#a966c4','#65327a']];
- const cCount=isl.tier==='major'?16:isl.tier==='tiny'?5:10;
- for(let p=0;p<cCount;p++){
-  const a=hs(sd,190+p)*TAU;
-  const edgeBoost=p%2===0?0.92:0.58;
-  const rr=R*edgeBoost*(0.55+hs(sd,200+p)*.35);
-  const px=Math.cos(a)*rr,py=Math.sin(a)*rr*.78;
-  const cc=cCols[p%cCols.length];
-  drawCoralCluster(g,px,py,(isl.tier==='major'?1.15:.92)*(0.75+hs(sd,210+p)*.45),cc[0],cc[1],sd+p*17);
+// Слой плоских возвышенностей и подводных кораллов на земле
+for(const p of props){
+ if(p.kind==='hill'){
+  g.save();g.translate(p.ox,p.oy);
+  const bg=g.createRadialGradient(-p.r*.3,-p.r*.3,p.r*.1,0,0,p.r);
+  if(isl.bio==='rock'){
+   bg.addColorStop(0,'rgba(220,232,240,.14)');bg.addColorStop(1,'rgba(45,52,58,.14)');
+  }else if(isl.bio==='trash'){
+   bg.addColorStop(0,'rgba(130,115,82,.16)');bg.addColorStop(1,'rgba(38,32,22,.22)');
+  }else{
+   bg.addColorStop(0,'rgba(255,248,220,.16)');bg.addColorStop(1,'rgba(145,112,56,.14)');
+  }
+  g.fillStyle=bg;
+  g.beginPath();g.ellipse(0,0,p.r,p.r*0.7,0,0,TAU);g.fill();
+  g.restore();
+ }else if(p.kind==='coral'){
+  drawCoralCluster(g,p.ox,p.oy,p.sc,p.col[0],p.col[1],p.seed);
+ }else if(propQueue){
+  propQueue.push({y:isl.y+p.oy,draw:()=>{
+   g.save();g.translate(X,Y);
+   if(p.kind==='palm'){
+    const sway=Math.sin(tm*.9+p.idx)*0.22;
+    drawPalm(g,p.ox,p.oy,p.hgt,p.lean,p.fl,sway,p.seed,p.idx);
+   }else if(p.kind==='rock'){
+    drawRockFormation(g,p.ox,p.oy,p.r,p.tall,p.seed);
+   }else if(p.kind==='trash'){
+    drawTrashDebris(g,p.ox,p.oy,p.r,p.seed,p.landmark);
+   }
+   g.restore();
+  }});
  }
 }
 
-// Пальмы (для sand и немного для coral)
-if(isl.bio==='sand'||isl.bio==='coral'){
- const palmCount=isl.bio==='sand'?(isl.tier==='major'?9:isl.tier==='tiny'?2:5):(isl.tier==='major'?3:1);
- for(let p=0;p<palmCount;p++){
-  const a=hs(sd,260+p)*TAU,rr=R*(.12+hs(sd,270+p)*.52);
-  const px=Math.cos(a)*rr,py=Math.sin(a)*rr*.72;
-  const tall=isl.landmark&&p===0?1.35:1;
-  const hgt=R*(.24+hs(sd,280+p)*.18)*tall;
-  const lean=(hs(sd,290+p)-.5)*hgt*.32;
-  const sway=Math.sin(tm*.9+p)*0.22;
-  drawPalm(g,px,py,hgt,lean,R*(.21+tall*.03),sway,sd,p);
- }
-}
-
-// Скалы (для rock и крупных/средних островков)
-if(isl.bio==='rock'){
- const rockCount=isl.tier==='major'?11:isl.tier==='tiny'?3:6;
- for(let p=0;p<rockCount;p++){
-  const a=hs(sd,350+p)*TAU,rr=R*(.1+hs(sd,360+p)*.58);
-  const px=Math.cos(a)*rr,py=Math.sin(a)*rr*.72;
-  const tall=isl.landmark&&p===0;
-  drawRockFormation(g,px,py,R*(.09+hs(sd,370+p)*.08),tall,sd+p*11);
- }
-}
-
-// Мусорный нанос (обломки, бочки, ориентир)
-if(isl.bio==='trash'){
- const tCount=isl.tier==='major'?10:isl.tier==='tiny'?3:6;
- for(let p=0;p<tCount;p++){
-  const a=hs(sd,450+p)*TAU,rr=R*(.1+hs(sd,460+p)*.58);
-  const px=Math.cos(a)*rr,py=Math.sin(a)*rr*.72;
-  drawTrashDebris(g,px,py,R*(.065+hs(sd,470+p)*.045),sd+p*13,isl.landmark&&p===0);
+for(const p of props){
+ if(p.kind==='palm'){
+  const sway=Math.sin(tm*.9+p.idx)*0.22;
+  drawPalmShadow(g,p.ox,p.oy,p.hgt,p.lean,p.fl,sway);
+ }else if(p.kind==='rock'){
+  drawRockShadow(g,p.ox,p.oy,p.r,p.tall);
+ }else if(p.kind==='trash'){
+  drawTrashShadow(g,p.ox,p.oy,p.r,p.landmark);
  }
 }
 
 g.restore()}
-}
+function drawIslands(){
+for(const isl of islands)drawIslandGround(isl,null)}
 function tileDraw(tx,ty){
 const x=tx*TS-TS/2,y=ty*TS-TS/2,ph=TS/4;
 for(let i=0;i<4;i++){const h=hs(tx*4+i,ty*7+i*3);
@@ -412,12 +395,23 @@ g.translate(W/2+(Math.random()-.5)*sh,H/2+(Math.random()-.5)*sh);
 g.scale(ZOOM,ZOOM);g.translate(-W/2,-H/2);
 water();
 try{if(wReady())WORLD.drawSea(g)}catch(e){}
-drawIslands();
+const propQueue=[];
+for(const isl of islands)drawIslandGround(isl,propQueue);
 if(lReady()){LOOT.drawTrail(g);LOOT.drawFloating(g)}
 raft();
 if(lReady()){LOOT.drawDeck(g);LOOT.drawHooked(g)}
 effectsUnder();
-drawPlayers();
+const depthItems=[...propQueue];
+for(const p of allP()){
+ if(p.eaten)continue;
+ depthItems.push({y:p.y,draw:()=>{
+  if(PLR)PLR.draw(g,p,{x:sx(p.x),y:sy(p.y),t:tm,names:showNames,
+   name:p===ME?(ME.name||'Вы'):(p.name||'Друг'),icon:ICON,
+   grabbed:wReady()&&WORLD.isGrabbed&&WORLD.isGrabbed()===p.id});
+ }});
+}
+depthItems.sort((a,b)=>a.y-b.y);
+for(const it of depthItems)it.draw();
 try{if(wReady())WORLD.drawTop(g)}catch(e){}
 drawParts();
 effects();

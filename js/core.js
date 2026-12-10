@@ -254,6 +254,80 @@ function makeIsland(id,wx,y,seed,taken,opts){
   taken:(taken|0),_seeded:false,x:wx-travel
  };
 }
+function islandProps(isl){
+ if(isl._props)return isl._props;
+ const sd=isl.seed,R=isl.r,props=[];
+ const bumps=isl.tier==='major'?6:isl.tier==='tiny'?2:3;
+ for(let b=0;b<bumps;b++){
+  const ba=hs(sd,300+b)*TAU;
+  const br=R*(0.14+hs(sd,310+b)*0.36);
+  const bx=Math.cos(ba)*br,by=Math.sin(ba)*br*.72;
+  const rad=R*(0.16+hs(sd,320+b)*0.15);
+  props.push({kind:'hill',ox:bx,oy:by,r:rad,cr:0,sy:0.7});
+ }
+ if(isl.bio==='coral'){
+  const cCols=[['#d95b78','#8f2e47'],['#e3943c','#995816'],['#4eb8b0','#246e69'],['#a966c4','#65327a']];
+  const cCount=isl.tier==='major'?16:isl.tier==='tiny'?5:10;
+  for(let p=0;p<cCount;p++){
+   const a=hs(sd,190+p)*TAU;
+   const edgeBoost=p%2===0?0.92:0.58;
+   const rr=R*edgeBoost*(0.55+hs(sd,200+p)*.35);
+   const sc=(isl.tier==='major'?1.15:.92)*(0.75+hs(sd,210+p)*.45);
+   props.push({kind:'coral',ox:Math.cos(a)*rr,oy:Math.sin(a)*rr*.78,sc,col:cCols[p%cCols.length],seed:sd+p*17,cr:0});
+  }
+ }
+ if(isl.bio==='sand'||isl.bio==='coral'){
+  const palmCount=isl.bio==='sand'?(isl.tier==='major'?9:isl.tier==='tiny'?2:5):(isl.tier==='major'?3:1);
+  for(let p=0;p<palmCount;p++){
+   const a=hs(sd,260+p)*TAU,rr=R*(.12+hs(sd,270+p)*.52);
+   const tall=isl.landmark&&p===0?1.35:1;
+   const hgt=R*(.24+hs(sd,280+p)*.18)*tall;
+   const lean=(hs(sd,290+p)-.5)*hgt*.32;
+   const trunkR=Math.max(7,hgt*0.055);
+   props.push({kind:'palm',ox:Math.cos(a)*rr,oy:Math.sin(a)*rr*.72,hgt,lean,fl:R*(.21+tall*.03),cr:trunkR,sy:0.65,seed:sd,idx:p});
+  }
+ }
+ if(isl.bio==='rock'){
+  const rockCount=isl.tier==='major'?11:isl.tier==='tiny'?3:6;
+  for(let p=0;p<rockCount;p++){
+   const a=hs(sd,350+p)*TAU,rr=R*(.1+hs(sd,360+p)*.58);
+   const r=R*(.09+hs(sd,370+p)*.08);
+   props.push({kind:'rock',ox:Math.cos(a)*rr,oy:Math.sin(a)*rr*.72,r,tall:isl.landmark&&p===0,cr:r*0.78,sy:0.62,seed:sd+p*11});
+  }
+ }
+ if(isl.bio==='trash'){
+  const tCount=isl.tier==='major'?10:isl.tier==='tiny'?3:6;
+  for(let p=0;p<tCount;p++){
+   const a=hs(sd,450+p)*TAU,rr=R*(.1+hs(sd,460+p)*.58);
+   const r=R*(.065+hs(sd,470+p)*.045);
+   props.push({kind:'trash',ox:Math.cos(a)*rr,oy:Math.sin(a)*rr*.72,r,landmark:isl.landmark&&p===0,cr:r*0.72,sy:0.62,seed:sd+p*13});
+  }
+ }
+ isl._props=props;
+ return props;
+}
+function resolveIslandCollisions(x,y,bodyR){
+ const pr=bodyR||9;
+ let rx=x,ry=y;
+ for(const isl of islands){
+  if(Math.abs(rx-isl.x)>isl.r*1.3||Math.abs(ry-isl.y)>isl.r*1.1)continue;
+  for(const p of islandProps(isl)){
+   if(!p.cr||p.cr<=0)continue;
+   const cx=isl.x+p.ox,cy=isl.y+p.oy;
+   const sy=p.sy||0.65;
+   const dx=rx-cx,dy=(ry-cy)/sy;
+   const minD=p.cr+pr;
+   const d=Math.hypot(dx,dy);
+   if(d<minD){
+    const nx=d>0.001?dx/d:1,ny=d>0.001?dy/d:0;
+    const push=minD-d;
+    rx+=nx*push;
+    ry+=ny*push*sy;
+   }
+  }
+ }
+ return{x:rx,y:ry};
+}
 function islandAt(x,y){
  for(const i of islands){
   const dx=x-i.x,dy=y-i.y,d=Math.hypot(dx,dy);

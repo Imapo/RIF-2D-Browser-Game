@@ -246,18 +246,14 @@ function animate(p,dt,drivePhase){
 
 function update(p,dt,env){
  if(p.dead){
-  const baseDr=typeof env.raftSpeed==='function'?env.raftSpeed():CUR_DRIFT;
-  const df=window.RaftAnchor&&typeof window.RaftAnchor.driftFactor==='function'?window.RaftAnchor.driftFactor():1;
-  const dr=baseDr*df;
+  const dr=typeof env.raftSpeed==='function'?env.raftSpeed():CUR_DRIFT;
   p.vx=0;p.vy=0;
   if(!p.dead.onRaft)p.x-=dr*dt;
   tickDeath(p,dt,env);animate(p,dt,false);
   return{onRaft:false,isl:null,sw:false,spd:0,mv:false,foot:0,stroke:0,bare:false,fins:false,
    cold:p.cold||0,diver:diverCount(p),dead:true}}
  const k=env.keys(),j=env.joy();
- const baseDrift=typeof env.raftSpeed==='function'?env.raftSpeed():0;
- const driftFactor=window.RaftAnchor&&typeof window.RaftAnchor.driftFactor==='function'?window.RaftAnchor.driftFactor():1;
- CUR_DRIFT=baseDrift*driftFactor;
+ CUR_DRIFT=typeof env.raftSpeed==='function'?env.raftSpeed():0;
  const held=!!(env.krakenHolds&&env.krakenHolds(p));
  let dx=(k.KeyD||k.ArrowRight?1:0)-(k.KeyA||k.ArrowLeft?1:0),dy=(k.KeyS||k.ArrowDown?1:0)-(k.KeyW||k.ArrowUp?1:0);
  if(j){dx=j.vx;dy=j.vy}
@@ -273,6 +269,17 @@ function update(p,dt,env){
   p.vx+=((moving?dx*inv*sp*mag:0)-p.vx)*a;p.vy+=((moving?dy*inv*sp*mag:0)-p.vy)*a;
   p.x+=p.vx*dt;p.y+=p.vy*dt;
   if(!onRaft)p.x-=CUR_DRIFT*dt;
+  if(isl&&typeof env.resolveIslandCollisions==='function'){
+   const prevX=p.x,prevY=p.y;
+   const res=env.resolveIslandCollisions(p.x,p.y,9);
+   if(res.x!==prevX||res.y!==prevY){
+    const nx=res.x-prevX,ny=res.y-prevY,nl=Math.hypot(nx,ny)||1;
+    const ux=nx/nl,uy=ny/nl;
+    const vn=p.vx*ux+p.vy*uy;
+    if(vn<0){p.vx-=ux*vn;p.vy-=uy*vn}
+    p.x=res.x;p.y=res.y;
+   }
+  }
  }
  if(p.cold==null)p.cold=0;
  if(held){

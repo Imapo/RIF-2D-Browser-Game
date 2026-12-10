@@ -76,7 +76,7 @@ function emitStroke(side,spd){
  fx.push({x:hx,y:hy,t:0,ring:1});
 }
 
-const env={keys:envKeys,joy:()=>joy,ptr:()=>null,view:()=>({W,H,ZOOM}),cam,raftAt,islandAt,
+const env={keys:envKeys,joy:()=>joy,ptr:()=>null,view:()=>({W,H,ZOOM}),cam,raftAt,islandAt,resolveIslandCollisions,
  swimMul:()=>1,airMax:()=>100,LOST_WARN,LOST_HURT,setAlert,toast,sfx,splash,raftSpeed,
  sfxMe:(n,k,q,x,y)=>sfxMe(n,k,q,x,y),
  burst:(x,y,c,n,sp,life)=>burstAt(x,y,c,n,sp,life),
