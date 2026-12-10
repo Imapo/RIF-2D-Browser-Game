@@ -244,7 +244,12 @@ function pickWear(){const ks=Object.keys(WEAR).filter(k=>!WEAR[k].diver);
 function wpickD(b,seed,salt){let s=0;for(const k in b)s+=b[k];let r=hs(seed,salt)*s;
  for(const k in b){if((r-=b[k])<0)return k}return Object.keys(b)[0]}
 function flowTarget(){const v=D.viewport();return Math.max(7,Math.min(22,Math.round(v.w*v.h/30000)))}
-function flowInterval(){const v=D.viewport(),rs=Math.max(8,D.raftSpeed());return Math.max(.9,Math.min(8,((v.w+2*LOOT_AHEAD)/rs)/flowTarget()))}
+function flowInterval(){
+ const v=D.viewport(),rs=D.raftSpeed();
+ // Интервал появления лута в потоке зависит только от хода плота (rs > 0): при стоячем плоте поток не генерируется
+ if(!(rs>0))return 999999;
+ return Math.max(.9,Math.min(8,((v.w+2*LOOT_AHEAD)/Math.max(8,rs))/flowTarget()));
+}
 function mkItem(o){
  const b=bodyFor(o.k);
  return Object.assign({id:++IID,k:o.k,n:o.n||1,w:o.w,wx:o.wx,y:o.y,x:o.wx-D.travel(),
@@ -440,11 +445,13 @@ function simTick(dt,rs,travel){
   if(it.deck&&it.deckT>60){if(D.burst)D.burst(it.x,it.y,'#dff2fb',5,40,.4);items.splice(i,1);continue}
   if(it.rest){if(it.x<-hw-1600){items.splice(i,1)}continue}
   if(!it.deck&&!it.hook&&(it.x<-hw||Math.abs(it.y-D.camY())>hh)){items.splice(i,1);continue}}
- spawnT-=dt;
- if(spawnT<=0){let n=0;for(const it of items)if(!it.deck&&!it.rest)n++;
-  if(n<flowTarget()+10)spawnFlow();
-  let base=flowInterval();if(n<flowTarget()*.55)base*=.5;else if(n>flowTarget()*1.2)base*=1.8;
-  spawnT=base*(.55+Math.random()*.95)}}
+ if(rs>0){
+  spawnT-=dt;
+  if(spawnT<=0){let n=0;for(const it of items)if(!it.deck&&!it.rest)n++;
+   if(n<flowTarget()+10)spawnFlow();
+   let base=flowInterval();if(n<flowTarget()*.55)base*=.5;else if(n>flowTarget()*1.2)base*=1.8;
+   spawnT=base*(.55+Math.random()*.95)}
+ }}
 function guestTick(dt,travel){
  const now=D.time?D.time():0,rt=now-LOOT_INTERP,dead=[],me=meId();
  for(const it of items){

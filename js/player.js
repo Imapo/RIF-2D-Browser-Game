@@ -487,7 +487,7 @@ function armTargets(p,mv,swim,o){
  m=[sm[0]+1.2+(mv?Math.sin(sw)*5.6:0),sm[1]+9.6+(mv?0:br*.4)];
  if(main){m=[sm[0]+4.4,sm[1]+6.2+br*.4];if(mv)m[1]+=Math.abs(Math.sin(ph))-.8}
  if(off){f=[so[0]+1.4,so[1]+8.4+br*.3];oAng=off.rest+1}
- const attacking=A&&main&&(A.kind==='thrust'||A.kind==='chop'||A.kind==='throw');
+ const attacking=A&&main&&(A.kind==='thrust'||A.kind==='chop'||A.kind==='throw')&&!p.hookOut;
  if(swim&&!attacking){
   const w=ph;
   const uM=((w/TAU)%1+1)%1,uF=(((w+Math.PI)/TAU)%1+1)%1;
@@ -501,7 +501,7 @@ function armTargets(p,mv,swim,o){
    const wind=u<.26?u/.26:0;
    const ext=u<.26?0:(u<.5?Math.pow((u-.26)/.24,.55):Math.max(0,1-(u-.5)/.5));
    m=[sm[0]+Math.cos(la)*(4.6+ext*10.5)-wind*5.2*Math.cos(la),
-    sm[1]+Math.sin(la)*(4.6+ext*10.5)-wind*5.2*Math.sin(la)+2-wind*1.4-lift];
+    sm[1]+Math.sin(la)*(4.6+ext*1.5)-wind*5.2*Math.sin(la)+2-wind*1.4-lift];
    mAng=la-wind*.55+ext*.06;
   }else if(A.kind==='chop'){
    const e=u<.34?-1.55*(u/.34):1.15*Math.pow((u-.34)/.66,.7);
@@ -561,7 +561,7 @@ function drawHeld(g,p,o,swim){
   g.beginPath();g.arc(rf.hx,rf.hy,2.2,0,TAU);g.fill();
   return}
  const A=p.act,u=A?A.t/A.dur:0;
- const swing=A?(A.kind==='chop'?u:(A.kind==='thrust'?Math.max(0,1-Math.abs(u-.5)*3):0)):0;
+ const swing=(A&&!p.hookOut)?(A.kind==='chop'?u:(A.kind==='thrust'?Math.max(0,1-Math.abs(u-.5)*3):0)):0;
  const ho={t:o.t,icon:o.icon,grabbed:!!o.grabbed,swing};
  const offThrown=p.hookOut&&p.hold.off==='hook';
  if(tg.off&&!offThrown){

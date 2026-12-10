@@ -94,6 +94,7 @@ let cam={x:0,y:0},tm=0,fx=[],parts=[],keys={},joy=null,dirty=false;
 let mouseDown=false,hold=null,tear=null,mouse={x:0,y:0,has:false};
 
 const sx=x=>x-cam.x+W/2,sy=y=>y-cam.y+H/2;
+const RPO={a:0,va:0,bumpT:0};
 const raftAt=(x,y)=>S.tiles.has(Math.round(x/TS)+','+Math.round(y/TS));
 function bagFor(id){return RNET?RNET.bagFor(id):null}
 const allP=()=>RNET?RNET.allP():[ME],pById=id=>RNET?RNET.byId(id):ME;

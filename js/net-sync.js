@@ -116,6 +116,33 @@ function update(dt){
  syncVitals();
  playAcc+=dt*1000;
  const rs=raftSpeed();
+ // Лёгкое вращение плота при прохождении мимо островов без смещения координат плота и мира
+ if(rs>0.1){
+  let tiltT=0;
+  for(const k of S.tiles){
+   const[a,b]=k.split(',').map(Number);
+   const wx=a*TS,wy=b*TS;
+   for(const isl of islands){
+    if(Math.abs(wx-isl.x)>isl.r*1.2||Math.abs(wy-isl.y)>isl.r*1.05)continue;
+    const dx=wx-isl.x,dy=(wy-isl.y)/0.82;
+    const dist=Math.hypot(dx,dy);
+    const shoreR=islR(isl,Math.atan2(dy,dx));
+    if(dist<shoreR+TS*0.5){
+     tiltT+=(wy>=0?-1:1)*0.18*dt;
+     if(RPO.bumpT<=0){
+      RPO.bumpT=0.28;
+      sfxMe('step','wood',0.35,wx,wy);
+      burstAt(wx,wy,'#dff2fb',3,35,0.3);
+     }
+    }
+   }
+  }
+  RPO.va+=tiltT;
+ }
+ if(RPO.bumpT>0)RPO.bumpT-=dt;
+ RPO.va*=Math.exp(-3.5*dt);
+ RPO.a=clamp(RPO.a+RPO.va*dt,-0.22,0.22);
+ RPO.a*=Math.exp(-0.6*dt);
  travel+=rs*dt;
  if(travelBias){const c=clamp(travelBias,-3.5*dt,3.5*dt);travel+=c;travelBias-=c}
  genIslands();

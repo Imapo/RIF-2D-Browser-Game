@@ -311,7 +311,9 @@ g.strokeRect(x+2.5,y+2.5,TS-5,TS-5);g.setLineDash([])}
 }
 g.restore()}
 function raft(){
-g.save();g.translate(sx(0),sy(0)+Math.sin(tm*1.6)*1.5);g.rotate(Math.sin(tm*1.1)*.012);
+g.save();
+g.translate(sx(0),sy(0)+Math.sin(tm*1.6)*1.5);
+g.rotate(RPO.a+Math.sin(tm*1.1)*.012);
 const arr=[...S.tiles].map(k=>k.split(',').map(Number));
 arr.forEach(([a,b])=>{g.fillStyle='rgba(0,25,45,.38)';g.fillRect(a*TS-TS/2+4,b*TS-TS/2+7,TS,TS)});
 arr.forEach(([a,b])=>tileDraw(a,b));
