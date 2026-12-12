@@ -566,13 +566,18 @@ function krakenTick(dt){
    const v=pById(s.victim);
    if(!v||v.eaten||v.dead){release(false);retract();break}
    if(v.hp<=0){s.eatId=v.id;startEating(v);break}
-   s.ext=1;s.slack=0;moveTip(s,v,420,dt);
-   const M=mouthOf(s),dx=M.x-v.x,dy=M.y-v.y,d=Math.hypot(dx,dy)||1,
-   pull=enraged()?72:58,o=Math.hypot(s.x,s.y)||1,k=Math.min(1,dt*2);
-   s.a=turnTo(s.a,Math.atan2(v.y-s.y,v.x-s.x),2.2*dt);
+   s.ext=1;s.slack=0;
+   if(!s.gp||s.gp[0]!==v.id)s.gp=[v.id,v.x,v.y];
+   let px=s.gp[1],py=s.gp[2];
+   const M=mouthOf(s),dx=M.x-px,dy=M.y-py,d=Math.hypot(dx,dy)||1,
+   pull=enraged()?72:58,o=Math.hypot(s.x,s.y)||1,k=Math.min(1,dt*2),
+   step=Math.min(d,pull*dt);
+   s.a=turnTo(s.a,Math.atan2(py-s.y,px-s.x),2.2*dt);
    s.vx+=(s.x/o*14-s.vx)*k;s.vy+=(s.y/o*14-s.vy)*k;integrate(s,dt,.5);
-   v.x+=dx/d*pull*dt;v.y+=dy/d*pull*dt;v.vx=0;v.vy=0;
-   s.gp=[v.id,v.x,v.y];
+   px+=dx/d*step;py+=dy/d*step;
+   v.x=px;v.y=py;v.vx=0;v.vy=0;
+   s.gp=[v.id,px,py];
+   moveTip(s,v,420,dt);
    const my=meId();
    if(d<=MAW_R||s.t>10){s.st='maw';s.biteT=.25;s.t=0;
     if(my!=null&&v.id===my)toastMsg('🦑 Ты у пасти! Копьё освободит!')}
@@ -581,9 +586,12 @@ function krakenTick(dt){
    const v=pById(s.victim);
    if(!v||v.eaten||v.dead){release(false);retract();break}
    if(v.hp<=0){s.eatId=v.id;startEating(v);break}
-   s.ext=1;s.slack=0;moveTip(s,v,420,dt);const M=mouthOf(s);
-   const k=Math.min(1,dt*3);v.x+=(M.x-v.x)*k;v.y+=(M.y-v.y)*k;v.vx=0;v.vy=0;
+   s.ext=1;s.slack=0;
+   if(!s.gp||s.gp[0]!==v.id)s.gp=[v.id,v.x,v.y];
+   const M=mouthOf(s),k=Math.min(1,dt*3);
+   v.x=s.gp[1]+(M.x-s.gp[1])*k;v.y=s.gp[2]+(M.y-s.gp[2])*k;v.vx=0;v.vy=0;
    s.gp=[v.id,v.x,v.y];
+   moveTip(s,v,420,dt);
    integrate(s,dt,2);s.biteT-=dt;
    if(s.biteT<=0){
     s.biteT=BITE_CD+Math.random()*.25;
