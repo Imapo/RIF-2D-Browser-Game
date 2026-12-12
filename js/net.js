@@ -148,8 +148,8 @@ function tick(dt){
   NET.t+=dt;
   if(NET.t>.1){NET.t=0;const s=D.packSt();
    const ms=window.EnemySystem&&typeof window.EnemySystem.netState==='function'?window.EnemySystem.netState():null;
-   const pkt={tr:s.tr,w:s.w,mobs:ms};
-   NET.lastSt=Object.assign({},s,{mobs:ms});
+   const pkt=Object.assign({},s,{mobs:ms});
+   NET.lastSt=pkt;
    send('st',pkt)}
   NET.l+=dt;
   if(NET.l>.1){NET.l=0;const li=D.packLoot?D.packLoot():(NET.lastSt?NET.lastSt.i:null);

@@ -6,20 +6,87 @@
    ============================================================ */
 'use strict';
 
-function packSt(){return{tr:Math.round(travel),w:wReady()?WORLD.netState():null}}
+let lastHostIslVer=0;
+
+function packIslList(){
+ return islands.map(i=>[
+  i.id,Math.round(i.wx),Math.round(i.y),i.seed,i.taken|0,
+  i.tier,Math.round(i.r),i.bio
+ ]);
+}
+
+function applyHostTravel(tr, snap){
+ if(!fin(tr))return;
+ if(snap){
+  travel=tr;
+  travelBias=0;
+  return;
+ }
+ const df=tr-travel;
+ if(Math.abs(df)>25){travel=tr;travelBias=0}
+ else travelBias=df;
+}
+
+function applyHostIslands(list, ver){
+ if(!Array.isArray(list))return;
+ if(typeof ver==='number'&&ver>0){
+  if(ver<lastHostIslVer)return;
+  lastHostIslVer=ver;
+ }
+ const prevById=new Map(islands.map(i=>[i.id,i]));
+ islands=list.map(v=>{
+  const id=v[0],wx=v[1],y=v[2],seed=v[3],taken=(v[4]|0);
+  const opts=(v[5]||v[6]||v[7])?{tier:v[5],r:v[6],bio:v[7]}:undefined;
+  const ex=prevById.get(id);
+  const needRebuild=!ex||ex.seed!==seed||(opts&&opts.bio&&ex.bio!==opts.bio);
+  const i=needRebuild?makeIsland(id,wx,y,seed,taken,opts):ex;
+  i.id=id;
+  i.wx=wx;
+  i.y=y;
+  i.seed=seed;
+  i.taken=taken;
+  if(opts&&opts.r!=null)i.r=opts.r;
+  i.x=i.wx-travel;
+  return i;
+ });
+ if(islands.length){
+  islSeq=Math.max(...islands.map(i=>(+i.id||0)+1),1);
+ }
+}
+
+function packSt(){
+ return{
+  tr:Math.round(travel),
+  nx:Math.round(nextIsl),
+  sq:islSeq,
+  iv:islVer,
+  isl:packIslList(),
+  w:wReady()?WORLD.netState():null
+ };
+}
+
 function unpackSt(d){
  if(!d)return;
- if(fin(d.tr)){const df=d.tr-travel;
-  if(Math.abs(df)>400){travel=d.tr;travelBias=0}else travelBias=df}
+ if(fin(d.tr))applyHostTravel(d.tr,false);
+ if(fin(d.nx))nextIsl=d.nx;
+ if(fin(d.sq))islSeq=Math.max(1,d.sq|0);
+ if(Array.isArray(d.isl))applyHostIslands(d.isl,d.iv);
  if(d.w&&wReady()){
   const k=d.w.k;
   if(Array.isArray(k)&&(!fin(k[0])||!fin(k[1])||!fin(k[6])||!fin(k[7])))d.w.k=null;
-  WORLD.applyState(d.w)}}
+  WORLD.applyState(d.w);
+ }
+}
 
-function packSy(){return{tiles:[...S.tiles],got:S.got,
- invs:RNET?RNET.INVS:{},belts:RNET?RNET.BELTS:{},worns:RNET?RNET.WORNS:{},
- lvs:UPG.getAll(),tr:Math.round(travel),nx:Math.round(nextIsl),an:S.anchored?1:0,
- isl:islands.map(i=>[i.id,Math.round(i.wx),Math.round(i.y),i.seed,i.taken|0])}}
+function packSy(){
+ return{
+  tiles:[...S.tiles],got:S.got,
+  invs:RNET?RNET.INVS:{},belts:RNET?RNET.BELTS:{},worns:RNET?RNET.WORNS:{},
+  lvs:UPG.getAll(),tr:Math.round(travel),nx:Math.round(nextIsl),sq:islSeq,iv:islVer,an:S.anchored?1:0,
+  isl:packIslList()
+ };
+}
+
 function unpackSy(d){
  if(!d||!Array.isArray(d.tiles))return;
  INV.setSlots((d.invs&&d.invs[ME.id])||INV.newArr());
@@ -28,16 +95,12 @@ function unpackSy(d){
  UPG.setLevels((d.lvs&&d.lvs[ME.id])||UPG.newLevels());
  applyLook();applyHold();
  S.tiles=new Set(d.tiles);S.got=d.got|0;S.anchored=!!d.an;
- if(fin(d.tr)){const df=d.tr-travel;
-  if(Math.abs(df)>400){travel=d.tr;travelBias=0}else travelBias=df}
+ if(fin(d.tr))applyHostTravel(d.tr,true);
  if(fin(d.nx))nextIsl=d.nx;
- if(Array.isArray(d.isl)){
-  const map=new Map(islands.map(i=>[i.id,i]));
-  islands=d.isl.map(v=>{
-   const ex=map.get(v[0]),i=ex||makeIsland(v[0],v[1],v[2],v[3],v[4]|0);
-   i.wx=v[1];i.y=v[2];i.x=i.wx-travel;i.taken=v[4]|0;return i});
-  islSeq=Math.max(islSeq,...islands.map(i=>i.id+1),1)}
- ui()}
+ if(fin(d.sq))islSeq=Math.max(1,d.sq|0);
+ if(Array.isArray(d.isl))applyHostIslands(d.isl,d.iv);
+ ui();
+}
 
 function onEv(d){
  const x=+d.x||0,y=+d.y||0,mine=d.who===ME.id;
@@ -143,9 +206,23 @@ function update(dt){
  RPO.va*=Math.exp(-3.5*dt);
  RPO.a=clamp(RPO.a+RPO.va*dt,-0.22,0.22);
  RPO.a*=Math.exp(-0.6*dt);
- travel+=rs*dt;
- if(travelBias){const c=clamp(travelBias,-3.5*dt,3.5*dt);travel+=c;travelBias-=c}
- genIslands();
+
+ const isGuest=!!(NET&&NET.on&&!NET.host);
+ if(!isGuest){
+  travel+=rs*dt;
+  if(travelBias){const c=clamp(travelBias,-3.5*dt,3.5*dt);travel+=c;travelBias-=c}
+  genIslands();
+ }else{
+  if(travelBias){
+   const stepSpd=Math.max(30,Math.abs(travelBias)*8);
+   const c=clamp(travelBias,-stepSpd*dt,stepSpd*dt);
+   travel+=c;travelBias-=c;
+  }
+  for(let i=islands.length-1;i>=0;i--){
+   islands[i].x=islands[i].wx-travel;
+  }
+ }
+
  for(const p of allP()){
   if((p.immune||0)>0&&!p.dead)p.immune=Math.max(0,p.immune-dt);
   if(p.eaten)p.vx=p.vy=0;
@@ -251,6 +328,13 @@ function update(dt){
  cam.x+=(ME.x-cam.x)*Math.min(1,dt*5);cam.y+=(ME.y-cam.y)*Math.min(1,dt*5);
  if(!fin(cam.x)||!fin(cam.y)){cam.x=ME.x;cam.y=ME.y}
  if(RNET)RNET.tick(dt);
+ if(NET&&NET.on&&!NET.host&&window.EnemySystem&&Array.isArray(window.EnemySystem.mobs)&&typeof ME!=='undefined'&&ME){
+  const tDef=window.EnemySystem.types&&window.EnemySystem.types.tentacle;
+  if(tDef&&typeof tDef.applyElasticHold==='function'){
+   const heldMob=window.EnemySystem.mobs.find(m=>m&&!m.dead&&m.type==='tentacle'&&m.custom&&m.custom.holding&&m.custom.holdTargetId===ME.id);
+   if(heldMob)tDef.applyElasticHold(heldMob,dt,ME);
+  }
+ }
  if(lReady()){
   if(!NET.on||NET.host)LOOT.simTick(dt,rs,travel);else LOOT.guestTick(dt,travel);
   LOOT.trailTick(dt,rs)}

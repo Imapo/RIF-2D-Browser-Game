@@ -117,7 +117,7 @@ function togglePause(){
 if(!canControlPause()){
 if(typeof toast==='function')toast('Паузой управляет хост');
 syncPauseUi();
-return typeof mode!=='undefined'&&mode==='pause';
+return typeof mode==='undefined'||mode!=='pause';
 }
 return setPaused(typeof mode==='undefined'||mode!=='pause');
 }
@@ -172,7 +172,7 @@ if(RNET){try{RNET.init({inv:invProxy,upg:UPG,me:()=>ME,meId:()=>ME.id,time:()=>t
    if(tear)cancelTear(true);hold=null;
    if(wReady())WORLD.restore();
    if(lReady())LOOT.reset();
-   islands=[];
+   islands=[];travel=0;travelBias=0;nextIsl=1150;islSeq=1;
    NET.send('inv',{from:ME.id,slots:INV.getSlots(),belt:INV.getBelt(),eq:INV.getEquip(),lv:{...myLv()}});
   }else if(lReady()&&LOOT.count()===0)LOOT.seedFlow();
   dirty=true;applyLook();syncPauseUi();

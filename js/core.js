@@ -87,7 +87,8 @@ const HOLD_DEL=4,SWING_EVERY=.55,TEAR_REACH=110;
 const S=window.S||(window.S={tiles:new Set(),got:0,anchored:false});
 if(!(S.tiles instanceof Set))S.tiles=new Set();
 
-let travel=0,travelBias=0,islands=[],islSeq=1,nextIsl=1150;
+let travel=0,travelBias=0,islands=[],islSeq=1,nextIsl=1150,islVer=1;
+function bumpIslVer(){islVer++;dirty=true}
 const myLv=()=>upReady()?UPG.levels():{hook:0};
 const range=()=>UPG.range(myLv());
 
@@ -301,9 +302,9 @@ function makeIsland(id,wx,y,seed,taken,opts){
  }
  return isl;
 }
-function pushUniqueIsland(isl){
+function pushUniqueIsland(isl,force){
  if(!isl)return false;
- if(islands.some(x=>x.id===isl.id||(Math.hypot(x.wx-isl.wx,x.y-isl.y)<80)))return false;
+ if(!force&&islands.some(x=>x.id===isl.id||(Math.hypot(x.wx-isl.wx,x.y-isl.y)<80)))return false;
  islands.push(isl);
  return true;
 }
@@ -397,6 +398,7 @@ function genIslands(){
   }
   return;
  }
+ let changed=false;
  const ahead=travel+viewR+3400;
  let guard=0;
  while(nextIsl<ahead&&guard++<200){
@@ -408,7 +410,7 @@ function genIslands(){
   const side=hs(seed,4)<.5?-1:1;
   main.y=side*(main.r+240+hs(seed,5)*380);
   main.x=main.wx-travel;
-  pushUniqueIsland(main);
+  if(pushUniqueIsland(main))changed=true;
   islSeq++;
 
   const satCount=tier==='major'?3+(hs(seed,13)>.45?1:0):(tier==='medium'?1+(hs(seed,14)>.45?1:0):0);
@@ -423,15 +425,17 @@ function genIslands(){
    const sat=makeIsland(islSeq,swx,sy,sSeed,0,{tier:'tiny',r:satR,bio:main.bio});
    sat.bio=main.bio;sat.name=main.name;sat.ic=main.ic;sat.bias=main.bias;
    sat.x=sat.wx-travel;
-   pushUniqueIsland(sat);
+   if(pushUniqueIsland(sat))changed=true;
    islSeq++;
   }
 
   nextIsl+=ISL_GAP[0]+hs(seed,6)*(ISL_GAP[1]-ISL_GAP[0])+(tier==='major'?950:350);
+  changed=true;
  }
  for(let i=islands.length-1;i>=0;i--){
   const s=islands[i];s.x=s.wx-travel;
-  if(s.x<-(viewR+1900)){islands.splice(i,1);continue}
+  if(s.x<-(viewR+1900)){islands.splice(i,1);changed=true;continue}
   if(lReady()&&LOOT.seedIsland&&(!NET.on||NET.host))LOOT.seedIsland(s);
  }
+ if(changed)bumpIslVer();
 }

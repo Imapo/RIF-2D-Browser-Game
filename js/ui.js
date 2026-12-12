@@ -239,7 +239,8 @@ function applyWorld(d){
  islands=[];
  let maxId=0,maxWx=travel+1150;
  for(const v of rawIsl){
-  const i=makeIsland(v[0],v[1],v[2],v[3],v[4]|0);
+  const opts=(v[5]||v[6]||v[7])?{tier:v[5],r:v[6],bio:v[7]}:undefined;
+  const i=makeIsland(v[0],v[1],v[2],v[3],v[4]|0,opts);
   i.x=i.wx-travel;
   if(pushUniqueIsland(i)){
    if((+i.id||0)>maxId)maxId=+i.id||0;
@@ -247,6 +248,7 @@ function applyWorld(d){
   }
  }
  islSeq=Math.max(d.sq|0,maxId+1,1);
+ if(fin(d.iv)&&d.iv>0)islVer=Math.max(islVer,d.iv|0);
  nextIsl=Math.max(d.nx||0,maxWx+1150,travel+1150);
  if(wReady())WORLD.setDifficulty(d.threat||'normal');
  fx.length=0;parts.length=0;hold=null;if(tear)cancelTear(true);
@@ -280,8 +282,8 @@ function resetLocalWorld(){
 function charSnap(){return{name:ME.name,look:PLR?PLR.pack(ME.look):null,skin:INV.getSkin(),eq:INV.getEquip(),
  inv:{slots:INV.getSlots(),belt:INV.getBelt(),sel:INV.getSel()},lv:{...myLv()},ts:Date.now()}}
 function worldSnap(){return{name:curWorldName(),threat:wReady()?WORLD.difficulty():'normal',
- tiles:[...S.tiles],got:S.got,an:S.anchored?1:0,tr:Math.round(travel),nx:Math.round(nextIsl),sq:islSeq,
- isl:islands.map(i=>[i.id,Math.round(i.wx),Math.round(i.y),i.seed,i.taken|0]),ts:Date.now()}}
+ tiles:[...S.tiles],got:S.got,an:S.anchored?1:0,tr:Math.round(travel),nx:Math.round(nextIsl),sq:islSeq,iv:islVer,
+ isl:islands.map(i=>[i.id,Math.round(i.wx),Math.round(i.y),i.seed,i.taken|0,i.tier,Math.round(i.r),i.bio]),ts:Date.now()}}
 let noPrompt=false;
 function save(){
  if(noPrompt||!INV||mode!=='play')return;
