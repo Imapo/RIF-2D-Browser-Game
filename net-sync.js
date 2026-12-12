@@ -6,6 +6,15 @@
    ============================================================ */
 'use strict';
 
+let lastHostIslVer=0;
+
+function packIslList(){
+ return islands.map(i=>[
+  i.id,Math.round(i.wx),Math.round(i.y),i.seed,i.taken|0,
+  i.tier,Math.round(i.r),i.bio
+ ]);
+}
+
 function applyHostTravel(tr, snap){
  if(!fin(tr))return;
  if(snap){
@@ -18,15 +27,25 @@ function applyHostTravel(tr, snap){
  else travelBias=df;
 }
 
-function applyHostIslands(list){
+function applyHostIslands(list, ver){
  if(!Array.isArray(list))return;
+ if(typeof ver==='number'&&ver>0){
+  if(ver<lastHostIslVer)return;
+  lastHostIslVer=ver;
+ }
+ const prevById=new Map(islands.map(i=>[i.id,i]));
  islands=list.map(v=>{
   const id=v[0],wx=v[1],y=v[2],seed=v[3],taken=(v[4]|0);
-  const i=makeIsland(id,wx,y,seed,taken);
+  const opts=(v[5]||v[6]||v[7])?{tier:v[5],r:v[6],bio:v[7]}:undefined;
+  const ex=prevById.get(id);
+  const needRebuild=!ex||ex.seed!==seed||(opts&&opts.bio&&ex.bio!==opts.bio);
+  const i=needRebuild?makeIsland(id,wx,y,seed,taken,opts):ex;
+  i.id=id;
   i.wx=wx;
   i.y=y;
   i.seed=seed;
   i.taken=taken;
+  if(opts&&opts.r!=null)i.r=opts.r;
   i.x=i.wx-travel;
   return i;
  });
@@ -40,7 +59,8 @@ function packSt(){
   tr:Math.round(travel),
   nx:Math.round(nextIsl),
   sq:islSeq,
-  isl:islands.map(i=>[i.id,Math.round(i.wx),Math.round(i.y),i.seed,i.taken|0]),
+  iv:islVer,
+  isl:packIslList(),
   w:wReady()?WORLD.netState():null
  };
 }
@@ -50,7 +70,7 @@ function unpackSt(d){
  if(fin(d.tr))applyHostTravel(d.tr,false);
  if(fin(d.nx))nextIsl=d.nx;
  if(fin(d.sq))islSeq=Math.max(1,d.sq|0);
- if(Array.isArray(d.isl))applyHostIslands(d.isl);
+ if(Array.isArray(d.isl))applyHostIslands(d.isl,d.iv);
  if(d.w&&wReady()){
   const k=d.w.k;
   if(Array.isArray(k)&&(!fin(k[0])||!fin(k[1])||!fin(k[6])||!fin(k[7])))d.w.k=null;
@@ -62,8 +82,8 @@ function packSy(){
  return{
   tiles:[...S.tiles],got:S.got,
   invs:RNET?RNET.INVS:{},belts:RNET?RNET.BELTS:{},worns:RNET?RNET.WORNS:{},
-  lvs:UPG.getAll(),tr:Math.round(travel),nx:Math.round(nextIsl),sq:islSeq,an:S.anchored?1:0,
-  isl:islands.map(i=>[i.id,Math.round(i.wx),Math.round(i.y),i.seed,i.taken|0])
+  lvs:UPG.getAll(),tr:Math.round(travel),nx:Math.round(nextIsl),sq:islSeq,iv:islVer,an:S.anchored?1:0,
+  isl:packIslList()
  };
 }
 
@@ -78,7 +98,7 @@ function unpackSy(d){
  if(fin(d.tr))applyHostTravel(d.tr,true);
  if(fin(d.nx))nextIsl=d.nx;
  if(fin(d.sq))islSeq=Math.max(1,d.sq|0);
- if(Array.isArray(d.isl))applyHostIslands(d.isl);
+ if(Array.isArray(d.isl))applyHostIslands(d.isl,d.iv);
  ui();
 }
 
