@@ -1,8 +1,7 @@
 /* ============================================================
    RIF · ГЕЙМПЛЕЙ: разрыв ткани (host-authoritative), крафт,
-   плиты: установка СЕКЦИЕЙ/ЯКОРЕМ из инвентаря, разбор киянкой
-   (возвращает якорь и доски), выпад копьём, возрождение.
-   Молоток НЕ строит: строительство идёт предметом в руках.
+   выпад копьём, возрождение.
+   Логика плота вынесена в raft.js.
    ============================================================ */
 'use strict';
 /* ---------- разрыв ---------- */
@@ -121,86 +120,14 @@ if(Math.hypot(ME.x-p.x,ME.y-p.y)>170){toast('Подойди ближе к дру
 if(NET.on&&!NET.host)NET.send('act',{a:'igive',from:ME.id,src:src||null,to,k:it.k,n:it.n||1,w:it.w||null});
 else{const left=placePlayer(to,[it]);
 if(!left.length){toast('🤝 Передано: '+(NAME[it.k]||it.k));sfx('up')}ui()}}
-/* ---------- плот: установка предметом, разбор киянкой ---------- */
-function takeItemFrom(from,k,n){
-if(from===ME.id){
-if(INV.countAll(k)<n)return false;
-INV.takeAll(k,n);INV.refresh();return true}
-const rec=recOf(from);let need=n;
-for(const arr of[rec.belt,rec.grid])
-for(let i=0;i<arr.length&&need>0;i++){const s=arr[i];
-if(s&&s.k===k&&!s.w){const t=Math.min(s.n,need);s.n-=t;need-=t;if(s.n<=0)arr[i]=null}}
-dirty=true;return need===0}
-function placeKitTile(tx,ty,from){
-const k=tx+','+ty,mine=from===ME.id;
-if(Math.abs(tx)>30||Math.abs(ty)>30||S.tiles.has(k))return false;
-if(!isAdj(tx,ty)){if(mine){toast('Секция должна примыкать к плоту');sfx('no')}return false}
-if(mine&&!inReach(tx,ty))return false;
-if(!takeItemFrom(from,'raft_kit',1)){if(mine){toast('Нет секции плота в инвентаре');sfx('no')}return false}
-S.tiles.add(k);
-sfxAt('build',null,1,tx*TS,ty*TS,'world',NET.on);splashLocal(tx*TS,ty*TS);
-burstAt(tx*TS,ty*TS,'#c18d58',8,80,.5);
-if(canNoise())WORLD.noise(tx*TS,ty*TS,.22);
-if(mine)toast('🪵 Секция установлена');
-dirty=true;ui();return true}
-function placeAnchorTile(tx,ty,from){
-const k=tx+','+ty,mine=from===ME.id;
-if(Math.abs(tx)>30||Math.abs(ty)>30||S.tiles.has(k))return false;
-if(!isAdj(tx,ty)){if(mine){toast('Якорь должен примыкать к плоту');sfx('no')}return false}
-if(mine&&!inReach(tx,ty))return false;
-if(!takeItemFrom(from,'anchor',1)){if(mine){toast('Нет якоря в инвентаре');sfx('no')}return false}
-S.tiles.add(k);
-if(window.RaftAnchor)RaftAnchor.addCell(k);
-sfxAt('anchorMount',null,1,tx*TS,ty*TS,'world',NET.on);splashLocal(tx*TS,ty*TS);
-burstAt(tx*TS,ty*TS,'#c9b79a',10,70,.45);
-if(canNoise())WORLD.noise(tx*TS,ty*TS,.22);
-if(mine)toast('⚓ Якорь установлен — опускай кнопкой ▼');
-dirty=true;ui();return true}
-function breakTile(tx,ty,from){
-const k=tx+','+ty,mine=from===ME.id,p=pById(from)||ME;
-if(!S.tiles.has(k)||S.tiles.size<=1){if(mine){toast('Последнюю плиту не разобрать');sfx('no')}return false}
-const hadAnchor=!!(window.RaftAnchor&&RaftAnchor.hasCell(k));
-if(hadAnchor)RaftAnchor.removeCell(k);
-S.tiles.delete(k);
-const gains=[];
-if(hadAnchor)gains.push({k:'anchor',n:1});
-const n=1+(Math.random()*3|0);
-gains.push({k:'wood',n});
-const left=placePlayer(from,gains);
-const gotWood=n-left.filter(l=>l.k==='wood').reduce((s,l)=>s+l.n,0);
-if(left.length&&lReady())for(const l of left)LOOT.dropNearPlayer(l,p);
-sfxAt('break',null,1,tx*TS,ty*TS,'world',NET.on);
-burstAt(tx*TS,ty*TS,'#c18d58',18,140,.7);burstAt(tx*TS,ty*TS,'#7a4c25',10,95,.55);
-shake=Math.max(shake,6);
-if(mine)toast('🔨 Разобрано: +'+gotWood+' досок'+(hadAnchor?' · якорь возвращён':'')+
-(left.length?' · часть рядом':''));
-dirty=true;ui();return true}
-function tileAction(tx,ty,m,from){
- if(m==='del')return breakTile(tx,ty,from);
- if(m==='kit')return placeKitTile(tx,ty,from);
- if(m==='anchor')return !!(window.RaftAnchor&&RaftAnchor.tileAction('anchor',tx,ty,from));
- if(m==='aup'||m==='adown')return !!(window.RaftAnchor&&RaftAnchor.tileAction(m,tx,ty,from));
- return false;
-}
+/* ---------- свинг киянкой (остальное по плоту в raft.js) ---------- */
 function hammerSwing(tx,ty){
-if(PLR)PLR.act(ME,'chop',Math.atan2(ty*TS-ME.y,tx*TS-ME.x));
+const ts=window.TS||44;
+if(PLR)PLR.act(ME,'chop',Math.atan2(ty*ts-ME.y,tx*ts-ME.x));
 sfxMe('hammer',null,1,ME.x,ME.y);shake=Math.max(shake,2.6);
-const cx=tx*TS+(Math.random()-.5)*18,cy=ty*TS+(Math.random()-.5)*18;
+const cx=tx*ts+(Math.random()-.5)*18,cy=ty*ts+(Math.random()-.5)*18;
 burstAt(cx,cy,'#c18d58',6,95,.42);burstAt(cx,cy,'#e8d2b4',3,60,.3);
 fx.push({x:cx,y:cy,t:0,ring:1})}
-function hoverTile(){
-if(!mouse.has)return null;
-const sel=INV&&INV.isReady&&INV.selected?INV.selected():null;
-const pk=sel&&(sel.k==='raft_kit'||sel.k==='anchor')?sel.k:null;
-const w=s2w(mouse.x,mouse.y),tx=Math.round(w.x/TS),ty=Math.round(w.y/TS),k=tx+','+ty;
-if(!inReach(tx,ty))return null;
-if(pk){
-if(S.tiles.has(k)||!isAdj(tx,ty))return null;
-return{tx,ty,k,ex:false,place:pk,ok:true}}
-if(holdsTool(ME.id,'hammer')&&!tear&&!ME.eaten&&!ME.dead){
-if(!S.tiles.has(k)||S.tiles.size<=1)return null;
-return{tx,ty,k,ex:true,ok:true}}
-return null}
 /* ---------- копьё ---------- */
 function startThrust(ang){
 if(!holdsTool(ME.id,'spear')){toast('Копьё должно быть в выбранном слоте пояса');sfx('no');return}
@@ -221,9 +148,10 @@ burstAt(tip.x,tip.y,ME.sw?'#dff2fb':'#eaf7ff',5,70,.3)}}
 /* ---------- возрождение ---------- */
 function respawnPlayer(p){
 if(!p)return;
+const ts=window.TS||44;
 p.dead=null;p.eaten=false;p.hp=55;p.cold=0;p.immune=6;p.vx=p.vy=0;p.sw=false;p.act=null;p.tear=null;
 const k=[...S.tiles][0];
-if(k){const[a,b]=k.split(',').map(Number);p.x=a*TS;p.y=b*TS}else{p.x=0;p.y=0}
+if(k){const[a,b]=k.split(',').map(Number);p.x=a*ts;p.y=b*ts}else{p.x=0;p.y=0}
 p.assemble=.9;
 spawnParts(p.x,p.y,p.col||'#ffd28a',36,true);
 sfxMe('born',null,1,p.x,p.y);

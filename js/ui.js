@@ -234,8 +234,20 @@ function applyWorld(d){
  d=d||{};
  S.tiles=new Set(Array.isArray(d.tiles)&&d.tiles.length?d.tiles:[...startTiles()]);
  S.got=d.got|0;S.anchored=!!d.an;
- travel=d.tr|0;travelBias=0;nextIsl=d.nx||travel+1150;islSeq=d.sq||1;
- islands=Array.isArray(d.isl)?d.isl.map(v=>{const i=makeIsland(v[0],v[1],v[2],v[3],v[4]|0);i.x=i.wx-travel;return i}):[];
+ travel=d.tr|0;travelBias=0;
+ const rawIsl=Array.isArray(d.isl)?d.isl:[];
+ islands=[];
+ let maxId=0,maxWx=travel+1150;
+ for(const v of rawIsl){
+  const i=makeIsland(v[0],v[1],v[2],v[3],v[4]|0);
+  i.x=i.wx-travel;
+  if(pushUniqueIsland(i)){
+   if((+i.id||0)>maxId)maxId=+i.id||0;
+   if((+i.wx||0)>maxWx)maxWx=+i.wx||maxWx;
+  }
+ }
+ islSeq=Math.max(d.sq|0,maxId+1,1);
+ nextIsl=Math.max(d.nx||0,maxWx+1150,travel+1150);
  if(wReady())WORLD.setDifficulty(d.threat||'normal');
  fx.length=0;parts.length=0;hold=null;if(tear)cancelTear(true);
  for(const k in TEARING)delete TEARING[k];

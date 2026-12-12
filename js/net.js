@@ -80,6 +80,11 @@ function route(m,code){
   NET.on=true;D.onConnected(cc,m.players||1);return}
  if(t==='peer-joined'){D.onRosterMsg(m.players,true);return}
  if(t==='peer-left'){D.onRosterMsg(m.players,false);return}
+ if(t==='pause'){
+  if(!NET.on||NET.host)return;
+  const p=(d&&typeof d.paused==='boolean')?d.paused:!!m.paused;
+  if(D.onHostPause)D.onHostPause(p);
+  return}
  if(t==='snd'){if(!NET.on||!d||d.id===D.meId())return;if(D.onSound)D.onSound(d);return}
  if(t==='__p'){
   if(!NET.on)return;
@@ -92,9 +97,19 @@ function route(m,code){
   if(NET.host)ensurePeer(id);
   return}
  if(t==='inv'){if(!NET.host||!NET.on||!d)return;D.actInv(d);return}
- if(t==='st'){if(NET.host||!NET.on)return;D.unpackSt(d);return}
+ if(t==='st'){
+  if(NET.host||!NET.on)return;
+  if(D.unpackSt)D.unpackSt(d);
+  else if(typeof window.unpackSt==='function')window.unpackSt(d);
+  if(d&&d.mobs&&window.EnemySystem&&typeof window.EnemySystem.applyState==='function'){
+   window.EnemySystem.applyState(d.mobs)}
+  return}
  if(t==='lt'){if(NET.host||!NET.on)return;unpackLt(d);return}
- if(t==='we'){if(NET.host||!NET.on)return;applyWe(d);return}
+ if(t==='we'){
+  if(NET.host||!NET.on)return;
+  if(d&&d._mob&&window.EnemySystem&&typeof window.EnemySystem.applyEvent==='function'){
+   window.EnemySystem.applyEvent(d);return}
+  applyWe(d);return}
  if(t==='sy'){if(NET.host||!NET.on)return;D.unpackSy(d);return}
  if(t==='ev'){if(NET.host||!NET.on||!d)return;D.onEv(d);return}
  if(t==='act'){
@@ -115,7 +130,8 @@ function route(m,code){
    case 'itear':D.actIslandTear(d.id|0,d.idx|0,!!d.back);break;
    case 'noise':D.actNoise(+d.x||0,+d.y||0,+d.n||0);break;
    case 'strike':D.actStrike(d.from,+d.x||0,+d.y||0);break;
-   case 'tear':D.actTear(d.from,d.p|0,d);break;}
+   case 'tear':D.actTear(d.from,d.p|0,d);break;
+   case 'hitMob':if(window.EnemySystem)window.EnemySystem.applyNetMessage(d);break;}
   return}}
 function tick(dt){
  if(!NET.on)return;const now=D.time();NET.pt+=dt;
@@ -130,7 +146,11 @@ function tick(dt){
  const dn=Date.now();for(let i=leaving.length-1;i>=0;i--)if(dn-leaving[i].ts>4200)leaving.splice(i,1);
  if(NET.host){
   NET.t+=dt;
-  if(NET.t>.1){NET.t=0;const s=D.packSt();NET.lastSt=s;send('st',{tr:s.tr,w:s.w})}
+  if(NET.t>.1){NET.t=0;const s=D.packSt();
+   const ms=window.EnemySystem&&typeof window.EnemySystem.netState==='function'?window.EnemySystem.netState():null;
+   const pkt={tr:s.tr,w:s.w,mobs:ms};
+   NET.lastSt=Object.assign({},s,{mobs:ms});
+   send('st',pkt)}
   NET.l+=dt;
   if(NET.l>.1){NET.l=0;const li=D.packLoot?D.packLoot():(NET.lastSt?NET.lastSt.i:null);
    if(li)send('lt',{t:Math.round(D.time()*1000),i:li})}

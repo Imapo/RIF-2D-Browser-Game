@@ -228,7 +228,11 @@ body.in-intro #leftcol,body.in-intro #topbtns,body.in-intro #shop,body.in-intro 
  <div id="zoom" class="p"><span>🔍</span><button class="zb" id="zoomOut">−</button>
   <input id="zoomRange" type="range" min="60" max="200" step="5" value="100"><button class="zb" id="zoomIn">+</button><span id="zoomVal">1.0×</span></div>
 </div>
-<div id="topbtns"><button class="fab" id="tg">🛠</button><button class="fab" id="setBtn">⚙️</button></div>
+<div id="topbtns">
+  <button class="fab" id="pauseBtn" type="button" title="Пауза (только хост)">⏸</button>
+  <button class="fab" id="tg" type="button">🛠</button>
+  <button class="fab" id="setBtn" type="button">⚙️</button>
+</div>
 <div id="alert"></div><div id="scrim"></div><div id="ctxMenu"></div>
 <div id="shop" class="p"><div id="shopHead"><h3>🛠 Мастерская и крафт</h3><button class="icon-btn" id="shopClose">✕</button></div><div id="ups"></div></div>
 <div id="pickModal"><div class="pickPanel">
@@ -338,9 +342,11 @@ body.in-intro #leftcol,body.in-intro #topbtns,body.in-intro #shop,body.in-intro 
 <script src="js/world.js"></script>
 <script src="js/loot.js"></script>
 <script src="js/net.js"></script>
+
 <!-- приложение (порядок важен: каждый следующий файл опирается на предыдущие) -->
 <script src="js/type.js"></script>
 <script src="js/core.js"></script>
+<script src="js/raft.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/avatar.js"></script>
@@ -350,11 +356,9 @@ body.in-intro #leftcol,body.in-intro #topbtns,body.in-intro #shop,body.in-intro 
 <script src="js/net-sync.js"></script>
 <script src="js/hub.js"></script>
 <script src="js/anchor.js"></script>
-<script src="js/spider_island.js"></script>
+<script src="js/enemy_kraken.js"></script>
+<script src="js/enemy_core.js"></script>
 <script src="js/enemy_spider.js"></script>
-<script src="js/enemy_krab.js"></script>
-<script src="js/enemy_scorp.js"></script>
-<script src="js/enemy_squid.js"></script>
-<script src="js/enemy_seagul.js"></script>
+<script src="js/enemy_crab.js"></script>
 <script src="js/boot.js"></script>
 </body></html>

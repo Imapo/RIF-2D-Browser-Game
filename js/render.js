@@ -1,7 +1,7 @@
 /* ============================================================
-   RIF · РЕНДЕР: океан, острова, плот (с якорными клетками),
-   лут, игроки, эффекты, оверлей: курс на плот, кольца прогресса
-   разбора/разрыва, проекция мест установки секции/якоря.
+   RIF · РЕНДЕР: океан, острова, точки интереса (POI), лут,
+   игроки, эффекты, оверлей и кольца прогресса разбора/разрыва.
+   Отрисовка плота и указателя на плот вынесены в raft.js.
    ============================================================ */
 'use strict';
 function water(){
@@ -174,10 +174,39 @@ function drawTrashDebris(g,px,py,r,seed,landmark){
  }
  g.restore();
 }
+function drawSpiderPoi(g,poi){
+ g.save();
+ drawShadowBlob(g,2,6,14,6.5,0);
+ if(poi.kind==='chest_web'){
+  g.fillStyle=poi.opened?'#4a3728':'#7c4d25';
+  g.strokeStyle='#1e1209';g.lineWidth=1.3;
+  g.beginPath();g.roundRect(-11,-7,22,14,3);g.fill();g.stroke();
+  if(!poi.opened){
+   g.fillStyle='#e5b84b';g.fillRect(-2.2,-1.5,4.4,4);
+   if((poi.webHp||0)>0){
+    g.strokeStyle='rgba(225,232,240,0.78)';g.lineWidth=1.2;
+    for(let a=0;a<6;a++){const an=a*TAU/6;g.beginPath();g.moveTo(0,0);g.lineTo(Math.cos(an)*20,Math.sin(an)*16);g.stroke()}
+    g.beginPath();g.arc(0,0,12,0,TAU);g.stroke();
+   }
+  }
+ }else if(poi.kind==='cocoon'){
+  const cg=g.createLinearGradient(-10,-12,10,12);
+  cg.addColorStop(0,poi.cleared?'#484252':'#e6e2ec');
+  cg.addColorStop(1,poi.cleared?'#272230':'#9a90a8');
+  g.fillStyle=cg;g.strokeStyle='#1b1322';g.lineWidth=1.3;
+  g.beginPath();g.ellipse(0,0,9.5,13,0.18,0,TAU);g.fill();g.stroke();
+ }else{
+  g.fillStyle='#24182e';g.strokeStyle='#100a16';g.lineWidth=1.4;
+  g.beginPath();g.ellipse(0,2,14,9,0,0,TAU);g.fill();g.stroke();
+  g.fillStyle='#0c0712';
+  g.beginPath();g.ellipse(0,3,8,5,0,0,TAU);g.fill();
+ }
+ g.restore();
+}
 function drawIslandGround(isl,propQueue){
 const X=sx(isl.x),Y=sy(isl.y),R=isl.r;
 if(X<-R*2.2-W*.6||X>W*1.6+R*2.2||Y<-R*2.2-H*.6||Y>H*1.6+R*2.2)return;
-const sd=isl.seed;g.save();g.translate(X,Y);
+g.save();g.translate(X,Y);
 
 g.fillStyle='rgba(4,34,54,.36)';
 traceIslandPath(g,isl,1.04,10);g.fill();
@@ -186,6 +215,10 @@ const shoal=g.createRadialGradient(0,0,R*.65,0,0,R*1.28);
 if(isl.bio==='coral'){
  shoal.addColorStop(0,'rgba(72,196,204,.34)');
  shoal.addColorStop(.7,'rgba(44,154,182,.18)');
+ shoal.addColorStop(1,'rgba(26,120,153,0)');
+}else if(isl.bio==='spider'){
+ shoal.addColorStop(0,'rgba(74,38,96,.28)');
+ shoal.addColorStop(.75,'rgba(32,20,52,.14)');
  shoal.addColorStop(1,'rgba(26,120,153,0)');
 }else{
  shoal.addColorStop(0,'rgba(110,206,214,.24)');
@@ -210,8 +243,9 @@ const pal={
 sand:['#f5e4b8','#dec288','#b59457'],
 rock:['#9aa7b0','#6d7882','#465058'],
 coral:['#f4d8be','#dfb093','#b8826a'],
-trash:['#8f8159','#695d42','#433b29']
-}[isl.bio];
+trash:['#8f8159','#695d42','#433b29'],
+spider:['#3f304a','#251b2e','#150f1c']
+}[isl.bio]||['#f5e4b8','#dec288','#b59457'];
 
 g.fillStyle=shade(pal[2],-.14);
 traceIslandPath(g,isl,1,5);g.fill();
@@ -220,11 +254,11 @@ const mg=g.createLinearGradient(-R*.4,-R*.9,R*.4,R*.9);
 mg.addColorStop(0,pal[0]);mg.addColorStop(.55,pal[1]);mg.addColorStop(1,pal[2]);
 g.fillStyle=mg;
 traceIslandPath(g,isl,1,0);g.fill();
-g.strokeStyle='rgba(26,18,9,.48)';g.lineWidth=2;g.stroke();
+g.strokeStyle=isl.bio==='spider'?'rgba(130,44,64,.55)':'rgba(26,18,9,.48)';
+g.lineWidth=2;g.stroke();
 
 const props=typeof islandProps==='function'?islandProps(isl):[];
 
-// Слой плоских возвышенностей и подводных кораллов на земле
 for(const p of props){
  if(p.kind==='hill'){
   g.save();g.translate(p.ox,p.oy);
@@ -233,6 +267,8 @@ for(const p of props){
    bg.addColorStop(0,'rgba(220,232,240,.14)');bg.addColorStop(1,'rgba(45,52,58,.14)');
   }else if(isl.bio==='trash'){
    bg.addColorStop(0,'rgba(130,115,82,.16)');bg.addColorStop(1,'rgba(38,32,22,.22)');
+  }else if(isl.bio==='spider'){
+   bg.addColorStop(0,'rgba(110,72,135,.16)');bg.addColorStop(1,'rgba(20,12,28,.25)');
   }else{
    bg.addColorStop(0,'rgba(255,248,220,.16)');bg.addColorStop(1,'rgba(145,112,56,.14)');
   }
@@ -257,6 +293,16 @@ for(const p of props){
  }
 }
 
+if(propQueue&&Array.isArray(isl.poi)){
+ for(const poi of isl.poi){
+  propQueue.push({y:isl.y+poi.oy,draw:()=>{
+   g.save();g.translate(X+poi.ox,Y+poi.oy);
+   drawSpiderPoi(g,poi);
+   g.restore();
+  }});
+ }
+}
+
 for(const p of props){
  if(p.kind==='palm'){
   const sway=Math.sin(tm*.9+p.idx)*0.22;
@@ -271,56 +317,6 @@ for(const p of props){
 g.restore()}
 function drawIslands(){
 for(const isl of islands)drawIslandGround(isl,null)}
-function tileDraw(tx,ty){
-const x=tx*TS-TS/2,y=ty*TS-TS/2,ph=TS/4;
-for(let i=0;i<4;i++){const h=hs(tx*4+i,ty*7+i*3);
-g.fillStyle='hsl('+(26+h*8)+','+(42+h*10)+'%,'+(30+h*12)+'%)';g.fillRect(x,y+i*ph,TS,ph);
-g.fillStyle='rgba(255,220,170,.14)';g.fillRect(x,y+i*ph,TS,1.5);
-g.fillStyle='rgba(30,15,5,.55)';g.fillRect(x,y+i*ph+ph-1.3,TS,1.3)}
-g.fillStyle='#3a3e42';
-[[4,3],[TS-4,3],[4,TS-3],[TS-4,TS-3]].forEach(p=>{g.beginPath();g.arc(x+p[0],y+p[1],1.5,0,7);g.fill()});
-g.strokeStyle='rgba(30,15,5,.6)';g.lineWidth=1;g.strokeRect(x+.5,y+.5,TS-1,TS-1)}
-/* проекция: куда можно поставить предмет в руках, либо что разберёт киянка */
-function hammerOverlay(arr){
-const pu=.5+.5*Math.sin(tm*3.4),hv=hoverTile();
-const sel=INV&&INV.isReady&&INV.selected?INV.selected():null;
-const pk=sel&&(sel.k==='raft_kit'||sel.k==='anchor')?sel.k:null;
-g.save();
-if(pk){
-const col=pk==='anchor'?'95,208,200':'255,196,107';
-const seen=new Set();
-arr.forEach(([a,b])=>[[1,0],[-1,0],[0,1],[0,-1]].forEach(d=>{
-const tx=a+d[0],ty=b+d[1],k=tx+','+ty;
-if(S.tiles.has(k)||seen.has(k))return;seen.add(k);
-if(!inReach(tx,ty))return;
-const x=tx*TS-TS/2,y=ty*TS-TS/2,on=hv&&hv.k===k;
-g.fillStyle='rgba('+col+','+(on?.3:.12+pu*.08).toFixed(2)+')';
-g.fillRect(x+2,y+2,TS-4,TS-4);
-g.setLineDash(on?[]:[5,4]);g.lineWidth=on?2.2:1.6;
-g.strokeStyle='rgba('+col+','+(on?.95:.7)+')';
-g.strokeRect(x+2.5,y+2.5,TS-5,TS-5);g.setLineDash([])}));
-}else if(holdsTool(ME.id,'hammer')&&!tear&&!ME.eaten&&!ME.dead){
-for(const[a,b]of arr){
-if(!inReach(a,b))continue;
-const x=a*TS-TS/2,y=b*TS-TS/2,on=hv&&hv.k===a+','+b;
-g.fillStyle='rgba(217,72,60,'+(on?.24:.10+pu*.06).toFixed(2)+')';
-g.fillRect(x+2,y+2,TS-4,TS-4);
-g.setLineDash(on?[]:[5,4]);g.lineWidth=on?2.2:1.4;
-g.strokeStyle='rgba(255,138,122,'+(on?.95:.6)+')';
-g.strokeRect(x+2.5,y+2.5,TS-5,TS-5);g.setLineDash([])}
-}
-g.restore()}
-function raft(){
-g.save();
-g.translate(sx(0),sy(0)+Math.sin(tm*1.6)*1.5);
-g.rotate(RPO.a+Math.sin(tm*1.1)*.012);
-const arr=[...S.tiles].map(k=>k.split(',').map(Number));
-arr.forEach(([a,b])=>{g.fillStyle='rgba(0,25,45,.38)';g.fillRect(a*TS-TS/2+4,b*TS-TS/2+7,TS,TS)});
-arr.forEach(([a,b])=>tileDraw(a,b));
-if(window.RaftAnchor&&RaftAnchor.drawOnRaft)RaftAnchor.drawOnRaft(g);
-if(holdsTool(ME.id,'hammer')&&!tear&&!ME.eaten&&!ME.dead)hammerOverlay(arr);
-else hammerOverlay(arr);
-g.restore()}
 function effectsUnder(){
 for(const f of fx){
 if(!f.ring)continue;
@@ -347,21 +343,17 @@ g.globalAlpha=1;
 }
 }
 function drawOverlay(){
-const rx=(0-cam.x)*ZOOM+W/2,ry=(0-cam.y)*ZOOM+H/2,m=48,dR=Math.round(Math.hypot(ME.x,ME.y));
-if(!ME.eaten&&!ME.dead&&(rx<m||rx>W-m||ry<m||ry>H-m)){
-const cx=clamp(rx,m,W-m),cy=clamp(ry,m,H-m),an=Math.atan2(ry-cy,rx-cx),hot=dR>LOST_WARN;
-g.save();g.translate(cx,cy);g.rotate(an);g.globalAlpha=.9;g.fillStyle=hot?'#ff8a7a':'#ffd76a';
-g.beginPath();g.moveTo(15,0);g.lineTo(-8,-9);g.lineTo(-4,0);g.lineTo(-8,9);g.closePath();g.fill();g.restore();
-g.save();g.globalAlpha=.9;g.font='600 11px system-ui';g.textAlign='center';
-g.fillStyle=hot?'#ffd9d3':'#fff';g.fillText('🛶 плот '+dR+'м',cx,cy+22);g.restore()}
+if(window.Raft&&Raft.drawGuide)Raft.drawGuide();
 if(wReady())WORLD.drawWaypoint(g);
 if(ME.eaten||ME.dead)return;
+const reach=window.REACH||(window.Raft&&window.Raft.REACH)||150;
+const ts=window.TS||(window.Raft&&window.Raft.TS)||44;
 if(holdsTool(ME.id,'hammer')&&!tear){
 const px=(ME.x-cam.x)*ZOOM+W/2,py=(ME.y-cam.y)*ZOOM+H/2;
 g.save();g.setLineDash([7,9]);g.lineWidth=1.4;g.strokeStyle='rgba(255,196,107,.22)';
-g.beginPath();g.arc(px,py,REACH*ZOOM,0,TAU);g.stroke();g.restore()}
+g.beginPath();g.arc(px,py,reach*ZOOM,0,TAU);g.stroke();g.restore()}
 if(hold){
-const X=(hold.tx*TS-cam.x)*ZOOM+W/2,Y=(hold.ty*TS-cam.y)*ZOOM+H/2,R=Math.max(15,21*ZOOM);
+const X=(hold.tx*ts-cam.x)*ZOOM+W/2,Y=(hold.ty*ts-cam.y)*ZOOM+H/2,R=Math.max(15,21*ZOOM);
 const left=Math.max(0,1-hold.t/HOLD_DEL);
 g.save();
 g.fillStyle='rgba(6,24,38,.6)';g.beginPath();g.arc(X,Y,R+5,0,TAU);g.fill();
@@ -400,7 +392,7 @@ try{if(wReady())WORLD.drawSea(g)}catch(e){}
 const propQueue=[];
 for(const isl of islands)drawIslandGround(isl,propQueue);
 if(lReady()){LOOT.drawTrail(g);LOOT.drawFloating(g)}
-raft();
+if(window.raft)window.raft();
 if(lReady()){LOOT.drawDeck(g);LOOT.drawHooked(g)}
 effectsUnder();
 const depthItems=[...propQueue];
@@ -421,7 +413,7 @@ const v=g.createRadialGradient(W/2,H/2,Math.min(W,H)*.35,W/2,H/2,Math.max(W,H)*.
 v.addColorStop(0,'rgba(0,0,0,0)');v.addColorStop(1,'rgba(0,15,30,.5)');
 g.fillStyle=v;g.fillRect(-W,-H,W*3,H*3);
 let dz=wReady()?WORLD.danger():0;const dR=Math.hypot(ME.x,ME.y);
-if(!ME.eaten&&!ME.dead&&!solid(ME.x,ME.y)&&dR>LOST_WARN)dz=Math.max(dz,Math.min(.85,(dR-LOST_WARN)/600));
+if(!ME.eaten&&!ME.dead&&!(typeof window.raftAt==='function'&&window.raftAt(ME.x,ME.y))&&!islandAt(ME.x,ME.y)&&dR>LOST_WARN)dz=Math.max(dz,Math.min(.85,(dR-LOST_WARN)/600));
 const cf=clamp((ME.cold||0)/100,0,1);if(cf>.5)dz=Math.max(dz,(cf-.5)*1.2);
 if(ME.dead)dz=Math.max(dz,.32+.22*Math.sin(tm*3));
 if(dz>.01){

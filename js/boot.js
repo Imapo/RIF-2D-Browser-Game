@@ -4,6 +4,137 @@
    ============================================================ */
 'use strict';
 
+/* ---------- пауза, звук и сеть ---------- */
+let _modeBeforePause = 'play';
+
+function isNetActive(){
+return !!(typeof NET!=='undefined'&&NET&&NET.on);
+}
+
+function isNetHost(){
+return !isNetActive()||!!(NET&&NET.host);
+}
+
+function canControlPause(){
+return isNetHost();
+}
+
+function syncPauseUi(){
+const pBtn=document.getElementById('pauseBtn');
+if(pBtn){
+const isP=(typeof mode!=='undefined'&&mode==='pause');
+pBtn.textContent=isP?'▶':'⏸';
+pBtn.classList.toggle('on',isP);
+pBtn.disabled=!canControlPause();
+pBtn.title=canControlPause()
+ ?(isP?'Продолжить игру':'Пауза')
+ :'Паузой управляет хост';
+}
+}
+
+function applyPauseAudio(paused){
+try{
+if(typeof setGamePaused==='function'){setGamePaused(!!paused);return}
+if(typeof MUS!=='undefined'&&MUS&&typeof MUS.setSuspended==='function'){
+ MUS.setSuspended(!!paused || !!document.hidden);
+}
+}catch(e){}
+}
+
+function broadcastHostPause(paused){
+if(!isNetActive()||!isNetHost())return;
+try{
+ if(typeof NET.send==='function')NET.send('pause',{paused:!!paused,by:(typeof ME!=='undefined'&&ME)?ME.id:null});
+}catch(e){}
+}
+
+function setSettingsModalOpen(open){
+const m=(typeof modal!=='undefined'&&modal)?modal:document.getElementById('modal');
+if(!m)return;
+if(open){
+m.classList.add('open');
+if(typeof renderBinds==='function')try{renderBinds()}catch(e){}
+const st=document.getElementById('settings');
+if(st&&typeof st.focus==='function')try{st.focus({preventScroll:true})}catch(e){}
+}else{
+m.classList.remove('open');
+if(typeof closeModal==='function')try{closeModal()}catch(e){}
+}
+syncPauseUi();
+if(typeof ui==='function')try{ui()}catch(e){}
+}
+
+function toggleSettings(forceState){
+const currentlyOpen=(typeof isSettingsOpen==='function')?isSettingsOpen():false;
+const next=(typeof forceState==='boolean')?forceState:!currentlyOpen;
+setSettingsModalOpen(next);
+return next;
+}
+
+function applyLocalPause(paused,{fromHost=false}={}){
+if(paused){
+if(typeof mode!=='undefined'&&mode==='pause'){
+ applyPauseAudio(true);
+ syncPauseUi();
+ return;
+}
+_modeBeforePause=(typeof mode!=='undefined'&&mode==='play')?'play':'play';
+mode='pause';
+if(typeof hold!=='undefined')hold=null;
+if(typeof joy!=='undefined')joy=null;
+if(typeof tear!=='undefined'&&tear&&typeof cancelTear==='function')try{cancelTear(true)}catch(e){}
+if(typeof closeCtx==='function')try{closeCtx()}catch(e){}
+applyPauseAudio(true);
+syncPauseUi();
+if(fromHost&&typeof toast==='function')toast('⏸ Хост поставил игру на паузу');
+if(typeof ui==='function')try{ui()}catch(e){}
+}else{
+if(typeof mode!=='undefined'&&mode==='pause'){
+ mode=_modeBeforePause||'play';
+}
+last=performance.now();
+applyPauseAudio(false);
+syncPauseUi();
+if(fromHost&&typeof toast==='function')toast('▶ Игра продолжена');
+if(typeof ui==='function')try{ui()}catch(e){}
+}
+}
+
+function setPaused(paused,{fromHost=false}={}){
+if(!fromHost&&!canControlPause()){
+if(typeof toast==='function')toast('Паузой управляет хост');
+syncPauseUi();
+return false;
+}
+applyLocalPause(!!paused,{fromHost});
+if(!fromHost&&isNetActive()&&isNetHost()){
+broadcastHostPause(!!paused);
+}
+return typeof mode!=='undefined'&&mode==='pause';
+}
+
+function togglePause(){
+if(!canControlPause()){
+if(typeof toast==='function')toast('Паузой управляет хост');
+syncPauseUi();
+return typeof mode!=='undefined'&&mode==='pause';
+}
+return setPaused(typeof mode==='undefined'||mode!=='pause');
+}
+
+(function bindPauseAndSettingsButtons(){
+const pBtn=document.getElementById('pauseBtn');
+if(pBtn&&!pBtn.dataset.rifBound){
+pBtn.dataset.rifBound='1';
+pBtn.addEventListener('click',()=>togglePause());
+}
+const sClose=document.getElementById('setClose');
+if(sClose&&!sClose.dataset.rifBound){
+sClose.dataset.rifBound='1';
+sClose.addEventListener('click',()=>setSettingsModalOpen(false));
+}
+})();
+
 /* ---------- инвентарь ---------- */
 if(INV){try{INV.init({NAME,icon:ICON,toast,sfx,isWear:LOOT.isWear,isTool:LOOT.isTool,
  wheelOk:e=>wheelOk(e),
@@ -18,6 +149,7 @@ if(INV){try{INV.init({NAME,icon:ICON,toast,sfx,isWear:LOOT.isWear,isTool:LOOT.is
 
 /* ---------- сеть ---------- */
 if(RNET){try{RNET.init({inv:invProxy,upg:UPG,me:()=>ME,meId:()=>ME.id,time:()=>tm,toast,ui:()=>ui(),
+ onHostPause:p=>applyLocalPause(!!p,{fromHost:true}),
  netProbe:(st,info)=>{
   if(st==='ok'){
    pick.net.state='ok';pick.net.code=(info&&info.code)||pick.net.code;
@@ -43,7 +175,7 @@ if(RNET){try{RNET.init({inv:invProxy,upg:UPG,me:()=>ME,meId:()=>ME.id,time:()=>t
    islands=[];
    NET.send('inv',{from:ME.id,slots:INV.getSlots(),belt:INV.getBelt(),eq:INV.getEquip(),lv:{...myLv()}});
   }else if(lReady()&&LOOT.count()===0)LOOT.seedFlow();
-  dirty=true;applyLook();
+  dirty=true;applyLook();syncPauseUi();
   const sc=document.getElementById('code');if(sc&&code)sc.value=code;
   RNET.setStatus((NET.host?'Вы хозяин · ':'Вы гость · ')+code+' · игроков: '+players);
   toast(NET.host?'Комната создана: '+code:'Подключено к комнате '+code);
@@ -54,6 +186,7 @@ if(RNET){try{RNET.init({inv:invProxy,upg:UPG,me:()=>ME,meId:()=>ME.id,time:()=>t
  onLeft:()=>{
   if(tear)cancelTear(true);hold=null;
   for(const k in TEARING)delete TEARING[k];
+  applyLocalPause(false);
   if(CUR.mode==='guest'&&CUR.char){const base=getChar(CUR.char)||{};
    setChar(CUR.char,Object.assign(base,charSnap(),{id:CUR.char,name:ME.name,playMs:(base.playMs||0)+playAcc}))}
   else save();
@@ -62,7 +195,7 @@ if(RNET){try{RNET.init({inv:invProxy,upg:UPG,me:()=>ME,meId:()=>ME.id,time:()=>t
   RNET.setStatus('Вы вышли из комнаты');RNET.renderPlayers();stat();
   toMenu();toast('Комната покинута · персонаж сохранён')},
  onEv:d=>onEv(d),
- onSound:d=>onSound(d),
+ onSound:d=>{if(typeof mode!=='undefined'&&mode==='pause')return;return onSound(d)},
  packSt,unpackSt,packSy,unpackSy,
  packLoot:()=>lReady()?LOOT.packState():[],
  unpackLt:d=>{if(!lReady())return;
@@ -201,12 +334,15 @@ mode='intro';document.body.classList.add('in-intro');
 rs();resetLocalWorld();applyLook();applyHold();
 if(!narrow())tgBtn.classList.add('on');
 syncLook();stat();ui();refreshIntroHint();renderPick();
+syncPauseUi();
 
 let last=performance.now();
 function loop(n){
- const dt=Math.min(.05,(n-last)/1000);last=n;tm+=dt;
+ const dt=Math.min(.05,(n-last)/1000);last=n;
  if(!document.hidden){
-  if(mode==='intro'&&introOK){INTRO.tick(dt);INTRO.draw()}
-  else if(mode==='play'){update(dt);draw()}}
+  if(mode==='intro'&&introOK){tm+=dt;INTRO.tick(dt);INTRO.draw()}
+  else if(mode==='play'){tm+=dt;update(dt);draw()}
+  else if(mode==='pause'){draw()}
+ }
  requestAnimationFrame(loop)}
 requestAnimationFrame(loop);

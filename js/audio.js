@@ -6,7 +6,7 @@
    ============================================================ */
 'use strict';
 
-let AC=null,MG,NB,BB,mvG,muted=false,lastS={};
+let AC=null,MG,NB,BB,mvG,muted=false,gamePaused=false,lastS={};
 try{muted=localStorage.getItem('raft_mute')==='1'}catch(e){}
 let callMode='file';
 try{const cm=localStorage.getItem('raft_callmode');if(cm==='synth'||cm==='file')callMode=cm}catch(e){}
@@ -60,7 +60,24 @@ function syncMute(){
  if(muteSw)muteSw.checked=!muted;
  if(musicSw)musicSw.checked=!muted;
 }
-function applyGain(){if(MG&&AC)try{MG.gain.setTargetAtTime(muted?0:volume,AC.currentTime,.05)}catch(e){}}
+function effectiveGain(){
+ if(muted)return 0;
+ return gamePaused ? volume * 0.12 : volume;
+}
+function applyGain(){if(MG&&AC)try{MG.gain.setTargetAtTime(effectiveGain(),AC.currentTime,.06)}catch(e){}}
+function setGamePaused(p){
+ gamePaused=!!p;
+ applyGain();
+ if(gamePaused){
+  try{if(typeof stopCurrentCall==='function')stopCurrentCall(60)}catch(e){}
+  try{if(typeof stopPanicWithFade==='function')stopPanicWithFade()}catch(e){}
+ }
+ if(MUS){
+  if(typeof MUS.setSuspended==='function')MUS.setSuspended(gamePaused || !!document.hidden);
+  else if(typeof MUS.setMuted==='function')MUS.setMuted(muted || gamePaused);
+  if(!gamePaused && !document.hidden && typeof MUS.start==='function')MUS.start();
+ }
+}
 function setMute(m){
  muted=m;
  try{localStorage.setItem('raft_mute',m?'1':'0')}catch(e){}
@@ -133,7 +150,7 @@ function layer(buf,type,fq,q,base,hz,depth){
 function initAudio(){
  if(AC){if(AC.state==='suspended')AC.resume();return}
  try{AC=new(window.AudioContext||window.webkitAudioContext)()}catch(e){return}
- MG=AC.createGain();MG.gain.value=muted?0:volume;MG.connect(AC.destination);
+ MG=AC.createGain();MG.gain.value=effectiveGain();MG.connect(AC.destination);
  NB=noise(false);BB=noise(true);
  layer(BB,'lowpass',520,.5,.13,.11,.075);
  layer(BB,'lowpass',260,.5,.1,.07,.06);
@@ -143,27 +160,30 @@ function initAudio(){
  mvG=AC.createGain();mvG.gain.value=0;ms.connect(mf);mf.connect(mvG);mvG.connect(MG);ms.start();
  loadCallBuf()}
 ['pointerdown','pointerup','click','touchstart','wheel'].forEach(n=>
- addEventListener(n,()=>{initAudio();if(MUS)MUS.start()},{passive:true}));
-function audioTick(v){if(mvG&&AC&&AC.state==='running')
+ addEventListener(n,()=>{initAudio();if(!gamePaused&&MUS)MUS.start()},{passive:true}));
+function audioTick(v){if(mvG&&AC&&AC.state==='running'&&!gamePaused)
  try{mvG.gain.setTargetAtTime(Math.min(1,v)*.09,AC.currentTime,.25)}catch(e){}}
 document.addEventListener('visibilitychange',()=>{
  if(AC){if(document.hidden)AC.suspend();else AC.resume()}
- if(MUS){MUS.setSuspended(document.hidden);if(!document.hidden)MUS.start()}});
+ if(MUS){MUS.setSuspended(document.hidden || gamePaused);if(!document.hidden && !gamePaused)MUS.start()}});
 
 /* ---------- позиционирование ---------- */
 function panOf(x){return stereo?clamp((x-ME.x)/430,-1,1)*.85:0}
 function attOf(x,y){const d=Math.hypot(x-ME.x,y-ME.y);if(d>1500)return 0;return Math.pow(1/(1+d/330),1.15)}
 function sfx(n,k,q){playSfx(n,k,q==null?1:q,0,'ui')}
 function sfxAt(n,k,q,x,y,src,relay){
+ if(gamePaused)return;
  if(x==null||y==null){sfx(n,k,q);return}
  const a=attOf(x,y);
  if(a>.02)playSfx(n,k,(q==null?1:q)*a,panOf(x),src||'w');
  if(relay&&NET.on)NET.send('snd',{n,k:k||null,q:q==null?1:q,x:Math.round(x),y:Math.round(y),id:ME.id})}
 function sfxMe(n,k,q,x,y){
+ if(gamePaused)return;
  if(x==null){x=ME.x;y=ME.y}
  playSfx(n,k,q==null?1:q,panOf(x),'me');
  if(NET.on)NET.send('snd',{n,k:k||null,q:q==null?1:q,x:Math.round(x),y:Math.round(y),id:ME.id})}
 function onSound(d){
+ if(gamePaused)return;
  if(!d||typeof d.x!=='number')return;
  const a=attOf(d.x,d.y);if(a<=.02)return;
  const vol=(d.q==null?1:d.q)*a,pan=panOf(d.x);
@@ -231,13 +251,13 @@ function makeClip(){
   return{o:Math.random()*Math.max(0,a.duration-d),d}}
  return null}
 function playCallLocal(pan,vol,clip,pitch){
- if(!clip)return false;
+ if(gamePaused||!clip)return false;
  pitch=pitch||voicePitch;
  if(callBufState==='ready'&&callBuf){playCallClip(clip.o,clip.d,pan,vol,pitch);return true}
  if(callBufState==='element'&&callElReady(callEl)){playCallClipEl(clip.o,clip.d,vol,pitch);return true}
  return false}
 function playCallClip(offset,duration,pan,vol,pitch){
- if(!AC||AC.state!=='running'||!callBuf||!MG||!(vol>0))return;
+ if(gamePaused||!AC||AC.state!=='running'||!callBuf||!MG||!(vol>0))return;
  pitch=pitch||voicePitch;
  try{
   const t0=AC.currentTime;
@@ -263,7 +283,7 @@ function playCallClip(offset,duration,pan,vol,pitch){
   currentCallGain=bus.gain;
  }catch(e){}}
 function playCallClipEl(offset,duration,vol,pitch){
- if(muted)return;
+ if(muted||gamePaused)return;
  vol=clamp(vol*volume,0,1);
  if(vol<=0)return;
  pitch=pitch||voicePitch;
@@ -321,6 +341,7 @@ function stopCurrentCall(fadeMs = 50) {
   
   if (currentCallAudio) {
     const a = currentCallAudio;
+    clearTimeout(a._pt);clearInterval(a._fi);
     const startVol = a.volume;
     const steps = Math.max(1, Math.floor(fadeMs / 10));
     const iv = fadeMs / steps;
@@ -406,6 +427,7 @@ const CALL_VARIANTS=[
 
 let lastCallT=0;
 function funnyCall(){
+ if(gamePaused)return;
  const now=performance.now();
  if(now-lastCallT<400)return;
  lastCallT=now;
@@ -431,9 +453,8 @@ let currentPanicSource = null;
 let currentPanicGain = null;
 let currentPanicAudio = null;
 
-/* воспроизвести кусок с сохранением ссылок для возможности прерывания */
 function playPanicClip(offset, duration, pan, vol, pitch) {
- if (!AC || AC.state !== 'running' || !callBuf || !MG || !(vol > 0)) return;
+ if (gamePaused||!AC || AC.state !== 'running' || !callBuf || !MG || !(vol > 0)) return;
  pitch=pitch||voicePitch;
  try {
   const t0 = AC.currentTime;
@@ -460,9 +481,8 @@ function playPanicClip(offset, duration, pan, vol, pitch) {
  } catch(e) {}
 }
 
-/* воспроизвести через <audio> с сохранением ссылки */
 function playPanicClipEl(offset, duration, vol, pitch) {
- if (muted) return;
+ if (muted || gamePaused) return;
  vol = clamp(vol * volume, 0, 1);
  if (vol <= 0) return;
  pitch=pitch||voicePitch;
@@ -477,7 +497,6 @@ function playPanicClipEl(offset, duration, vol, pitch) {
    const pr = a.play();
    if (pr && pr.catch) pr.catch(() => {});
    currentPanicAudio = a;
-   const fade = Math.min(CALL_FADE, duration * 0.5);
    clearTimeout(a._pt);
    a._pt = setTimeout(() => {
     try { a.pause(); } catch(e) {}
@@ -489,7 +508,6 @@ function playPanicClipEl(offset, duration, vol, pitch) {
  else a.addEventListener('loadedmetadata', start, { once: true });
 }
 
-/* остановить текущий панический звук с затуханием 50мс */
 function stopPanicWithFade() {
   if (currentPanicGain && AC) {
     const now = AC.currentTime;
@@ -510,6 +528,7 @@ function stopPanicWithFade() {
   
   if (currentPanicAudio) {
     const a = currentPanicAudio;
+    clearTimeout(a._pt);
     const startVol = a.volume;
     const steps = 5;
     const iv = 10;
@@ -530,8 +549,8 @@ function stopPanicWithFade() {
   }
 }
 
-/* воспроизвести случайный панический звук */
 function playPanicSound() {
+ if (gamePaused) return;
  loadCallBuf();
  if (callBufState === 'ready' && callBuf && callBuf.duration > 0.2) {
   const clipDur = Math.min(0.2 + Math.random() * 1.8, callBuf.duration);
@@ -555,16 +574,17 @@ function playPanicSound() {
  if (typeof fx !== 'undefined') fx.push({ x: ME.x, y: ME.y - 22, t: 0, txt: '😱' });
 }
 
-/* укус: прервать текущий крик с фейдом 50мс и запустить новый */
 function triggerPanicBite() {
+  if (gamePaused) return;
   stopPanicWithFade();
   setTimeout(() => {
-    playPanicSound();
+    if (!gamePaused) playPanicSound();
   }, 50);
 }
 
 /* ---------- библиотека эффектов ---------- */
 function playSfx(n,k,v,pan,src){
+ if(gamePaused&&src!=='ui')return;
  if(!AC||muted||volume<=0||AC.state!=='running'||!(v>0))return;
  const t=AC.currentTime,key=n+'|'+(src||'');
  const gate=(n==='step'||n==='slap'||n==='squelch'||n==='stroke')?.055:

@@ -1,7 +1,9 @@
 /* ============================================================
    RIF · ЯДРО: канвас, ссылки на модули, настройки вида,
    хранилище персонажей/миров, состояние мира, острова,
-   записи инвентаря (host-authoritative) и авторитет разрыва.
+   точки интереса (POI) паучьего острова, записи инвентаря
+   (host-authoritative) и авторитет разрыва.
+   Логика плота вынесена в raft.js.
    ============================================================ */
 'use strict';
 
@@ -80,13 +82,12 @@ let CUR={char:null,world:null,mode:'solo'},playAcc=0;
 const curWorldName=()=>CUR.mode==='guest'?'мир друга':(CUR.world?(getWorld(CUR.world)||{}).name||'мир':'—');
 
 /* ---------- мир ---------- */
-const TS=44,RAFT_SPEED=26,ISL_GAP=[2700,4700],LOST_WARN=620,LOST_HURT=1150;
-const TILE_COST={wood:4,rope:1},HOLD_DEL=4,REACH=150,SWING_EVERY=.55,TEAR_REACH=110;
-const S={tiles:new Set(),got:0,anchored:false};
-for(let x=-1;x<=1;x++)for(let y=0;y<=1;y++)S.tiles.add(x+','+y);
+const ISL_GAP=[2700,4700],LOST_WARN=620,LOST_HURT=1150;
+const HOLD_DEL=4,SWING_EVERY=.55,TEAR_REACH=110;
+const S=window.S||(window.S={tiles:new Set(),got:0,anchored:false});
+if(!(S.tiles instanceof Set))S.tiles=new Set();
 
 let travel=0,travelBias=0,islands=[],islSeq=1,nextIsl=1150;
-const raftSpeed=()=>S.anchored?0:RAFT_SPEED;
 const myLv=()=>upReady()?UPG.levels():{hook:0};
 const range=()=>UPG.range(myLv());
 
@@ -95,15 +96,16 @@ let mouseDown=false,hold=null,tear=null,mouse={x:0,y:0,has:false};
 
 const sx=x=>x-cam.x+W/2,sy=y=>y-cam.y+H/2;
 const RPO={a:0,va:0,bumpT:0};
-const raftAt=(x,y)=>S.tiles.has(Math.round(x/TS)+','+Math.round(y/TS));
 function bagFor(id){return RNET?RNET.bagFor(id):null}
 const allP=()=>RNET?RNET.allP():[ME],pById=id=>RNET?RNET.byId(id):ME;
 const s2w=(px,py)=>({x:(px-W/2)/ZOOM+cam.x,y:(py-H/2)/ZOOM+cam.y});
 function holdsTool(id,tool){const p=pById(id);return !!(p&&p.hold&&p.hold.main===tool)}
 function handOf(p,side){return PLR&&PLR.handWorld?PLR.handWorld(p,side,tm):{x:p.x,y:p.y-8}}
-function tileAfford(){for(const k in TILE_COST)if(INV.countAll(k)<TILE_COST[k])return false;return true}
-const inReach=(tx,ty)=>Math.hypot(ME.x-tx*TS,ME.y-ty*TS)<REACH;
-const isAdj=(tx,ty)=>[[1,0],[-1,0],[0,1],[0,-1]].some(d=>S.tiles.has((tx+d[0])+','+(ty+d[1])));
+function tileAfford(){
+ const cost=window.TILE_COST||(window.Raft&&window.Raft.TILE_COST)||{wood:4,rope:1};
+ for(const k in cost)if(INV.countAll(k)<cost[k])return false;
+ return true;
+}
 function wheelOk(e){const t=e.target;return !!t&&(t===cv||t===document.body||t===document.documentElement)}
 
 const invProxy={
@@ -220,12 +222,18 @@ function actTear(from,p,d){
 }
 
 /* ---------- острова ---------- */
-function startTiles(){const s=new Set();for(let x=-1;x<=1;x++)for(let y=0;y<=1;y++)s.add(x+','+y);return s}
+function fallbackStartTiles(){const s=new Set();for(let x=-1;x<=1;x++)for(let y=0;y<=1;y++)s.add(x+','+y);return s}
+if(typeof window.startTiles!=='function')window.startTiles=fallbackStartTiles;
+
 const BIOMES=[
  {id:'sand',n:'Песчаная коса',ic:'🏖',bias:{wood:14,leaf:12,rope:9,plastic:7,can:5,glass:4,w_hat_straw:5,w_top_tee:4,w_bot_shorts:4,w_shoes_sandals:4}},
  {id:'rock',n:'Скалистый остров',ic:'🪨',bias:{scrap:14,glass:10,circuit:7,net:7,can:5,rope:4,w_shoes_boots:5,w_top_jacket:4,w_gloves_work:4}},
  {id:'coral',n:'Коралловый атолл',ic:'🪸',bias:{glass:14,net:12,circuit:9,can:7,plastic:5,w_hat_cap:4,w_top_long:4,w_shoes_sneakers:4}},
- {id:'trash',n:'Мусорный нанос',ic:'🗑',bias:{plastic:14,cloth:12,scrap:10,circuit:7,crate:5,can:5,w_top_hoodie:4,w_top_vest:4,w_bot_pants:4,w_gloves_mittens:3,w_hat_beanie:3}}];
+ {id:'trash',n:'Мусорный нанос',ic:'🗑',bias:{plastic:14,cloth:12,scrap:10,circuit:7,crate:5,can:5,w_top_hoodie:4,w_top_vest:4,w_bot_pants:4,w_gloves_mittens:3,w_hat_beanie:3}},
+ {id:'spider',n:'Паучий остров',ic:'🕷',
+  uniqueLoot:['spider_silk','spider_fang','cocoon_core'],
+  bias:{rope:15,cloth:13,scrap:9,crate:6,circuit:4,w_gloves_work:4,w_top_jacket:3}}];
+
 function wpickD(b,seed,salt){let s=0;for(const k in b)s+=b[k];let r=hs(seed,salt)*s;for(const k in b){if((r-=b[k])<0)return k}return Object.keys(b)[0]}
 function islR(i,a){
  return i.r*(0.82
@@ -240,8 +248,42 @@ function islandTier(seed){
  if(h>0.72)return'major';
  return'medium';
 }
+function buildSpiderPoi(isl,savedPoi){
+ const sd=isl.seed,R=isl.r;
+ const kinds=['chest_web','cocoon','den'];
+ const count=isl.tier==='major'?5:isl.tier==='tiny'?2:3;
+ const out=[];
+ for(let i=0;i<count;i++){
+  const saved=Array.isArray(savedPoi)?savedPoi[i]:null;
+  const ang=hs(sd,710+i*19)*TAU;
+  const dist=R*(0.24+hs(sd,720+i*23)*0.44);
+  const ox=Math.cos(ang)*dist,oy=Math.sin(ang)*dist*0.8;
+  const kind=kinds[i%kinds.length];
+  const uniqPool=isl.uniqueLoot||['spider_silk','spider_fang','cocoon_core'];
+  const uniqKey=uniqPool[i%uniqPool.length];
+  const loot=[
+   {k:uniqKey,n:1+(i%2)},
+   {k:i%2===0?'rope':'cloth',n:3+((i*2)%4)}
+  ];
+  out.push({
+   id:saved&&saved.id?saved.id:(isl.id+'_poi_'+i),
+   kind:saved&&saved.kind?saved.kind:kind,
+   ox:saved&&typeof saved.ox==='number'?saved.ox:ox,
+   oy:saved&&typeof saved.oy==='number'?saved.oy:oy,
+   webHp:saved&&typeof saved.webHp==='number'?saved.webHp:(kind==='chest_web'?68:0),
+   opened:!!(saved&&saved.opened),
+   cleared:!!(saved&&saved.cleared),
+   loot:saved&&Array.isArray(saved.loot)?saved.loot:loot,
+   seed:sd+i*37
+  });
+ }
+ return out;
+}
 function makeIsland(id,wx,y,seed,taken,opts){
- const b=BIOMES[Math.min(BIOMES.length-1,Math.floor(hs(seed,1)*BIOMES.length))];
+ const forcedBio=opts&&opts.bio;
+ const b=forcedBio
+  ?(BIOMES.find(x=>x.id===forcedBio)||BIOMES[Math.min(BIOMES.length-1,Math.floor(hs(seed,1)*BIOMES.length))])
+  :BIOMES[Math.min(BIOMES.length-1,Math.floor(hs(seed,1)*BIOMES.length))];
  const tier=(opts&&opts.tier)||islandTier(seed);
  const baseR=opts&&opts.r!=null?opts.r:(
   tier==='tiny'?175+hs(seed,2)*75:
@@ -249,11 +291,21 @@ function makeIsland(id,wx,y,seed,taken,opts){
   360+hs(seed,2)*170
  );
  const landmark=hs(seed,11)>(tier==='major'?0.15:0.45);
- return{
+ const isl={
   id,wx,y,r:baseR,seed,tier,landmark,
-  bio:b.id,name:b.n,ic:b.ic,bias:b.bias,
+  bio:b.id,name:b.n,ic:b.ic,bias:b.bias,uniqueLoot:b.uniqueLoot||null,
   taken:(taken|0),_seeded:false,x:wx-travel
  };
+ if(isl.bio==='spider'){
+  isl.poi=buildSpiderPoi(isl,opts&&opts.poi);
+ }
+ return isl;
+}
+function pushUniqueIsland(isl){
+ if(!isl)return false;
+ if(islands.some(x=>x.id===isl.id||(Math.hypot(x.wx-isl.wx,x.y-isl.y)<80)))return false;
+ islands.push(isl);
+ return true;
 }
 function islandProps(isl){
  if(isl._props)return isl._props;
@@ -336,31 +388,42 @@ function islandAt(x,y){
  }
  return null;
 }
-const solid=(x,y)=>raftAt(x,y)||!!islandAt(x,y);
+const solid=(x,y)=>(typeof window.raftAt==='function'&&window.raftAt(x,y))||!!islandAt(x,y);
 function genIslands(){
+ if(NET.on&&!NET.host){
+  for(let i=islands.length-1;i>=0;i--){
+   const s=islands[i];s.x=s.wx-travel;
+   if(s.x<-(viewR+2600))islands.splice(i,1);
+  }
+  return;
+ }
  const ahead=travel+viewR+3400;
- while(nextIsl<ahead){
+ let guard=0;
+ while(nextIsl<ahead&&guard++<200){
+  while(islands.some(x=>x.id===islSeq))islSeq++;
   const seed=islSeq*7.13+3.77;
   const tier=islandTier(seed);
-  const main=makeIsland(islSeq,nextIsl,0,seed,0,{tier});
+  const pickSpider=hs(seed,29)<0.18;
+  const main=makeIsland(islSeq,nextIsl,0,seed,0,{tier,bio:pickSpider?'spider':undefined});
   const side=hs(seed,4)<.5?-1:1;
   main.y=side*(main.r+240+hs(seed,5)*380);
   main.x=main.wx-travel;
-  islands.push(main);
+  pushUniqueIsland(main);
   islSeq++;
 
   const satCount=tier==='major'?3+(hs(seed,13)>.45?1:0):(tier==='medium'?1+(hs(seed,14)>.45?1:0):0);
   for(let sIdx=0;sIdx<satCount;sIdx++){
+   while(islands.some(x=>x.id===islSeq))islSeq++;
    const sSeed=seed+101*(sIdx+1)+hs(seed,20+sIdx)*19;
    const ang=hs(sSeed,3)*TAU;
    const satR=Math.max(125,main.r*(0.28+hs(sSeed,2)*0.24));
    const distFromMain=main.r+satR+85+hs(sSeed,7)*130;
    const swx=main.wx+Math.cos(ang)*distFromMain;
    const sy=main.y+Math.sin(ang)*distFromMain*0.85;
-   const sat=makeIsland(islSeq,swx,sy,sSeed,0,{tier:'tiny',r:satR});
+   const sat=makeIsland(islSeq,swx,sy,sSeed,0,{tier:'tiny',r:satR,bio:main.bio});
    sat.bio=main.bio;sat.name=main.name;sat.ic=main.ic;sat.bias=main.bias;
    sat.x=sat.wx-travel;
-   islands.push(sat);
+   pushUniqueIsland(sat);
    islSeq++;
   }
 

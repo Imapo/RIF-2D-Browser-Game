@@ -49,9 +49,42 @@ const add=document.createElement('button');add.type='button';add.className='chip
 add.textContent=capture===a?'нажмите клавишу… (Esc — отмена)':'+ назначить';
 add.onclick=()=>{capture=(capture===a?null:a);renderBinds()};
 bc.appendChild(add);row.appendChild(bc);box.appendChild(row)}}
-document.getElementById('bindReset').onclick=()=>{
+const _bindResetEl=document.getElementById('bindReset');
+if(_bindResetEl)_bindResetEl.onclick=()=>{
 BIND=JSON.parse(JSON.stringify(DEF_BIND));saveBinds();capture=null;renderBinds();
-toast('Управление сброшено')};
+if(typeof toast==='function')toast('Управление сброшено')};
+
+function isSettingsOpen(){
+const m=(typeof modal!=='undefined'&&modal)?modal:document.getElementById('modal');
+return !!(m&&m.classList&&m.classList.contains('open'));
+}
+
+function handleEscapeKey(){
+if(keyLocked)return;
+if(typeof closeCtx==='function')try{closeCtx()}catch(e){}
+if(typeof closePick==='function')try{closePick()}catch(e){}
+if(typeof closeShop==='function')try{closeShop()}catch(e){}
+if(typeof hold!=='undefined')hold=null;
+if(typeof tear!=='undefined'&&tear&&typeof cancelTear==='function')try{cancelTear()}catch(e){}
+
+const inGame=(typeof mode!=='undefined')&&(mode==='play'||mode==='pause');
+
+/* 1. Если открыты настройки — закрываем их */
+if(isSettingsOpen()){
+if(typeof setSettingsModalOpen==='function'){setSettingsModalOpen(false);return}
+if(typeof closeModal==='function')try{closeModal()}catch(e){}
+return;
+}
+
+/* 2. В игре по Esc открываем меню настроек */
+if(inGame){
+if(typeof openModal==='function'){openModal('game');return}
+if(typeof setSettingsModalOpen==='function'){setSettingsModalOpen(true);return}
+}
+
+/* 3. Вне игры по Esc закрываем модальное окно, если что-то открыто */
+if(typeof closeModal==='function')try{closeModal()}catch(e){}
+}
 
 addEventListener('keydown',e=>{
 if(capture){
@@ -59,19 +92,19 @@ e.preventDefault();e.stopPropagation();
 if(e.code!=='Escape'){
 for(const a in BIND)if(a!==capture)BIND[a]=BIND[a].filter(c=>c!==e.code);
 if(BIND[capture].indexOf(e.code)<0)BIND[capture].push(e.code);
-saveBinds();toast('Назначено: '+keyName(e.code)+' → '+BIND_LABEL[capture])}
+saveBinds();if(typeof toast==='function')toast('Назначено: '+keyName(e.code)+' → '+BIND_LABEL[capture])}
 capture=null;renderBinds();return}
-if(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)){
-if(e.code==='Escape'){closeModal();closePick()}return}
-keys[e.code]=1;
 if(e.code==='Escape'){
-if(!keyLocked){closeModal();closeShop();closeCtx();closePick();hold=null}
-if(tear)cancelTear();return}
-if(isAction(e.code,'mute')&&!e.ctrlKey&&!e.metaKey){initAudio();setMute(!muted);return}
+e.preventDefault();
+handleEscapeKey();
+return}
+if(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))return;
+keys[e.code]=1;
+if(isAction(e.code,'mute')&&!e.ctrlKey&&!e.metaKey){if(typeof initAudio==='function')initAudio();if(typeof setMute==='function')setMute(!muted);return}
 if(isAction(e.code,'call')&&!e.repeat&&!e.ctrlKey&&!e.metaKey){
 if(mode==='play'){
 const held=typeof env!=='undefined'&&env.krakenHolds&&env.krakenHolds(ME);
-if(!ME.dead&&!ME.eaten&&!held){initAudio();funnyCall()}
+if(!ME.dead&&!ME.eaten&&!held){if(typeof initAudio==='function')initAudio();if(typeof funnyCall==='function')funnyCall()}
 }
 return}
 if(mode!=='play'||ME.eaten||ME.dead)return;

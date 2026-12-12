@@ -334,7 +334,7 @@ function netIn(q,d){
  if(!q.trail)q.trail=[];
  if(d.ac&&d.ac.s&&d.ac.s!==q._acS){q._acS=d.ac.s;if(!q.dead)act(q,d.ac.k,d.ac.a)}
  if(d.dd){if(d.dd.s!==q._ddS){q._ddS=d.dd.s;startDeathRemote(q,d.dd)}}
- else if(q.dead){q.dead=null;q.assemble=.9;q._ddS=0}
+ else if (q.dead) { q.dead = null; q.immune = 0; q.assemble = .9; q._ddS = 0 }
  if(d.tr&&typeof d.tr.k==='string'){
   const w={c:HEX.test(d.tr.c)?d.tr.c:'#c9a45a',c2:HEX.test(d.tr.c2)?d.tr.c2:undefined};
   const u=clamp(+d.tr.u||0,0,1),now=performance.now()/1000;
