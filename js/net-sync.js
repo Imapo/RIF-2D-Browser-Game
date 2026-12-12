@@ -162,13 +162,13 @@ function schedulePanicGrab(){
  panicTimer=setTimeout(()=>{
   const held=env.krakenHolds&&env.krakenHolds(ME);
   const phase=env.krakenPhase?env.krakenPhase():null;
-  if(held&&!ME.dead&&!ME.eaten&&phase==='grab'){funnyCall();schedulePanicGrab()}
+  if(held&&!ME.dead&&!ME.eaten&&phase==='grab'){triggerPanicBite();schedulePanicGrab()}
   else panicTimer=null;
  },delay);
 }
 function startPanicGrab(){
  if(panicTimer)return;
- panicPhase='grab';funnyCall();schedulePanicGrab();
+ panicPhase='grab';triggerPanicBite();schedulePanicGrab();
 }
 function stopPanic(){
  if(panicTimer){clearTimeout(panicTimer);panicTimer=null}
@@ -242,7 +242,7 @@ function update(dt){
     if(panicTimer){clearTimeout(panicTimer);panicTimer=null}
     panicPhase='maw';lastPanicHp=ME.hp;
    }
-   if(lastPanicHp!==null&&ME.hp<lastPanicHp)funnyCall();
+   if(lastPanicHp!==null&&ME.hp<lastPanicHp)triggerPanicBite();
    lastPanicHp=ME.hp;
   }
   if(!ME._panicStarted)ME._panicStarted=true;

@@ -189,7 +189,7 @@ function onSound(d){
  const vol=(d.q==null?1:d.q)*a,pan=panOf(d.x);
  const pitch=d.p||1.0;
  if(d.n==='panicfile'){
-  if(callBufState==='ready'&&callBuf)playPanicClip(d.o||0,d.d||1,pan,vol,pitch);
+  if(callBufState==='ready'&&callBuf)playPanicClip(d.o||0,d.d||1,pan,vol,pitch,d.id);
   else if(callBufState==='element'&&callElReady(callEl))playPanicClipEl(d.o||0,d.d||1,vol,pitch);
   return;
  }
@@ -449,35 +449,36 @@ function funnyCall(){
  if(typeof fx!=='undefined')fx.push({x:ME.x,y:ME.y-22,t:0,txt:'📣'})}
 
 /* ---------- панические звуки при захвате кальмаром ---------- */
-let currentPanicSource = null;
-let currentPanicGain = null;
+const PANIC_MAX = 0.5; // предел длины крика, с
+const panicVoices = new Map(); // id игрока -> { src, gain }: у каждого не больше одного крика
+
+function stopPanicVoice(id) {
+ const v = panicVoices.get(id);
+ if (!v) return;
+ panicVoices.delete(id);
+ try { v.src.stop(); } catch(e) {} // обрываем сразу, без затухания
+}
 let currentPanicAudio = null;
 
-function playPanicClip(offset, duration, pan, vol, pitch) {
+function playPanicClip(offset, duration, pan, vol, pitch, id) {
  if (gamePaused||!AC || AC.state !== 'running' || !callBuf || !MG || !(vol > 0)) return;
  pitch=pitch||voicePitch;
  try {
+  stopPanicVoice(id); // прерываем прошлый крик этого же игрока
   const t0 = AC.currentTime;
   const bus = voiceBus(pan, vol);
-  const fade = Math.min(CALL_FADE, duration * 0.5);
-  bus.gain.cancelScheduledValues(t0);
-  bus.gain.setValueAtTime(vol, t0);
-  bus.gain.setValueAtTime(vol, t0 + Math.max(0, duration - fade));
-  bus.gain.linearRampToValueAtTime(0, t0 + duration);
   const src = AC.createBufferSource();
   src.buffer = callBuf;
   src.playbackRate.value = pitch;
   src.connect(bus);
   src.onended = () => {
    try { bus.disconnect(); } catch(e) {}
-   if (currentPanicSource === src) {
-    currentPanicSource = null;
-    currentPanicGain = null;
-   }
+   const v = panicVoices.get(id);
+   if (v && v.src === src) panicVoices.delete(id);
   };
-  src.start(t0, offset, duration);
-  currentPanicSource = src;
-  currentPanicGain = bus.gain;
+  src.start(t0, offset);
+  src.stop(t0 + Math.min(duration, PANIC_MAX)); // реальное время, не зависит от высоты голоса
+  panicVoices.set(id, { src });
  } catch(e) {}
 }
 
@@ -501,7 +502,7 @@ function playPanicClipEl(offset, duration, vol, pitch) {
    a._pt = setTimeout(() => {
     try { a.pause(); } catch(e) {}
     if (currentPanicAudio === a) currentPanicAudio = null;
-   }, duration * 1000);
+   }, Math.min(duration, PANIC_MAX) * 1000);
   } catch(e) {}
  };
  if (callElReady(a)) start();
@@ -509,43 +510,12 @@ function playPanicClipEl(offset, duration, vol, pitch) {
 }
 
 function stopPanicWithFade() {
-  if (currentPanicGain && AC) {
-    const now = AC.currentTime;
-    currentPanicGain.gain.cancelScheduledValues(now);
-    currentPanicGain.gain.setValueAtTime(currentPanicGain.gain.value, now);
-    currentPanicGain.gain.linearRampToValueAtTime(0, now + 0.05);
-    
-    const src = currentPanicSource;
-    setTimeout(() => {
-      if (src) {
-        try { src.stop(); } catch(e) {}
-      }
-    }, 60);
-    
-    currentPanicSource = null;
-    currentPanicGain = null;
-  }
+  for (const id of [...panicVoices.keys()]) stopPanicVoice(id);
   
   if (currentPanicAudio) {
-    const a = currentPanicAudio;
-    clearTimeout(a._pt);
-    const startVol = a.volume;
-    const steps = 5;
-    const iv = 10;
-    let s = 0;
-    
-    const fadeInterval = setInterval(() => {
-      s++;
-      try {
-        a.volume = Math.max(0, startVol * (1 - s / steps));
-      } catch(e) {}
-      
-      if (s >= steps) {
-        clearInterval(fadeInterval);
-        try { a.pause(); } catch(e) {}
-        if (currentPanicAudio === a) currentPanicAudio = null;
-      }
-    }, iv);
+    clearTimeout(currentPanicAudio._pt);
+    try { currentPanicAudio.pause(); } catch(e) {}
+    currentPanicAudio = null;
   }
 }
 
@@ -553,33 +523,25 @@ function playPanicSound() {
  if (gamePaused) return;
  loadCallBuf();
  if (callBufState === 'ready' && callBuf && callBuf.duration > 0.2) {
-  const clipDur = Math.min(0.2 + Math.random() * 1.8, callBuf.duration);
+  const clipDur = Math.min(0.1 + Math.random() * 0.1, callBuf.duration);
   const off = Math.random() * Math.max(0, callBuf.duration - clipDur);
-  playPanicClip(off, clipDur, panOf(ME.x), 1, voicePitch);
+  playPanicClip(off, clipDur, panOf(ME.x), 1, voicePitch, ME.id);
   if (NET.on) NET.send('snd', { n: 'panicfile', o: off, d: clipDur, q: 1, p: voicePitch, x: Math.round(ME.x), y: Math.round(ME.y), id: ME.id });
  } else if (callBufState === 'element' && callElReady(callEl)) {
   const a = callEl;
-  const clipDur = Math.min(0.2 + Math.random() * 1.8, a.duration);
+  const clipDur = Math.min(0.1 + Math.random() * 0.1, a.duration);
   const off = Math.random() * Math.max(0, a.duration - clipDur);
   playPanicClipEl(off, clipDur, 1, voicePitch);
   if (NET.on) NET.send('snd', { n: 'panicfile', o: off, d: clipDur, q: 1, p: voicePitch, x: Math.round(ME.x), y: Math.round(ME.y), id: ME.id });
  } else {
   const idx = Math.floor(Math.random() * CALL_VARIANTS.length);
-  sfxMe('panic', idx + 1, 1);
-  if (callMode === 'file' && callBufState === 'failed' && !scareWarned) {
-   scareWarned = true;
-   try { if (typeof toast === 'function') toast('🔇 ' + SCARE_FILE + ' не найден — звучит синтез'); } catch(e) {}
-  }
+  sfxMe('call', idx + 1, 1); // файла нет: синтез подзыва
  }
  if (typeof fx !== 'undefined') fx.push({ x: ME.x, y: ME.y - 22, t: 0, txt: '😱' });
 }
 
 function triggerPanicBite() {
-  if (gamePaused) return;
-  stopPanicWithFade();
-  setTimeout(() => {
-    if (!gamePaused) playPanicSound();
-  }, 50);
+  playPanicSound(); // прошлый крик прерывается внутри, чужие не трогаем
 }
 
 /* ---------- библиотека эффектов ---------- */
