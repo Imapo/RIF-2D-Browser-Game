@@ -21,17 +21,27 @@ function beltFor(id){const me=D.meId();if(!id||id===me)return BELTS[me];
  if(!BELTS[id])BELTS[id]=new Array(5).fill(null);return BELTS[id]}
 function wornFor(id){const me=D.meId();if(!id||id===me)return WORNS[me];
  if(!WORNS[id])WORNS[id]={hat:null,top:null,bottom:null,shoes:null,gloves:null};return WORNS[id]}
-function allP(){return[D.me(),...Object.values(NET.rp)]}
-function byId(id){return id===D.meId()?D.me():NET.rp[id]}
+function allP() {
+  const me = (D && typeof D.me === 'function') ? D.me() : null;
+  const peers = Object.values(NET.rp);
+  return me ? [me, ...peers] : peers;
+}
+function byId(id) {
+  const meId = (D && typeof D.meId === 'function') ? D.meId() : null;
+  const me = (D && typeof D.me === 'function') ? D.me() : null;
+  return (meId != null && id === meId) ? me : NET.rp[id];
+}
 function setStatus(t){const el=document.getElementById('mps');if(el)el.textContent=t}
 function killSocket(){const ws=NET.ws;NET.ws=null;
  if(ws){try{ws.onopen=null;ws.onmessage=null;ws.onerror=null;ws.onclose=null;ws.close()}catch(e){}}}
-function clearPeers(){
- for(const id in NET.rp)delete NET.rp[id];
- for(const k in INVS)if(k!==D.meId())delete INVS[k];
- for(const k in BELTS)if(k!==D.meId())delete BELTS[k];
- for(const k in WORNS)if(k!==D.meId())delete WORNS[k];
- leaving.length=0}
+function clearPeers() {
+  const meId = (D && typeof D.meId === 'function') ? D.meId() : null;
+  for (const id in NET.rp) delete NET.rp[id];
+  for (const k in INVS) if (k !== meId) delete INVS[k];
+  for (const k in BELTS) if (k !== meId) delete BELTS[k];
+  for (const k in WORNS) if (k !== meId) delete WORNS[k];
+  leaving.length = 0;
+}
 function abortProbe(){if(NET.probe&&!NET.entered){killSocket();NET.probe=false}}
 function hardLeave(){
  killSocket();
