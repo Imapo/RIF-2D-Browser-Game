@@ -204,6 +204,7 @@ cv.addEventListener('pointerdown', e => {
 
   const it = LOOT.itemAt(e.clientX, e.clientY, e.pointerType === 'touch' ? 46 : 34);
   if (it){
+    mouseDown = false; // клик по находке — только крюк, весло не гребёт
     if (LOOT.hookItem(it)) PLR.act(ME, 'throw', Math.atan2(it.y - ME.y, it.x - ME.x));
     else toast('Слишком далеко — подплыви ближе');
     return;
@@ -217,6 +218,7 @@ cv.addEventListener('pointerdown', e => {
       let vx = (e.clientX - a.x) / tr, vy = (e.clientY - a.y) / tr;
       const l = Math.hypot(vx, vy);
       if (l > 1){ vx /= l; vy /= l; }
+      mouseDown = false; // палец на джойстике тоже не гребёт
       joy = {id:e.pointerId, ox:a.x, oy:a.y, r:a.r, vx, vy};
       return;
     }
