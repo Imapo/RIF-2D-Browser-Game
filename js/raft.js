@@ -44,6 +44,31 @@ const raftAt = (x, y) => S.tiles.has(Math.round(x / TS) + ',' + Math.round(y / T
 const inReach = (tx, ty) => Math.hypot(ME.x - tx * TS, ME.y - ty * TS) < REACH;
 const isAdj = (tx, ty) => [[1,0],[-1,0],[0,1],[0,-1]].some(d => S.tiles.has((tx + d[0]) + ',' + (ty + d[1])));
 
+/* ---------- берег ----------
+   Плот стоит в (0,0), а едет мир, поэтому «столкновение» — это запрет
+   такого сдвига мира, при котором остров заезжает под плиты. */
+const PROBE = [-.5, 0, .5];
+/* насколько плиты залезут в острова, если прибавить mx к travel и my к driftY */
+function shorePen(mx, my){
+  if (typeof islands === 'undefined' || typeof islR !== 'function') return 0;
+  let pen = 0;
+  for (const isl of islands){
+    const ix = isl.x - mx, iy = isl.y - my, reach = isl.r * 1.6 + TS;
+    for (const k of S.tiles){
+      const [a, b] = k.split(',').map(Number);
+      if (Math.abs(a * TS - ix) > reach || Math.abs(b * TS - iy) > reach) continue;
+      for (const u of PROBE) for (const v of PROBE){
+        const dx = (a + u) * TS - ix, dy = ((b + v) * TS - iy) / .82;
+        const d = Math.hypot(dx, dy), r = islR(isl, Math.atan2(dy, dx));
+        if (d < r) pen += r - d;
+      }
+    }
+  }
+  return pen;
+}
+/* можно двигаться, если не залезаем глубже (так из наложения всегда можно выйти) */
+const canMove = (mx, my) => shorePen(mx, my) <= shorePen(0, 0) + .01;
+
 /* Ход плота: базовый дрейф + импульс весла.
    Назад можно, пока не упёрлись в границу уже удалённых островов. */
 function raftSpeed(){
@@ -56,7 +81,9 @@ function raftSpeed(){
   }
   let v = RAFT_SPEED + b;
   if (trav() <= travelFloor + .5) v = Math.max(0, v);
-  return cl(v, -BACK_MAX, RAFT_SPEED * 2.4);
+  v = cl(v, -BACK_MAX, RAFT_SPEED * 2.4);
+  if (v && !canMove(v * .05, 0)) return 0; // упёрлись в берег
+  return v;
 }
 
 function pushSide(v){
@@ -87,6 +114,7 @@ function tickMotion(dt, isHost){
     if (driftY <= -SIDE_MAX || driftY >= SIDE_MAX) sideV *= .25;
     sideV *= Math.exp(-dt / SIDE_TAU);
     if (Math.abs(sideV) < .3) sideV = 0;
+    if (driftY !== y0 && !canMove(0, driftY - y0)){ driftY = y0; sideV = 0; } // берег сбоку
   } else {
     driftY += sideV * dt;
     sideV *= Math.exp(-dt / SIDE_TAU);

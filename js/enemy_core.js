@@ -388,6 +388,30 @@ function resolveMobCollisions(isl, worldX, worldY, radius) {
   return { x, y };
 }
 
+/* плот — преграда: выталкиваем противника из плит (круг против квадрата) */
+function keepOffRaft(mob) {
+  if (typeof S === 'undefined' || !S.tiles) return;
+  const size = window.TS || 44, half = size / 2, rad = mob.radius || 15;
+  let moved = false;
+  for (let pass = 0; pass < 2; pass++) {
+    for (const k of S.tiles) {
+      const [a, b] = k.split(',').map(Number);
+      const dx = mob.x - a * size, dy = mob.y - b * size;
+      const ox = half + rad - Math.abs(dx), oy = half + rad - Math.abs(dy);
+      if (ox <= 0 || oy <= 0) continue;
+      if (ox < oy) mob.x += dx < 0 ? -ox : ox;
+      else mob.y += dy < 0 ? -oy : oy;
+      moved = true;
+    }
+  }
+  if (!moved || mob.islandId == null) return;
+  const isl = findIslandById(mob.islandId);
+  if (!isl) return;
+  const pos = getIslandPos(isl);
+  mob.lx = mob.x - pos.x;
+  mob.ly = mob.y - pos.y;
+}
+
 function pushEnemyEvent(ev) {
   if (!ev || !ev.e) return;
   if (netOn() && isHost()) {
@@ -986,6 +1010,7 @@ function update(dt) {
     const def = TYPES[mob.type];
     if (hNow) {
       if (def && typeof def.update === 'function') def.update(mob, dt, def);
+      if (def && !def.rooted && !mob.dead) keepOffRaft(mob);
     } else {
       const isl = mob.islandId != null ? findIslandById(mob.islandId) : null;
       const ip = isl ? getIslandPos(isl) : null;
