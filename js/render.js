@@ -6,22 +6,33 @@
 'use strict';
 function water(){
 const q=QP[quality]||QP.high,ox=cam.x+travel,wsx=wx=>wx-travel-cam.x+W/2;
+// вода едет вместе с миром и поперёк: oy — камера в «водных» координатах
+const dy=(window.Raft&&Raft.driftY)?Raft.driftY():0,oy=cam.y+dy,wsy=wy=>sy(wy-dy);
 const gr=g.createLinearGradient(0,0,0,H);
 gr.addColorStop(0,'#2f97ad');gr.addColorStop(.5,'#1a7899');gr.addColorStop(1,'#0d5478');
 g.fillStyle=gr;g.fillRect(-W,-H,W*3,H*3);g.lineWidth=1.3;
 const x0=Math.floor((ox-W/2)/q.wx)*q.wx-q.wx;
-for(let wy=Math.floor((cam.y-H/2)/q.wy)*q.wy-q.wy;wy<cam.y+H/2+q.wy;wy+=q.wy){
+for(let wy=Math.floor((oy-H/2)/q.wy)*q.wy-q.wy;wy<oy+H/2+q.wy;wy+=q.wy){
 g.beginPath();
 for(let wx=x0;wx<=ox+W/2+q.wx;wx+=q.wx){
 const yy=wy+Math.sin(wx*.018+wy*.03+tm*.9)*3+Math.sin(wx*.007-tm*.5+wy*.011)*4+Math.sin(wx*.05+tm*1.7)*.8;
-const X=wsx(wx),Y=sy(yy);wx===x0?g.moveTo(X,Y):g.lineTo(X,Y)}
+const X=wsx(wx),Y=wsy(yy);wx===x0?g.moveTo(X,Y):g.lineTo(X,Y)}
 g.strokeStyle='rgba(200,240,255,'+(.04+.06*Math.abs(Math.sin(wy*.13)))+')';g.stroke()}
 if(q.glint){const G=q.G;
 for(let gx=Math.floor((ox-W/2)/G);gx<=(ox+W/2)/G;gx++)
-for(let gy=Math.floor((cam.y-H/2)/G);gy<=(cam.y+H/2)/G;gy++){
+for(let gy=Math.floor((oy-H/2)/G);gy<=(oy+H/2)/G;gy++){
 const h=hs(gx,gy),a=Math.sin(tm*2.2+h*20);if(a<.35)continue;
 g.fillStyle='rgba(255,255,240,'+(a-.35)*.7*q.glint+')';
-g.beginPath();g.ellipse(wsx(gx*G+h*G),sy(gy*G+hs(gy,gx)*G),3+h*3,1+h,0,0,7);g.fill()}}}
+g.beginPath();g.ellipse(wsx(gx*G+h*G),wsy(gy*G+hs(gy,gx)*G),3+h*3,1+h,0,0,7);g.fill()}}
+// клочки пены: по ним хорошо видно, куда идёт плот
+const F=95;
+g.fillStyle='rgba(215,245,255,.2)';
+for(let fx0=Math.floor((ox-W/2)/F)-1;fx0<=(ox+W/2)/F;fx0++)
+for(let fy0=Math.floor((oy-H/2)/F)-1;fy0<=(oy+H/2)/F;fy0++){
+const h=hs(fx0+17,fy0-31);if(h<.45)continue;
+const X=wsx((fx0+hs(fy0,fx0))*F),Y=wsy((fy0+h)*F);
+g.fillRect(X,Y,5+h*7,1.6);g.fillRect(X+4,Y+4,3+h*3,1.2)}
+}
 const SUN_ANG=0.48;
 function drawShadowBlob(g,x,y,rx,ry,ang){
  g.save();
@@ -317,9 +328,15 @@ for(const p of props){
 g.restore()}
 function drawIslands(){
 for(const isl of islands)drawIslandGround(isl,null)}
-function effectsUnder(){
+function drawTowFoam(){
+g.fillStyle='#dff2fb';
+for(const q of window.towFoam||[]){
+const age=tm-q.born;if(age<0||age>.8)continue;
+g.globalAlpha=1-age/.8;g.beginPath();g.arc(sx(q.x+q.vx*age),sy(q.y+q.vy*age),q.sz,0,TAU);g.fill()}
+g.globalAlpha=1}
+function effectsUnder(under){
 for(const f of fx){
-if(!f.ring)continue;
+if(!f.ring||!!f.under!==under)continue;
 const x=sx(f.x),y=sy(f.y);
 g.strokeStyle='rgba(255,255,255,'+(1-f.t/1.2)*.7+')';
 g.lineWidth=2;
@@ -392,9 +409,10 @@ try{if(wReady())WORLD.drawSea(g)}catch(e){}
 const propQueue=[];
 for(const isl of islands)drawIslandGround(isl,propQueue);
 if(lReady()){LOOT.drawTrail(g);LOOT.drawFloating(g)}
+drawTowFoam();effectsUnder(true); // пена и круги весла — под плотом
 if(window.raft)window.raft();
 if(lReady()){LOOT.drawDeck(g);LOOT.drawHooked(g)}
-effectsUnder();
+effectsUnder(false);
 const depthItems=[...propQueue];
 for(const p of allP()){
  if(p.eaten)continue;
