@@ -15,6 +15,10 @@ const BY_BORED=[10,30],BY_SCARED=[60,180],BY_FED=[10,60],BY_RAID=[10,30];
 const BORED_MIN=18,BORED_MAX=34;
 const SATED_MIN=4,SATED_MAX=6.5;
 const NEAR_SW=620;
+/* охота: заметил → кружит → пропал → глаза → бросок (секунды и пиксели) */
+const NOTICE_R=340,NOTICE_TIME=1.4;
+const STALK_TIME=[5,7],STALK_R0=340,STALK_R1=190;
+const LURK_TIME=2.4,EYES_TIME=1.5;
 
 let D=null,ready=false,wasHost=null;
 let kr=null,cdHidden=5,farSpawn=false,hits=[],hitSeq=0,lastHit=0,pushes=[],pushSeq=0,lastPush=0;
@@ -151,6 +155,7 @@ function nearestSwimmer(){let b=null,bd=1e9;for(const p of swimmers()){const d=d
 function aggro(){
  const s=kr,st=s.st;if(st==='grab'||st==='maw'||st==='eat'||st==='retreat'||(s.noAgro||0)>0)return;
  if(s.mode==='hunt'&&st!=='roam'){const q=pById(s.target);if(q&&q.sw&&!q.eaten&&!q.dead)return}
+ if(st==='roam')return; // из свободного плавания пловца надо сначала заметить
  const p=nearestSwimmer();if(!p)return;
  s.agro=true;s.bored=0;
  if(st==='feel'){s.mode='hunt';s.target=p.id;s.tries=0;s.ph='back';sfxPlay('warn');return}
@@ -244,8 +249,18 @@ function startRaftAttack(){
  emitWe({e:'warn',k:'raft'});
 }
 function startHunt(p){
- const s=kr;s.target=p.id;s.mode='hunt';s.st='approach';s.t=0;s.tries=0;s.cool=0;s.bored=0;
+ const s=kr;s.target=p.id;s.mode='hunt';s.st='stalk';
+ s.oa=Math.atan2(s.y-p.y,s.x-p.x);s.dur=rng(STALK_TIME);s.chase=0;s.t=0;s.tries=0;s.cool=0;s.bored=0;
  sfxPlay('warn');emitWe({e:'warn',k:'hunt'});
+}
+function startLurk(s,p){
+ s.st='lurk';s.t=0;
+ s.oa=Math.atan2(s.y-p.y,s.x-p.x)+Math.PI*(.6+Math.random()*.8); // заходит с другой стороны
+}
+function huntPrey(s){
+ let p=pById(s.target);
+ if(!p||!p.sw||p.eaten||p.dead){p=nearestSwimmer();if(p)s.target=p.id}
+ return p;
 }
 function launch(){
  const s=kr,t=GT,tip=idleTip(s,s.fk,t);s.tx=tip.x;s.ty=tip.y;s.ext=1;s.st='feel';s.ph='out';s.t=0;s.slack=.2;
@@ -272,7 +287,7 @@ function grabCheck(){const s=kr;let best=null,bd=1e9;
 function finishFeel(){
  const s=kr;s.ext=0;s.ph=null;
  if(s.mode==='hunt'){s.tries++;const p=pById(s.target);
-  if(p&&p.sw&&!p.dead&&s.tries<3&&(s.agro||dist(p.x,p.y,s.x,s.y)<300)){s.st='approach';s.t=0;return}
+  if(p&&p.sw&&!p.dead&&s.tries<3&&(s.agro||dist(p.x,p.y,s.x,s.y)<300)){startLurk(s,p);return}
   toRoam(7+Math.random()*4);s.noAgro=6;return}
  s.attacks++;s.heat=0;s.raftCd=14+Math.random()*10;
  if(s.attacks>=s.maxAtk){depart(BY_RAID,null,7+Math.random()*4);return}
@@ -405,6 +420,8 @@ function depthTick(s,dt){
  switch(s.st){
   case 'roam':target=s.zT==null?.6:s.zT;break;
   case 'approach':target=.34;break;
+  case 'stalk':target=.45;break;
+  case 'lurk':target=.9;break;
   case 'windup':target=.26;break;
   case 'feel':target=.2;break;
   case 'grab':case 'maw':target=0;rate=3.2;break;
@@ -417,7 +434,8 @@ function visTick(s,dt,full){
  const dR=Math.hypot(s.x,s.y);let sub=1,vt=.9;
  switch(s.st){
   case 'roam':vt=clamp(1.3-(dR-260)/430,.6,1);break;
-  case 'approach':sub=.8;vt=1;break;
+  case 'approach':case 'stalk':sub=.8;vt=1;break;
+  case 'lurk':sub=1;vt=.1;break;
   case 'windup':case 'feel':sub=.6;vt=1;break;
   case 'grab':case 'maw':sub=0;vt=1;break;
   case 'eat':if(s.sated){sub=.85;vt=.5}else{sub=0;vt=1}break;
@@ -434,6 +452,10 @@ function visTick(s,dt,full){
  const ft=onDeck?1:0;
  s.frv=(s.frv||0)+(ft-(s.frv||0))*Math.min(1,dt*(ft?(s.ph==='out'?3.2:5.5):2.6));
  if(s.frv<.002)s.frv=0;
+ // глаза считаются локально у каждого игрока, сеть не меняется
+ s.lurkT=s.st==='lurk'?(s.lurkT||0)+dt:0;
+ const eyes=(s.st==='lurk'&&s.lurkT>LURK_TIME-EYES_TIME)||s.st==='windup'||(s.st==='feel'&&s.mode==='hunt')?1:0;
+ s.eye=(s.eye||0)+(eyes-(s.eye||0))*Math.min(1,dt*(eyes?3.5:5));
  if(full!==false){depthTick(s,dt);cosmeticTick(s,dt)}
 }
 
@@ -514,16 +536,32 @@ function krakenTick(dt){
    jetTo(s,s.wx,s.wy,95,dt);s.cd-=dt;
    let seen=null,sd=1e9,nearSw=false;
    for(const p of sws){const d=dist(s.x,s.y,p.x,p.y);if(d<NEAR_SW)nearSw=true;if(d<sd){sd=d;seen=p}}
-   if(seen&&sd<340){s.notice+=dt;if(s.notice>1.4){startHunt(seen);break}}else s.notice=Math.max(0,s.notice-dt*.5);
+   if(seen&&sd<NOTICE_R&&!(s.noAgro>0)){s.notice+=dt;if(s.notice>NOTICE_TIME){s.agro=true;startHunt(seen);break}}else s.notice=Math.max(0,s.notice-dt*.5);
    if(s.heat>=HEAR_ON&&s.raftCd<=0){startRaftAttack();break}
    const quiet=!nearSw&&(s.heat||0)<HEAR_OFF&&(s.notice||0)<=0;
    s.bored=quiet?(s.bored||0)+dt:Math.max(0,(s.bored||0)-dt*2);
    if(s.bored>=(s.boredMax||BORED_MAX)){
     depart(BY_BORED,'🦑 Кальмару стало скучно — уходит на глубину');break}
    if(s.cd<=0){
-    if(sws.length&&Math.random()<.6)startHunt(sws[(Math.random()*sws.length)|0]);
+    if(sws.length&&!(s.noAgro>0)&&Math.random()<.6)startHunt(sws[(Math.random()*sws.length)|0]);
     else s.cd=3+Math.random()*3;
    }
+   break}
+  case 'stalk':{
+   const p=huntPrey(s);if(!p){toRoam(6);break}
+   const dur=s.dur||6,near=dist(p.x,p.y,s.x,s.y)<STALK_R0+90;
+   s.chase=(s.chase||0)+dt;if(s.chase>24){toRoam(8);break}
+   if(near)s.oa=(s.oa||0)+(s.wd||1)*dt*(.55+.6*Math.min(1,s.t/dur));else s.t=0; // круги считаются только вблизи
+   const R=lerp(STALK_R0,STALK_R1,clamp(s.t/dur,0,1));
+   finTo(s,p.x+Math.cos(s.oa||0)*R,p.y+Math.sin(s.oa||0)*R,190,dt);
+   if(s.t>=dur)startLurk(s,p);
+   break}
+  case 'lurk':{
+   const p=huntPrey(s);if(!p){toRoam(6);break}
+   const k=Math.min(1,dt*2.4);
+   s.x+=(p.x+Math.cos(s.oa||0)*HUNT_STAND-s.x)*k;s.y+=(p.y+Math.sin(s.oa||0)*HUNT_STAND-s.y)*k;
+   s.vx=s.vy=0;s.a=turnTo(s.a,Math.atan2(p.y-s.y,p.x-s.x),4*dt);
+   if(s.t>=LURK_TIME){s.st='windup';s.t=0;s.fk=Math.random()<.5?0:1}
    break}
   case 'approach':{
    if(s.mode==='tile'&&s.cool>HEAR_GRACE){loseInterest();break}
@@ -682,6 +720,8 @@ function danger(){
   case 'maw':return .8;case 'eat':return kr.sated?.12:.35;case 'grab':return .7;
   case 'feel':return kr.mode==='hunt'?.5:.35;
   case 'windup':return .3;
+  case 'stalk':return .2;
+  case 'lurk':return .3;
   case 'approach':return kr.mode==='hunt'?.25:.18;
   case 'retreat':return .08;default:return 0;
  }
@@ -963,10 +1003,24 @@ function detailFeeler(g,s,k,t,a,above){
  for(const sd of[-1,1]){g.beginPath();g.moveTo(15,sd*2.4);g.quadraticCurveTo(21,sd*6,25,sd*1.2);g.stroke()}
  g.restore();
 }
+function eyesDeep(g,s,t){
+ const e=s.eye||0;if(e<=.02)return;
+ const pulse=.82+.18*Math.sin(t*7);
+ g.save();g.translate(D.sx(s.x),D.sy(s.y));g.rotate(s.a);
+ for(const sd of[-1,1]){
+  const gl=g.createRadialGradient(10,sd*15,1,10,sd*15,26);
+  gl.addColorStop(0,'rgba(255,60,40,.65)');gl.addColorStop(1,'rgba(180,10,10,0)');
+  g.globalAlpha=e*pulse;g.fillStyle=gl;g.beginPath();g.arc(10,sd*15,26,0,TAU);g.fill();
+  g.fillStyle='#ff8a4a';g.beginPath();g.ellipse(10,sd*15,6.5,3.6*e,sd*.35,0,TAU);g.fill();
+  g.fillStyle='#14040a';g.beginPath();g.ellipse(10,sd*15,5,.9,sd*.35,0,TAU);g.fill();
+ }
+ g.restore();
+}
 function drawSea(g){
  if(!ready||!kr||!D||typeof D.sx!=='function'||typeof D.sy!=='function')return;
  const s=kr;
  silBody(g,s,s.vis*.92*(1-clamp(s.reveal||0,0,1)),GT);
+ eyesDeep(g,s,GT);
 }
 function drawTop(g){
  if(!ready||!D||typeof D.sx!=='function'||typeof D.sy!=='function')return;
@@ -1117,6 +1171,8 @@ function statusInfo(me){
     else if(Math.hypot(kr.x,kr.y)<620){cls='eye';txt='🦑 Тень скользит в глубине'}
     else txt='Глубина тихо дышит…';break}
    case 'approach':cls='hot';txt=kr.mode==='hunt'?'🦑 Оно плывёт к пловцу!':'🦑 Идёт на шум шагов';break;
+   case 'stalk':cls='warn';txt='🦑 Оно кружит вокруг пловца…';break;
+   case 'lurk':cls='hot';txt='🦑 Тень пропала…';break;
    case 'windup':cls='warn';txt='🦑 Замерло… готовится';break;
    case 'feel':cls=kr.mode==='hunt'?'hot':'warn';txt=kr.mode==='hunt'?'🦑 Бросок щупальца!':'🦑 Щупальце ощупывает плот';break;
    case 'grab':cls='hot';txt=kr.dragging?'🦑 КАЛЬМАР! Тащит к пасти!':'🦑 КАЛЬМАР! Бей копьём!';break;
