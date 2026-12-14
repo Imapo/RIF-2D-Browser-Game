@@ -447,6 +447,31 @@ function huntGulls(mob, dt, from) {
   }
 }
 
+/* противники не заходят друг в друга: расталкиваем пересекающиеся круги */
+function separateMobs() {
+  const list = mobs.filter(m => m && !m.dead && m.type !== 'gull');
+  const rooted = m => !!(TYPES[m.type] && TYPES[m.type].rooted);
+  const shift = (m, dx, dy) => {
+    const isl = m.islandId != null ? findIslandById(m.islandId) : null;
+    const p = resolveMobCollisions(isl, m.x + dx, m.y + dy, m.radius);
+    m.x = p.x; m.y = p.y;
+    if (isl) { const ip = getIslandPos(isl); m.lx = m.x - ip.x; m.ly = m.y - ip.y; }
+  };
+  for (let i = 0; i < list.length; i++) {
+    for (let j = i + 1; j < list.length; j++) {
+      const a = list[i], b = list[j], ra = rooted(a), rb = rooted(b);
+      if (ra && rb) continue;
+      const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+      const over = (a.radius || 15) + (b.radius || 15) - d;
+      if (over <= 0) continue;
+      const nx = d > .01 ? dx / d : 1, ny = d > .01 ? dy / d : 0;
+      const push = over * (ra || rb ? 1 : .5); // укоренённый стоит, отходит другой
+      if (!ra) shift(a, -nx * push, -ny * push);
+      if (!rb) shift(b, nx * push, ny * push);
+    }
+  }
+}
+
 function pushEnemyEvent(ev) {
   if (!ev || !ev.e) return;
   if (netOn() && isHost()) {
@@ -1035,6 +1060,7 @@ function update(dt) {
       });
     }
   }
+  if (hNow) separateMobs();
   for (let i = mobs.length - 1; i >= 0; i--) {
     const mob = mobs[i];
     if (!mob || mob.dead) {
