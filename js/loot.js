@@ -509,10 +509,11 @@ function collect(it,p){
   p=p||D.me();if(!p||p.eaten||p.dead)return false;
   const mine=p.id===meId();
   if(isUnique(it.k)){
-    const left=D.placePlayer(p.id,[{k:it.k,n:1,w:it.w||(WEAR[it.k]?rollWearSeeded(it.k,it.id*3.1):undefined)}]);
+    const gift={k:it.k,n:1,w:it.w||(WEAR[it.k]?rollWearSeeded(it.k,it.id*3.1):undefined)};
+    const left=D.placePlayer(p.id,[gift]);
     if(!left.length){
       D.addGot();snd('pick',it.k,1,it.x,it.y);islandMark(it,true);
-      if(mine)D.toast((TOOL[it.k]?'🛠 ':'🧥 ')+NAME[it.k]+' — в инвентаре');
+      if(mine)D.toast((TOOL[it.k]?'🛠 ':'🧥 ')+NAME[it.k]+(gift.worn?' — надето':' — в инвентаре'));
       D.fx({x:it.x,y:it.y,t:0,txt:'+'+NAME[it.k]+(mine?'':' · '+(p.name||'Друг'))});
       D.net.send('ev',{k:it.k,x:Math.round(it.x),y:Math.round(it.y),who:p.id,nm:p.name||'',n:1});
       D.ui();return true;

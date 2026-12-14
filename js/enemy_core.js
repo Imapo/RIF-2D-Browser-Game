@@ -412,6 +412,41 @@ function keepOffRaft(mob) {
   mob.ly = mob.y - pos.y;
 }
 
+/* ---------- охота на чаек ---------- */
+const PEACEFUL = ['gull'];      // эти типы не пугают чаек и не охотятся
+const HUNT = { see: 170, busy: 170, speed: 95, giveUp: 3, rest: 8 };
+const isPredator = m => !!m && !m.dead && !PEACEFUL.includes(m.type);
+
+/* from — где противник был до своего обычного шага */
+function huntGulls(mob, dt, from) {
+  mob._huntRest = Math.max(0, (mob._huntRest || 0) - dt);
+  if (mob._huntRest > 0 || !isPredator(mob)) return;
+  // игрок всегда важнее чайки
+  if (getPlayers().some(p => p && !p.dead && !p.eaten && dist(p.x, p.y, from.x, from.y) < HUNT.busy)) return;
+  let prey = null, best = HUNT.see;
+  for (const m of mobs) {
+    const on = m.type === 'gull' && !m.dead && m.custom && m.custom.on;
+    if (!on || on.raft || (mob.islandId != null && String(mob.islandId) !== on.islId)) continue;
+    const d = dist(from.x, from.y, m.x, m.y);
+    if (d < best) { best = d; prey = m; }
+  }
+  if (!prey) { mob._huntT = 0; return; }
+  mob._huntT = (mob._huntT || 0) + dt;
+  if (mob._huntT > HUNT.giveUp) { mob._huntT = 0; mob._huntRest = HUNT.rest; return; }
+
+  const a = Math.atan2(prey.y - from.y, prey.x - from.x);
+  const isl = mob.islandId != null ? findIslandById(mob.islandId) : null;
+  const step = Math.min(best, HUNT.speed * dt);
+  const next = resolveMobCollisions(isl, from.x + Math.cos(a) * step, from.y + Math.sin(a) * step, mob.radius);
+  mob.x = next.x; mob.y = next.y; mob.angle = a;
+  if (isl) { const ip = getIslandPos(isl); mob.lx = mob.x - ip.x; mob.ly = mob.y - ip.y; }
+
+  if (dist(mob.x, mob.y, prey.x, prey.y) < (mob.radius || 15) + 10) {
+    mob._huntT = 0; mob._huntRest = HUNT.rest;
+    damageMob(prey, prey.hp, a, mob);
+  }
+}
+
 function pushEnemyEvent(ev) {
   if (!ev || !ev.e) return;
   if (netOn() && isHost()) {
@@ -1009,7 +1044,9 @@ function update(dt) {
     if (mob.hitFlash > 0) mob.hitFlash = Math.max(0, mob.hitFlash - dt);
     const def = TYPES[mob.type];
     if (hNow) {
+      const from = { x: mob.x, y: mob.y };
       if (def && typeof def.update === 'function') def.update(mob, dt, def);
+      if (def && !def.rooted && !mob.dead) huntGulls(mob, dt, from);
       if (def && !def.rooted && !mob.dead) keepOffRaft(mob);
     } else {
       const isl = mob.islandId != null ? findIslandById(mob.islandId) : null;
@@ -1234,6 +1271,7 @@ ensureSpearHook();
 hookNetAndWorld();
 
 window.EnemySystem = {
+  isPredator,
   mobs,
   types: TYPES,
   registerType,

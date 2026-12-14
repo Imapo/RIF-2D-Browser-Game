@@ -118,9 +118,25 @@ const invProxy={
 
 /* ---------- записи инвентаря: авторитет у хоста ---------- */
 function recOf(id){return{grid:(RNET&&RNET.INVS[id])||[],belt:(RNET&&RNET.BELTS[id])||[],eq:(RNET&&RNET.WORNS[id])||{}}}
+/* одежду в свободный слот надеваем сразу; занятый слот не трогаем */
+function autoWear(id,it){
+ if(!LOOT.isWear(it.k))return false;
+ const slot=INV.wearSlot(it.k);if(!slot)return false;
+ const item={k:it.k,c:(it.w&&it.w.c)||'#c9a45a',c2:it.w&&it.w.c2};
+ if(id===ME.id){
+  const eq=INV.eqObj()||{};if(eq[slot])return false;
+  INV.setEquip(Object.assign({},eq,{[slot]:item}));INV.refresh();
+  if(typeof applyLook==='function')applyLook();
+ }else{
+  if(!RNET||!RNET.WORNS)return false;
+  const eq=RNET.WORNS[id]||(RNET.WORNS[id]={});if(eq[slot])return false;
+  eq[slot]=item;
+ }
+ dirty=true;return true}
 function placePlayer(id,list){
  const left=[];
  for(const it0 of list){
+  if(autoWear(id,it0)){it0.worn=true;continue}
   if(id===ME.id){const rem=INV.addAny({k:it0.k,n:it0.n||1,w:it0.w});if(rem>0)left.push({k:it0.k,n:rem,w:it0.w})}
   else{
    const rec=recOf(id);let n=it0.n||1;
