@@ -2,15 +2,19 @@
    RIF · СЕТЬ И ЦИКЛ: пакеты состояния/зеркала, шаги, всплески
    гребков, окружение игрока (env) и главный update.
 
-   Ход плота авторитетен у хоста: travel (вдоль) и driftY (поперёк).
-   Гость НИКОГДА не сбрасывает их на мягких пакетах — только
-   плавно догоняет, поэтому плот не телепортируется.
+   Ход авторитетен у хоста: travel (вдоль) и курс driftY (поперёк).
+   Поперёк проходят только острова — вода, мусор и игрок стоят.
+   Гость догоняет курс плавно; жёсткий снап только на входе в мир.
    ============================================================ */
 'use strict';
 
 let lastHostIslVer = 0;
 let netA = 0, netVA = 0, hasNetA = false;
 
+function getDriftY(){
+  const R = window.Raft;
+  return (R && typeof R.driftY === 'function') ? R.driftY() : 0;
+}
 function packIslList(){
   return islands.map(i => [
     i.id, Math.round(i.wx), Math.round(i.y), i.seed, i.taken | 0,
@@ -49,7 +53,7 @@ function applyHostIslands(list, ver){
     if (ver < lastHostIslVer) return;
     lastHostIslVer = ver;
   }
-  const dy = (window.Raft && Raft.driftY) ? Raft.driftY() : 0;
+  const dy = getDriftY();
   const prevById = new Map(islands.map(i => [i.id, i]));
   islands = list.map(v => {
     const id = v[0], wx = v[1], y = v[2], seed = v[3], taken = (v[4] | 0);
@@ -57,9 +61,10 @@ function applyHostIslands(list, ver){
     const ex = prevById.get(id);
     const needRebuild = !ex || ex.seed !== seed || (opts && opts.bio && ex.bio !== opts.bio);
     const i = needRebuild ? makeIsland(id, wx, y, seed, taken, opts) : ex;
-    i.id = id; i.wx = wx; i.y = y; i.seed = seed; i.taken = taken;
+    i.id = id; i.wx = wx; i.seed = seed; i.taken = taken;
     if (opts && opts.r != null) i.r = opts.r;
-    i._y0 = y + dy;            // база восстановлена: y уже смещён хостом
+    if (needRebuild || i._y0 == null) i._y0 = y + dy;
+    i.y = i._y0 - dy;
     i.x = i.wx - travel;
     return i;
   });
@@ -106,7 +111,6 @@ function unpackSy(d){
   UPG.setLevels((d.lvs && d.lvs[ME.id]) || UPG.newLevels());
   applyLook(); applyHold();
   S.tiles = new Set(d.tiles); S.got = d.got | 0; S.anchored = !!d.an;
-  /* жёсткий снап только при входе в мир; в игре — мягкое догоняние */
   const hard = (typeof mode === 'undefined') || mode !== 'play';
   if (fin(d.tr)) applyHostTravel(d.tr, hard);
   if (fin(d.nx)) nextIsl = d.nx;
@@ -192,38 +196,25 @@ function stopPanic(){
   panicPhase = null; lastPanicHp = null;
 }
 
-/* поперечный сдвиг мира: острова держат базу _y0 и едут вместе с водой */
-function shiftIslands(driftY){
+/* поперечный курс двигает только острова: у каждого одна база _y0 */
+function shiftIslands(course){
   for (const isl of islands){
     if (isl._y0 == null) isl._y0 = isl.y;
-    isl.y = isl._y0 - driftY;
+    isl.y = isl._y0 - course;
     isl.x = isl.wx - travel;
   }
 }
 
-/* ощущение буксировки: камера отстаёт от гребка, за кормой пена.
-   Только картинка: координаты и столкновения не меняются. */
-const TOW_X=1.6, TOW_Y=2.2, TOW_MAX=90;
-const tow={x:0,y:0};
-window.towFoam=[]; // пену рисует render.js под плотом
-function towTick(dt,onRaft){
-  const bx=(window.RaftTools && RaftTools.speedBoost) ? RaftTools.speedBoost() : 0;
-  const vy=(window.Raft && Raft.sideVel) ? Raft.sideVel() : 0;
-  const vx=S.anchored ? 0 : bx;
-  const k=Math.min(1,dt*2);
-  tow.x+=((onRaft ? clamp(vx*TOW_X,-TOW_MAX,TOW_MAX) : 0)-tow.x)*k;
-  tow.y+=((onRaft ? clamp(vy*TOW_Y,-TOW_MAX,TOW_MAX) : 0)-tow.y)*k;
-
-  const m=Math.hypot(vx,vy);
-  if(m<6 || Math.random()>dt*Math.min(40,m)) return;
-  const alongX=Math.abs(vx)>Math.abs(vy);
-  const ax=alongX ? -Math.sign(vx) : 0, ay=alongX ? 0 : -Math.sign(vy); // сторона кормы
-  const stern=[...S.tiles].map(t=>t.split(',').map(Number)).filter(([a,b])=>!S.tiles.has((a+ax)+','+(b+ay)));
-  if(!stern.length) return;
-  const [a,b]=stern[Math.random()*stern.length|0], j=(Math.random()-.5)*TS;
-  towFoam.push({x:a*TS+ax*TS*.6+(ax?0:j), y:b*TS+ay*TS*.6+(ay?0:j),
-    vx:-vx*1.4, vy:-vy*1.4, born:tm, sz:1.4+Math.random()*1.6});
-  if(towFoam.length>80) towFoam.shift();
+/* ощущение буксировки: камера чуть отстаёт от гребка. Только картинка. */
+const TOW_X = 1.6, TOW_Y = 2.2, TOW_MAX = 90;
+const tow = {x: 0, y: 0};
+function towTick(dt, onRaft){
+  const bx = (window.RaftTools && RaftTools.speedBoost) ? RaftTools.speedBoost() : 0;
+  const vy = (window.Raft && Raft.sideVel) ? Raft.sideVel() : 0;
+  const vx = S.anchored ? 0 : bx;
+  const k = Math.min(1, dt * 2);
+  tow.x += ((onRaft ? clamp(vx * TOW_X, -TOW_MAX, TOW_MAX) : 0) - tow.x) * k;
+  tow.y += ((onRaft ? clamp(vy * TOW_Y, -TOW_MAX, TOW_MAX) : 0) - tow.y) * k;
 }
 
 function update(dt){
@@ -265,23 +256,21 @@ function update(dt){
     RPO.va += (netVA - RPO.va) * k;
   }
 
-  /* поперечный ход: мир едет, плот стоит; игрока в воде сносит вместе с водой */
   const onRaftNow = !ME.eaten && raftAt(ME.x, ME.y);
-  const dY = (R && R.tickMotion) ? R.tickMotion(dt, !isGuest) : 0;
-  if (dY && !onRaftNow) ME.y -= dY;
+  if (R && R.tickMotion) R.tickMotion(dt, !isGuest);
 
   if (!isGuest){
     travel += rs * dt;
     if (travelBias){ const c = clamp(travelBias, -3.5 * dt, 3.5 * dt); travel += c; travelBias -= c; }
     genIslands();
-    shiftIslands(R ? R.driftY() : 0);
+    shiftIslands(getDriftY());
   } else {
     if (travelBias){
       const stepSpd = Math.max(30, Math.abs(travelBias) * 8);
       const c = clamp(travelBias, -stepSpd * dt, stepSpd * dt);
       travel += c; travelBias -= c;
     }
-    shiftIslands(R ? R.driftY() : 0);
+    shiftIslands(getDriftY());
   }
 
   for (const p of allP()){
@@ -316,7 +305,7 @@ function update(dt){
     hold = null;
     if (RNET) RNET.tick(dt);
     if (lReady()){
-      if (!NET.on || NET.host) LOOT.simTick(dt, rs, travel, dY); else LOOT.guestTick(dt, travel);
+      if (!NET.on || NET.host) LOOT.simTick(dt, rs, travel); else LOOT.guestTick(dt, travel);
       LOOT.trailTick(dt, rs);
     }
     if (wReady()) WORLD.tick(dt);
@@ -341,7 +330,7 @@ function update(dt){
     cam.y += (ME.y - cam.y) * Math.min(1, dt * 3);
     if (RNET) RNET.tick(dt);
     if (lReady()){
-      if (!NET.on || NET.host) LOOT.simTick(dt, rs, travel, dY); else LOOT.guestTick(dt, travel);
+      if (!NET.on || NET.host) LOOT.simTick(dt, rs, travel); else LOOT.guestTick(dt, travel);
       LOOT.trailTick(dt, rs);
     }
     if (wReady()) WORLD.tick(dt);
@@ -399,9 +388,9 @@ function update(dt){
   syncHooks();
   audioTick(res.sw ? Math.min(1, res.spd / 85) * .4 : 0);
   shake = Math.max(0, shake - dt * 28);
-  towTick(dt,onRaftNow);
-  cam.x+=(ME.x-tow.x-cam.x)*Math.min(1,dt*5);
-  cam.y+=(ME.y-tow.y-cam.y)*Math.min(1,dt*5);
+  towTick(dt, onRaftNow);
+  cam.x += (ME.x - tow.x - cam.x) * Math.min(1, dt * 5);
+  cam.y += (ME.y - tow.y - cam.y) * Math.min(1, dt * 5);
   if (!fin(cam.x) || !fin(cam.y)){ cam.x = ME.x; cam.y = ME.y; }
   if (RNET) RNET.tick(dt);
 
@@ -414,7 +403,7 @@ function update(dt){
   }
 
   if (lReady()){
-    if (!NET.on || NET.host) LOOT.simTick(dt, rs, travel, dY); else LOOT.guestTick(dt, travel);
+    if (!NET.on || NET.host) LOOT.simTick(dt, rs, travel); else LOOT.guestTick(dt, travel);
     LOOT.trailTick(dt, rs);
   }
   if (wReady()) WORLD.tick(dt);

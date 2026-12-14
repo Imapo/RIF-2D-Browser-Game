@@ -2,8 +2,8 @@
    RIF — МАСТЕРСКАЯ: прокачка крюка + крафт.
    window.RaftUp — UI, уровни и реестр рецептов.
    Ресурсы считает хост-игра через D.countRes (пояс + рюкзак).
-   Рецепты можно добавлять снаружи: RaftUp.addRecipe({...}) —
-   так инструменты из js/tools.js попадают в список крафта.
+   Рецепты добавляются снаружи: RaftUp.addRecipe({...}) — так
+   инструменты из js/tools.js попадают в список крафта.
    ============================================================ */
 (function(){
 'use strict';
@@ -44,15 +44,13 @@ function addRecipe(r){
   const i=RECIPES.findIndex(x=>x&&x.id===r.id);
   if(i>=0)RECIPES[i]=Object.assign({},RECIPES[i],r);
   else RECIPES.push(Object.assign({},r));
-  sig='';
-  render();
+  sig='';render();
   return true;
 }
 function removeRecipe(id){
   const i=RECIPES.findIndex(x=>x&&x.id===id);
   if(i<0)return false;
-  RECIPES.splice(i,1);
-  sig='';render();
+  RECIPES.splice(i,1);sig='';render();
   return true;
 }
 const recipeById=id=>RECIPES.find(x=>x&&x.id===id)||null;
@@ -60,7 +58,7 @@ const recipeById=id=>RECIPES.find(x=>x&&x.id===id)||null;
 function render(){
   if(!box||!ready)return;
   const lv=levels();
-  /* в сигнатуре теперь и состав рецептов: добавленный инструмент перерисует список */
+  /* в сигнатуре и состав рецептов: добавленный инструмент перерисует список */
   const s=JSON.stringify(lv)+'|'+RECIPES.map(r=>r.id).join(',')+'|'+
           Object.keys(D.NAME).map(k=>have(k)).join(',');
   if(s===sig)return;

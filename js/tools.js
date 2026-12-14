@@ -3,11 +3,11 @@
    Реестр того, что игрок держит в руках: копьё, киянка, крюк, весло.
    Подключать ПОСЛЕ net-sync.js и ДО enemy_*.js / boot.js.
 
-   ВЕСЛО: гребок разрешён только если игрок СТОИТ НА ПЛОТУ и
-   лопасть достаёт до открытой воды (не сквозь доски).
-   Гребок даёт продольный импульс (raftSpeed) и поперечный
-   (Raft.pushSide → мир едет, плот стоит). Усталость режет темп,
-   но не мощность — против течения гребок всегда достаёт.
+   ВЕСЛО: гребок только стоя на плоту и если лопасть достаёт до
+   открытой воды. Продольная составляющая даёт ход (raftSpeed),
+   поперечная — курс (Raft.pushSide): мимо проходят острова.
+   Гребок гостя уходит хосту (act 'row'); хост проверяет его с
+   поправкой на задержку presence и рассылает результат всем.
    ============================================================ */
 (function(){
 'use strict';
@@ -42,13 +42,13 @@ const anchored = () => typeof S !== 'undefined' && S && !!S.anchored;
 const onRaft = p => (typeof raftAt === 'function') ? !!raftAt(p.x, p.y) : true;
 
 /* ---------- весло ---------- */
-const ROW_CD = .55;          // пауза между гребками, с
-const ROW_POWER = 18;      // импульс за полный гребок
-const ROW_SIDE = 26;       // поперечный импульс скорости
-const ROW_SIDEF = .9;
+const ROW_CD = .55;
+const ROW_POWER = 18;
+const ROW_SIDE = 26, ROW_SIDEF = .9;
 const ROW_MAX = 38, BOOST_MIN = -52, BOOST_TAU = 2.2;
-const OAR_REACH = 54;      // вылет лопасти от кисти
+const OAR_REACH = 54;
 const OAR_HAND = 42, OAR_ICON = 2.5;
+const PEER_SLACK = 30, PEER_BACK = 44;
 
 const oar = {boost: 0, stam: 100, cd: 0, pend: null, lastWarn: 0};
 const strokeSeen = new Map();
@@ -183,7 +183,6 @@ function aimAngle(ctx){
   }
   return p.f < 0 ? Math.PI : 0;
 }
-/* первая точка открытой воды по направлению гребка; null — упрутся в доски */
 function oarWater(p, ang){
   if (typeof raftAt !== 'function') return {x: p.x + Math.cos(ang) * 26, y: p.y + Math.sin(ang) * 26};
   const c = Math.cos(ang), s = Math.sin(ang);
@@ -192,6 +191,21 @@ function oarWater(p, ang){
     if (!raftAt(x, y)) return {x, y};
   }
   return null;
+}
+function peerOnRaft(p){
+  if (typeof raftAt !== 'function') return true;
+  if (raftAt(p.x, p.y)) return true;
+  for (const [dx, dy] of [[PEER_SLACK,0],[-PEER_SLACK,0],[0,PEER_SLACK],[0,-PEER_SLACK]])
+    if (raftAt(p.x + dx, p.y + dy)) return true;
+  return false;
+}
+function peerWater(p, ang){
+  let w = oarWater(p, ang);
+  if (w) return w;
+  const c = Math.cos(ang), s = Math.sin(ang);
+  for (let back = 8; back <= PEER_BACK && !w; back += 8)
+    w = oarWater({x: p.x - c * back, y: p.y - s * back}, ang);
+  return w;
 }
 function toolOf(p){ return p && p.hold ? TOOLS[p.hold.main] || null : null; }
 function current(){ return toolOf(me()); }
@@ -294,10 +308,11 @@ function rowStroke(ang){
   snd('swing', null, .45, p.x, p.y);
   return true;
 }
-/* наклон по месту гребка: у какого угла гребут, тот и выдаётся наружу
-   (у верхнего уходит вверх, у нижнего вниз; с середины борта наклона нет) */
+/* наклон по месту гребка: у какого борта гребут, тот и выдаётся наружу */
 function rowTilt(x, y){
-  const t = [...S.tiles].map(k => k.split(',').map(Number)), size = window.TS || 44;
+  const t = [...S.tiles].map(k => k.split(',').map(Number));
+  if (!t.length) return 0;
+  const size = window.TS || 44;
   const side = (v, i) => {
     const c = t.map(q => q[i]), lo = Math.min(...c), hi = Math.max(...c);
     return clamp((v / size - (lo + hi) / 2) / ((hi - lo + 1) / 2), -1, 1);
@@ -327,7 +342,7 @@ function rowVisual(ang, bx, by, px, py, who){
   const y = typeof by === 'number' ? by : py + Math.sin(ang) * 26;
   burst(x, y, '#bfeeff', 6, 72, .42);
   burst(x, y, '#eaf7ff', 3, 48, .3);
-  if (typeof fx !== 'undefined') fx.push({x, y, t: 0, ring: 1, under: 1});
+  if (typeof fx !== 'undefined' && Array.isArray(fx)) fx.push({x, y, t: 0, ring: 1});
   for (let i = 0; i < 4; i++){
     puff(x + (Math.random() - .5) * 8, y, (Math.random() - .5) * 26 - Math.cos(ang) * 18,
       -8 - Math.random() * 14, '#dff2fb', 1.3, .35 + Math.random() * .2);
@@ -339,11 +354,12 @@ function hostRow(d){
   if (!isHost() || !d) return;
   const id = d.from != null ? d.from : d.id;
   const t = performance.now();
-  if (t - (strokeSeen.get(id) || 0) < 220) return;
+  if (t - (strokeSeen.get(id) || 0) < 200) return;
   const q = (typeof pById === 'function' && pById(id)) || null;
-  if (!q || q.dead || q.eaten || !onRaft(q)) return;
+  if (!q || q.dead || q.eaten) return;
   const ang = typeof d.ang === 'number' && isFinite(d.ang) ? d.ang : 0;
-  const w = oarWater(q, ang);
+  if (!peerOnRaft(q)) return;
+  const w = peerWater(q, ang);
   if (!w) return;
   strokeSeen.set(id, t);
   applyRow(ang, w.x, w.y);
@@ -358,14 +374,11 @@ function rowOverlay(g){
   const a = aimAngle(), fwd = Math.cos(a);
   const usable = onRaft(p) && !!oarWater(p, a);
   g.save();
-  g.save();
   g.translate(px + Math.cos(a) * (R + 13 * z), py + Math.sin(a) * (R + 13 * z));
   g.rotate(a);
   g.fillStyle = !usable ? 'rgba(150,166,178,.75)'
     : (fwd > .25 ? 'rgba(95,208,200,.9)' : (fwd < -.25 ? 'rgba(255,138,122,.9)' : 'rgba(255,215,106,.85)'));
   g.beginPath(); g.moveTo(8 * z, 0); g.lineTo(-5 * z, -5 * z); g.lineTo(-2 * z, 0); g.lineTo(-5 * z, 5 * z); g.closePath(); g.fill();
-  g.restore();
-
   g.restore();
 }
 
@@ -374,6 +387,7 @@ function registerItemMeta(d){
   if (!d.item) return;
   const L = LOOTc(); if (!L) return;
   if (L.NAME && !L.NAME[d.item]) L.NAME[d.item] = d.n;
+  if (L.TOOL && !L.TOOL[d.item]) L.TOOL[d.item] = {n: d.n, tool: d.id};
   if (typeof d.iconAt === 'function' && typeof L.register === 'function'){
     try { L.register(d.item, {name: d.n, tool: d.id, draw: (c, k, r) => d.iconAt(c, r || 14)}); } catch(e){}
   }
@@ -416,7 +430,7 @@ register({
   id: 'oar', item: 't_oar', n: 'Весло', shopName: 'Примитивное весло', mode: 'tap',
   rest: VISUAL.oar.rest, draw: VISUAL.oar.draw,
   iconAt: (c, r) => oarIcon(c, r), icon2d: c => oarIcon(c, 14),
-  desc: 'С края плота держи ЛКМ или E: восток — разгон, запад — задний ход, поперёк — плот смещает курс.',
+  desc: 'С края плота держи ЛКМ или E: восток — разгон, запад — задний ход, поперёк — меняешь курс между островами.',
   craft: {cost: {wood: 6, rope: 2}, tool: 1},
   onTap(ctx){ return rowStroke(ctx.ang); },
   overlay: rowOverlay
@@ -560,16 +574,15 @@ window.RaftTools = {
       bladeInWater: p ? !!oarWater(p, a) : null,
       boost: +oar.boost.toFixed(2),
       speed: typeof raftSpeed === 'function' ? +raftSpeed().toFixed(1) : null,
-      driftY: R ? +R.driftY().toFixed(1) : null,
+      course: R ? +R.course().toFixed(1) : null,
       sideVel: R ? +R.sideVel().toFixed(1) : null,
       reverseFloor: R ? R.floor() : null,
       travel: typeof travel === 'number' ? Math.round(travel) : null,
       tilt: typeof RPO !== 'undefined' ? +RPO.a.toFixed(3) : null,
-      stamina: Math.round(oar.stam),
       isHost: isHost(),
       recipe: !!(U && typeof U.recipeById === 'function' && U.recipeById('t_oar')),
       shopRow: box ? !!box.querySelector('[data-craft="t_oar"]') : false,
-      iconShared: !!(L && typeof L.register === 'function'),
+      isTool: !!(L && typeof L.isTool === 'function' && L.isTool('t_oar')),
       registered: Object.keys(TOOLS)
     };
   }

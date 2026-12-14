@@ -2,7 +2,7 @@
    RIF · ВВОД: переназначаемые клавиши, джойстик для тача,
    клики по миру. Все действия инструментов уходят в RaftTools:
    секция/якорь ставят плиту, киянка разбирает удержанием,
-   копьё делает выпад, весло гребёт в сторону курсора.
+   копьё делает выпад, весло гребёт в сторону курсора (ЛКМ / E).
    ============================================================ */
 'use strict';
 
@@ -187,6 +187,7 @@ cv.addEventListener('pointerdown', e => {
   const sel = INV && INV.isReady && INV.selected ? INV.selected() : null;
   const placeKey = sel && (sel.k === 'raft_kit' || sel.k === 'anchor') ? sel.k : null;
   if (placeKey){
+    mouseDown = false;
     const tx = Math.round(p.x / TS), ty = Math.round(p.y / TS), k = tx + ',' + ty;
     if (inReach(tx, ty) && !S.tiles.has(k) && isAdj(tx, ty)){
       PLR.act(ME, 'chop', Math.atan2(ty * TS - ME.y, tx * TS - ME.x));
@@ -200,11 +201,11 @@ cv.addEventListener('pointerdown', e => {
   }
 
   /* инструмент с удержанием (киянка и будущие) */
-  if (window.RaftTools && RaftTools.tryHold(ctx)) return;
+  if (window.RaftTools && RaftTools.tryHold(ctx)){ mouseDown = holdsTool(ME.id, 'hammer'); return; }
 
   const it = LOOT.itemAt(e.clientX, e.clientY, e.pointerType === 'touch' ? 46 : 34);
   if (it){
-    mouseDown = false; // клик по находке — только крюк, весло не гребёт
+    mouseDown = false;                       // клик по находке — только крюк, весло не гребёт
     if (LOOT.hookItem(it)) PLR.act(ME, 'throw', Math.atan2(it.y - ME.y, it.x - ME.x));
     else toast('Слишком далеко — подплыви ближе');
     return;
@@ -218,7 +219,7 @@ cv.addEventListener('pointerdown', e => {
       let vx = (e.clientX - a.x) / tr, vy = (e.clientY - a.y) / tr;
       const l = Math.hypot(vx, vy);
       if (l > 1){ vx /= l; vy /= l; }
-      mouseDown = false; // палец на джойстике тоже не гребёт
+      mouseDown = false;                     // палец на джойстике тоже не гребёт
       joy = {id:e.pointerId, ox:a.x, oy:a.y, r:a.r, vx, vy};
       return;
     }
@@ -227,7 +228,7 @@ cv.addEventListener('pointerdown', e => {
   /* инструмент одиночного действия: копьё — выпад, весло — гребок */
   if (window.RaftTools && RaftTools.tryTap(ctx)) return;
 
-  if (wReady() && WORLD.hit(e.clientX, e.clientY)) return;
+  if (wReady() && WORLD.hit(e.clientX, e.clientY)){ mouseDown = false; return; }
   fx.push({x:p.x, y:p.y, t:0, ring:1});
 });
 

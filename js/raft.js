@@ -7,6 +7,11 @@
      driftY — поперечный одометр (мир едет вверх/вниз).
    Поэтому raftAt/inReach/якорь/dR/цель «плот» не требуют
    никаких смещений и работают на любой дистанции.
+
+   Ход = базовый дрейф + импульс весла (RaftTools.speedBoost).
+   Назад можно, пока не упёрлись в границу уже удалённых островов.
+   Берег блокирует сдвиг мира: расчёт делается один раз за кадр
+   в tickMotion и кэшируется, raftSpeed только читает флаг.
    ============================================================ */
 (function(){
 'use strict';
@@ -28,6 +33,7 @@ window.S = S;
 
 let driftY = 0, sideV = 0, travelFloor = 0;
 let netDY = 0, netSV = 0, hasNet = false;
+let blockX = false, blockY = false;
 
 const cl = (v, a, b) => v < a ? a : v > b ? b : v;
 const trav = () => (typeof travel === 'number' && isFinite(travel)) ? travel : 0;
@@ -44,19 +50,41 @@ const raftAt = (x, y) => S.tiles.has(Math.round(x / TS) + ',' + Math.round(y / T
 const inReach = (tx, ty) => Math.hypot(ME.x - tx * TS, ME.y - ty * TS) < REACH;
 const isAdj = (tx, ty) => [[1,0],[-1,0],[0,1],[0,-1]].some(d => S.tiles.has((tx + d[0]) + ',' + (ty + d[1])));
 
+/* ---------- кэш геометрии плота ---------- */
+let tileCache = [], tileSig = '';
+function tilesArr(){
+  const sig = S.tiles.size + ':' + (S._v || 0);
+  if (sig !== tileSig){
+    tileSig = sig;
+    tileCache = [...S.tiles].map(k => k.split(',').map(Number));
+  }
+  return tileCache;
+}
+function touchTiles(){ S._v = (S._v || 0) + 1; tileSig = ''; }
+
 /* ---------- берег ----------
    Плот стоит в (0,0), а едет мир, поэтому «столкновение» — это запрет
    такого сдвига мира, при котором остров заезжает под плиты. */
 const PROBE = [-.5, 0, .5];
-/* насколько плиты залезут в острова, если прибавить mx к travel и my к driftY */
 function shorePen(mx, my){
-  if (typeof islands === 'undefined' || typeof islR !== 'function') return 0;
+  if (typeof islands === 'undefined' || !Array.isArray(islands) || typeof islR !== 'function') return 0;
+  const arr = tilesArr();
+  if (!arr.length) return 0;
+  let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+  for (const [a, b] of arr){
+    if (a < minX) minX = a; if (a > maxX) maxX = a;
+    if (b < minY) minY = b; if (b > maxY) maxY = b;
+  }
+  const x0 = (minX - .5) * TS, x1 = (maxX + .5) * TS;
+  const y0 = (minY - .5) * TS, y1 = (maxY + .5) * TS;
   let pen = 0;
   for (const isl of islands){
-    const ix = isl.x - mx, iy = isl.y - my, reach = isl.r * 1.6 + TS;
-    for (const k of S.tiles){
-      const [a, b] = k.split(',').map(Number);
-      if (Math.abs(a * TS - ix) > reach || Math.abs(b * TS - iy) > reach) continue;
+    const reach = isl.r * 1.6 + TS;
+    const ix = isl.x - mx, iy = isl.y - my;
+    if (ix + reach < x0 || ix - reach > x1 || iy + reach < y0 || iy - reach > y1) continue;
+    for (const [a, b] of arr){
+      const bx = a * TS, by = b * TS;
+      if (Math.abs(bx - ix) > reach || Math.abs(by - iy) > reach) continue;
       for (const u of PROBE) for (const v of PROBE){
         const dx = (a + u) * TS - ix, dy = ((b + v) * TS - iy) / .82;
         const d = Math.hypot(dx, dy), r = islR(isl, Math.atan2(dy, dx));
@@ -66,11 +94,9 @@ function shorePen(mx, my){
   }
   return pen;
 }
-/* можно двигаться, если не залезаем глубже (так из наложения всегда можно выйти) */
+/* двигаться можно, если не залезаем глубже: из наложения всегда можно выйти */
 const canMove = (mx, my) => shorePen(mx, my) <= shorePen(0, 0) + .01;
 
-/* Ход плота: базовый дрейф + импульс весла.
-   Назад можно, пока не упёрлись в границу уже удалённых островов. */
 function raftSpeed(){
   if (S.anchored) return 0;
   let b = 0;
@@ -82,7 +108,8 @@ function raftSpeed(){
   let v = RAFT_SPEED + b;
   if (trav() <= travelFloor + .5) v = Math.max(0, v);
   v = cl(v, -BACK_MAX, RAFT_SPEED * 2.4);
-  if (v && !canMove(v * .05, 0)) return 0; // упёрлись в берег
+  if (v > 0 && blockX) return 0;      // упёрлись носом в берег
+  if (v < 0 && blockX) return v;      // от берега отойти можно всегда
   return v;
 }
 
@@ -92,6 +119,7 @@ function pushSide(v){
 }
 function resetMotion(tr){
   driftY = 0; sideV = 0; hasNet = false; netDY = 0; netSV = 0;
+  blockX = false; blockY = false;
   travelFloor = typeof tr === 'number' && isFinite(tr) ? tr : trav();
 }
 function motion(){
@@ -105,16 +133,31 @@ function applyNet(m, hard){
   if (hard){ driftY = dy; sideV = sv; hasNet = false; }
   else { netDY = dy; netSV = sv; hasNet = true; }
 }
-/* шаг поперечного движения; возвращает сдвиг мира за кадр */
+
+/* один шаг движения за кадр; возвращает поперечный сдвиг мира.
+   Здесь же единственный расчёт берега — raftSpeed читает готовый флаг. */
 function tickMotion(dt, isHost){
   const y0 = driftY;
   if (isHost){
     travelFloor = Math.max(travelFloor, trav() - reverseBudget());
+
+    let b = 0;
+    const T = window.RaftTools;
+    if (T && typeof T.speedBoost === 'function'){
+      const v = T.speedBoost();
+      if (typeof v === 'number' && isFinite(v)) b = v;
+    }
+    const vx = S.anchored ? 0 : cl(RAFT_SPEED + b, -BACK_MAX, RAFT_SPEED * 2.4);
+    blockX = vx > 0 ? !canMove(vx * .05, 0) : false;
+
     driftY = cl(driftY + sideV * dt, -SIDE_MAX, SIDE_MAX);
     if (driftY <= -SIDE_MAX || driftY >= SIDE_MAX) sideV *= .25;
     sideV *= Math.exp(-dt / SIDE_TAU);
     if (Math.abs(sideV) < .3) sideV = 0;
-    if (driftY !== y0 && !canMove(0, driftY - y0)){ driftY = y0; sideV = 0; } // берег сбоку
+
+    const dy = driftY - y0;
+    blockY = dy !== 0 && !canMove(0, dy);
+    if (blockY){ driftY = y0; sideV = 0; }
   } else {
     driftY += sideV * dt;
     sideV *= Math.exp(-dt / SIDE_TAU);
@@ -151,7 +194,7 @@ function placeKitTile(tx, ty, from){
   if (!isAdj(tx, ty)){ if (mine){ toast('Секция должна примыкать к плоту'); sfx('no'); } return false; }
   if (mine && !inReach(tx, ty)) return false;
   if (!takeItemFrom(from, 'raft_kit', 1)){ if (mine){ toast('Нет секции плота в инвентаре'); sfx('no'); } return false; }
-  S.tiles.add(k);
+  S.tiles.add(k); touchTiles();
   sfxAt('build', null, 1, tx * TS, ty * TS, 'world', NET.on);
   splashLocal(tx * TS, ty * TS);
   burstAt(tx * TS, ty * TS, '#c18d58', 8, 80, .5);
@@ -167,7 +210,7 @@ function placeAnchorTile(tx, ty, from){
   if (!isAdj(tx, ty)){ if (mine){ toast('Якорь должен примыкать к плоту'); sfx('no'); } return false; }
   if (mine && !inReach(tx, ty)) return false;
   if (!takeItemFrom(from, 'anchor', 1)){ if (mine){ toast('Нет якоря в инвентаре'); sfx('no'); } return false; }
-  S.tiles.add(k);
+  S.tiles.add(k); touchTiles();
   if (window.RaftAnchor) RaftAnchor.addCell(k);
   sfxAt('anchorMount', null, 1, tx * TS, ty * TS, 'world', NET.on);
   splashLocal(tx * TS, ty * TS);
@@ -183,7 +226,7 @@ function breakTile(tx, ty, from){
   if (!S.tiles.has(k) || S.tiles.size <= 1){ if (mine){ toast('Последнюю плиту не разобрать'); sfx('no'); } return false; }
   const hadAnchor = !!(window.RaftAnchor && RaftAnchor.hasCell(k));
   if (hadAnchor) RaftAnchor.removeCell(k);
-  S.tiles.delete(k);
+  S.tiles.delete(k); touchTiles();
   const gains = [];
   if (hadAnchor) gains.push({k: 'anchor', n: 1});
   const n = 1 + (Math.random() * 3 | 0);
@@ -282,11 +325,57 @@ function placementOverlay(arr){
   g.restore();
 }
 
+/* кильватер: единственный признак хода у самого плота */
+function wake(arr){
+  const T = window.RaftTools;
+  const bx = (!S.anchored && T && typeof T.speedBoost === 'function') ? T.speedBoost() : 0;
+  const vy = sideV;
+  if (Math.abs(bx) < 5 && Math.abs(vy) < 6) return;
+  if (!arr.length) return;
+  let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+  for (const [x, y] of arr){
+    if (x < minX) minX = x; if (x > maxX) maxX = x;
+    if (y < minY) minY = y; if (y > maxY) maxY = y;
+  }
+  g.save();
+  g.lineCap = 'round';
+  if (Math.abs(bx) >= 5){
+    const dir = bx > 0 ? -1 : 1;
+    const xEdge = (dir > 0 ? maxX : minX) * TS + dir * TS * .5;
+    const y0 = minY * TS - TS * .35, y1 = maxY * TS + TS * .35;
+    g.globalAlpha = Math.min(.32, Math.abs(bx) / 120);
+    g.strokeStyle = '#eaf7ff'; g.lineWidth = 2.2;
+    for (let i = 0; i < 3; i++){
+      const off = dir * (5 + i * 7) + Math.sin(tm * 3.2 + i) * 1.5;
+      g.beginPath();
+      g.moveTo(xEdge + off, y0);
+      g.quadraticCurveTo(xEdge + off + dir * 4.5, (y0 + y1) / 2, xEdge + off, y1);
+      g.stroke();
+    }
+  }
+  if (Math.abs(vy) >= 6){
+    const dir = vy > 0 ? 1 : -1;
+    const yEdge = (dir > 0 ? maxY : minY) * TS + dir * TS * .5;
+    const x0 = minX * TS - TS * .4, x1 = maxX * TS + TS * .4;
+    g.globalAlpha = Math.min(.34, Math.abs(vy) / 420);
+    g.strokeStyle = '#eaf7ff'; g.lineWidth = 2.4;
+    for (let i = 0; i < 3; i++){
+      const off = dir * (5 + i * 7) + Math.sin(tm * 3.4 + i) * 1.6;
+      g.beginPath();
+      g.moveTo(x0, yEdge + off);
+      g.quadraticCurveTo((x0 + x1) / 2, yEdge + off + dir * 4.5, x1, yEdge + off);
+      g.stroke();
+    }
+  }
+  g.restore();
+}
+
 function drawRaft(){
   g.save();
   g.translate(sx(0), sy(0) + Math.sin(tm * 1.6) * 1.5);
   g.rotate(RPO.a + Math.sin(tm * 1.1) * .012);
-  const arr = [...S.tiles].map(k => k.split(',').map(Number));
+  const arr = tilesArr();
+  wake(arr);
   arr.forEach(([a, b]) => { g.fillStyle = 'rgba(0,25,45,.38)'; g.fillRect(a * TS - TS / 2 + 4, b * TS - TS / 2 + 7, TS, TS); });
   arr.forEach(([a, b]) => tileDraw(a, b));
   if (window.RaftAnchor && RaftAnchor.drawOnRaft) RaftAnchor.drawOnRaft(g);
@@ -335,7 +424,9 @@ window.Raft = {
   placeKit: placeKitTile, placeAnchor: placeAnchorTile, breakTile,
   action: tileAction, hoverTile,
   draw: drawRaft, drawGuide,
-  driftY: () => driftY, sideVel: () => sideV, floor: () => travelFloor,
+  course: () => driftY, driftY: () => driftY, sideVel: () => sideV, floor: () => travelFloor,
+  blocked: () => ({x: blockX, y: blockY}),
+  tiles: tilesArr, touch: touchTiles,
   pushSide, resetMotion, motion, applyNet, tickMotion
 };
 })();
