@@ -6,8 +6,15 @@
    ============================================================ */
 'use strict';
 
-let AC=null,MG,NB,BB,mvG,muted=false,gamePaused=false,lastS={};
+let AC=null,MG,NB,BB,mvG,seaBus=null,windBus=null,muted=false,gamePaused=false,lastS={};
+let seaGain=1.0,windGain=1.0;
 try{muted=localStorage.getItem('raft_mute')==='1'}catch(e){}
+try{
+ const sv=parseFloat(localStorage.getItem('raft_seavol'));
+ if(!isNaN(sv))seaGain=clamp(sv,0,1.5);
+ const wv=parseFloat(localStorage.getItem('raft_windvol'));
+ if(!isNaN(wv))windGain=clamp(wv,0,1.5);
+}catch(e){}
 let callMode='file';
 try{const cm=localStorage.getItem('raft_callmode');if(cm==='synth'||cm==='file')callMode=cm}catch(e){}
 
@@ -15,8 +22,10 @@ const muBtn=document.getElementById('mu'),muteSw=document.getElementById('muteSw
       volEl=document.getElementById('vol'),volVal=document.getElementById('volVal'),
       introMute=document.getElementById('introMute'),
       stepVolEl=document.getElementById('stepVol'),stepVolVal=document.getElementById('stepVolVal'),
+      seaVolEl=document.getElementById('seaVol'),seaVolVal=document.getElementById('seaVolVal'),
+      windVolEl=document.getElementById('windVol'),windVolVal=document.getElementById('windVolVal'),
       musicSw=document.getElementById('musicSw'),musVolEl=document.getElementById('musVol'),
-      musVolVal=document.getElementById('musVolVal'),musNowEl=document.getElementById('musNow'),callSrcSel=document.getElementById('callSrc');;
+      musVolVal=document.getElementById('musVolVal'),musNowEl=document.getElementById('musNow'),callSrcSel=document.getElementById('callSrc');
 
 if(MUS)MUS.init({onTitle:t=>{if(musNowEl)musNowEl.textContent=t}});
 if(callSrcSel){
@@ -64,7 +73,16 @@ function effectiveGain(){
  if(muted)return 0;
  return gamePaused ? volume * 0.12 : volume;
 }
-function applyGain(){if(MG&&AC)try{MG.gain.setTargetAtTime(effectiveGain(),AC.currentTime,.06)}catch(e){}}
+function applyEnvGains(){
+ if(!AC)return;
+ const t=AC.currentTime;
+ if(seaBus)try{seaBus.gain.setTargetAtTime(seaGain,t,.06)}catch(e){}
+ if(windBus)try{windBus.gain.setTargetAtTime(windGain,t,.06)}catch(e){}
+}
+function applyGain(){
+ if(MG&&AC)try{MG.gain.setTargetAtTime(effectiveGain(),AC.currentTime,.06)}catch(e){}
+ applyEnvGains();
+}
 function setGamePaused(p){
  gamePaused=!!p;
  applyGain();
@@ -94,6 +112,31 @@ function setVolume(v){volume=clamp(v,0,1);volEl.value=Math.round(volume*100);
 function setStepGain(v){stepGain=clamp(v,0,1.5);stepVolEl.value=Math.round(stepGain*100);
  stepVolVal.textContent=Math.round(stepGain*100)+'%';
  try{localStorage.setItem('raft_stepvol',String(stepGain))}catch(e){}}
+function setSeaGain(v){
+ seaGain=clamp(v,0,1.5);
+ if(seaVolEl)seaVolEl.value=Math.round(seaGain*100);
+ if(seaVolVal)seaVolVal.textContent=Math.round(seaGain*100)+'%';
+ try{localStorage.setItem('raft_seavol',String(seaGain))}catch(e){}
+ applyEnvGains();
+}
+function setWindGain(v){
+ windGain=clamp(v,0,1.5);
+ if(windVolEl)windVolEl.value=Math.round(windGain*100);
+ if(windVolVal)windVolVal.textContent=Math.round(windGain*100)+'%';
+ try{localStorage.setItem('raft_windvol',String(windGain))}catch(e){}
+ applyEnvGains();
+}
+
+if(seaVolEl){
+ seaVolEl.value=Math.round(seaGain*100);
+ if(seaVolVal)seaVolVal.textContent=Math.round(seaGain*100)+'%';
+ seaVolEl.oninput=()=>{initAudio();setSeaGain(parseInt(seaVolEl.value,10)/100);if(muted&&volume>0)setMute(false)};
+}
+if(windVolEl){
+ windVolEl.value=Math.round(windGain*100);
+ if(windVolVal)windVolVal.textContent=Math.round(windGain*100)+'%';
+ windVolEl.oninput=()=>{initAudio();setWindGain(parseInt(windVolEl.value,10)/100);if(muted&&volume>0)setMute(false)};
+}
 
 muBtn.onclick=()=>{initAudio();setMute(!muted)};
 introMute.onclick=()=>{initAudio();setMute(!muted)};
@@ -140,24 +183,26 @@ function burst(t0,dur,fq,qq,vol,type,f2,dest){
   const q=AC.createGain();q.gain.setValueAtTime(vol,t0);q.gain.exponentialRampToValueAtTime(.0001,t0+dur);
   s.connect(f);f.connect(q);q.connect(dest||MG);s.start(t0,Math.random()*2);s.stop(t0+dur+.05);
  }catch(e){}}
-function layer(buf,type,fq,q,base,hz,depth){
+function layer(buf,type,fq,q,base,hz,depth,dest){
  const s=AC.createBufferSource();s.buffer=buf;s.loop=true;
  const f=AC.createBiquadFilter();f.type=type;f.frequency.value=fq;f.Q.value=q;
  const gn=AC.createGain();gn.gain.value=base;
  const o=AC.createOscillator(),od=AC.createGain();
  o.frequency.value=hz;od.gain.value=depth;o.connect(od);od.connect(gn.gain);
- s.connect(f);f.connect(gn);gn.connect(MG);s.start();o.start()}
+ s.connect(f);f.connect(gn);gn.connect(dest||MG);s.start();o.start()}
 function initAudio(){
  if(AC){if(AC.state==='suspended')AC.resume();return}
  try{AC=new(window.AudioContext||window.webkitAudioContext)()}catch(e){return}
  MG=AC.createGain();MG.gain.value=effectiveGain();MG.connect(AC.destination);
+ seaBus=AC.createGain();seaBus.gain.value=seaGain;seaBus.connect(MG);
+ windBus=AC.createGain();windBus.gain.value=windGain;windBus.connect(MG);
  NB=noise(false);BB=noise(true);
- layer(BB,'lowpass',520,.5,.13,.11,.075);
- layer(BB,'lowpass',260,.5,.1,.07,.06);
- layer(NB,'bandpass',1500,.6,.01,.17,.008);
+ layer(BB,'lowpass',520,.5,.13,.11,.075,windBus);
+ layer(BB,'lowpass',260,.5,.1,.07,.06,windBus);
+ layer(NB,'bandpass',1500,.6,.01,.17,.008,seaBus);
  const ms=AC.createBufferSource();ms.buffer=NB;ms.loop=true;
  const mf=AC.createBiquadFilter();mf.type='bandpass';mf.frequency.value=800;mf.Q.value=.7;
- mvG=AC.createGain();mvG.gain.value=0;ms.connect(mf);mf.connect(mvG);mvG.connect(MG);ms.start();
+ mvG=AC.createGain();mvG.gain.value=0;ms.connect(mf);mf.connect(mvG);mvG.connect(seaBus);ms.start();
  loadCallBuf()}
 ['pointerdown','pointerup','click','touchstart','wheel'].forEach(n=>
  addEventListener(n,()=>{initAudio();if(!gamePaused&&MUS)MUS.start()},{passive:true}));

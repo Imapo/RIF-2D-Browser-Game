@@ -249,11 +249,11 @@
   const poisonByPlayer = new Map(); // playerId -> { left, next }
 
   ES.registerType('scorpion', {
-    hp: 90,
+    hp: 95,
     radius: 15,
-    detectRange: 165,
-    loseRange: 280,
-    stingRange: 46,
+    detectRange: 215,
+    loseRange: 320,
+    stingRange: 52,
     animate: animateScorpion,
     draw: drawScorpion,
     populate(isl, spawnMob, h) {
@@ -336,55 +336,65 @@
       const go = (speed) => stepScMovement(mob, isl, Math.cos(mob.angle), Math.sin(mob.angle), speed, dt);
 
       if (mob.state === 'idle') {
-        if (near && d <= def.detectRange) return set('chase', 5);
+        if (near && d <= def.detectRange) {
+          c.hits = 0;
+          return set('chase', 6);
+        }
         if (mob.stateTimer <= 0) {
-          const spot = pickScSpot(isl, rand(-Math.PI, Math.PI), rand(0.2, 0.65));
+          const spot = pickScSpot(isl, rand(-Math.PI, Math.PI), rand(0.2, 0.7));
           if (spot) {
             mob.targetLx = spot.lx;
             mob.targetLy = spot.ly;
           }
-          set('patrol', rand(2, 4));
+          set('patrol', rand(1.6, 3.2));
         }
       } else if (mob.state === 'patrol') {
-        if (near && d <= def.detectRange) return set('chase', 5);
-        face(Math.atan2(ip.y + mob.targetLy - mob.y, ip.x + mob.targetLx - mob.x), 3);
-        if (!go(28) || mob.stateTimer <= 0 || dist(mob.lx, mob.ly, mob.targetLx, mob.targetLy) < 8) {
-          set('idle', rand(2, 5));
+        if (near && d <= def.detectRange) {
+          c.hits = 0;
+          return set('chase', 6);
+        }
+        face(Math.atan2(ip.y + mob.targetLy - mob.y, ip.x + mob.targetLx - mob.x), 4.5);
+        if (!go(38) || mob.stateTimer <= 0 || dist(mob.lx, mob.ly, mob.targetLx, mob.targetLy) < 8) {
+          set('idle', rand(1.2, 2.6));
         }
       } else if (mob.state === 'chase') {
-        if (!near) return set('idle', 1);
-        face(toPlayer, 4);
-        if (d <= def.stingRange - 6) {
+        if (!near) return set('idle', 0.8);
+        // Быстрее доворачивает на цель; если цель чуть дальше stingRange, но в пределах выпада — поддавливает
+        face(toPlayer, 7.5);
+        if (d <= def.stingRange) {
           if (mob.attackCd > 0) return;
           c.aim = toPlayer;
-          if ((c.hits || 0) < 2) set('grab', 0.3);
-          else set('windup', 0.55);
+          if ((c.hits || 0) < 1) set('grab', 0.24);
+          else set('windup', 0.36);
           return;
         }
-        go(60);
+        go(d < def.stingRange + 42 ? 96 : 84);
       } else if (mob.state === 'grab') {
+        face(toPlayer, 6);
         if (mob.stateTimer <= 0) {
           c.hits = (c.hits || 0) + 1;
-          mob.attackCd = 0.8;
-          if (target && d <= def.stingRange) {
-            ES.hurtPlayer(Math.round(rand(6, 10)), mob.x, mob.y, '🦂 Скорпион схватил клешнёй!', target);
+          mob.attackCd = 0.45;
+          if (target && d <= def.stingRange + 6) {
+            ES.hurtPlayer(Math.round(rand(8, 12)), mob.x, mob.y, '🦂 Скорпион схватил клешнёй!', target);
           }
-          set('chase', 5);
+          set('chase', 6);
         }
       } else if (mob.state === 'windup') {
-        face(c.aim || toPlayer, 8);
+        face(c.aim || toPlayer, 10);
         if (mob.stateTimer <= 0) set('sting', 0.22);
       } else if (mob.state === 'sting') {
-        if (mob.stateTimer <= 0.11 && mob.attackCd <= 0) {
-          mob.attackCd = 1.2;
+        // Небольшой рывок вперёд во время удара жалом
+        if (mob.stateTimer > 0.08) go(115);
+        if (mob.stateTimer <= 0.12 && mob.attackCd <= 0) {
+          mob.attackCd = 0.8;
           c.hits = 0;
-          if (target && d <= def.stingRange + 4 && Math.abs(normAngle(toPlayer - (c.aim || toPlayer))) < 0.8) {
-            ES.hurtPlayer(14, mob.x, mob.y, '🦂 Укол жалом! Вы отравлены.', target);
+          if (target && d <= def.stingRange + 14 && Math.abs(normAngle(toPlayer - (c.aim || toPlayer))) < 1.05) {
+            ES.hurtPlayer(16, mob.x, mob.y, '🦂 Укол жалом! Вы отравлены.', target);
             const pid = target.id != null ? target.id : 'me';
             poisonByPlayer.set(pid, { left: 5, next: 1 });
           }
         }
-        if (mob.stateTimer <= 0) set('chase', 5);
+        if (mob.stateTimer <= 0) set('chase', 6);
       }
     },
     onDeath(mob, attacker) {
