@@ -802,7 +802,12 @@ function applyHurtToTarget(targetPlayer, dmg, fromX, fromY, msg) {
   }
   if (typeof shake === 'number') shake = Math.max(shake, 6);
   if (typeof burstAt === 'function') burstAt(targetPlayer.x, targetPlayer.y, '#c93b2b', 8, 85, 0.45);
-  if (typeof sfx === 'function') { try { sfx('nibble'); } catch (_) {} }
+  const me = getMe();
+  if (me && targetPlayer === me && typeof playHurtShout === 'function') {
+    try { playHurtShout(); } catch (_) {}
+  } else if (typeof sfx === 'function') {
+    try { sfx('nibble'); } catch (_) {}
+  }
   if (typeof fx !== 'undefined' && Array.isArray(fx)) {
     fx.push({ x: targetPlayer.x, y: targetPlayer.y - 16, t: 0, txt: `-${dmg} HP` });
   }

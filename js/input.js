@@ -1,8 +1,9 @@
 /* ============================================================
    RIF · ВВОД: переназначаемые клавиши, джойстик для тача,
-   клики по миру. Все действия инструментов уходят в RaftTools:
-   секция/якорь ставят плиту, киянка разбирает удержанием,
-   копьё делает выпад, весло гребёт в сторону курсора.
+   клики по миру. Действия инструментов уходят в RaftTools.
+   Клетки плота считаются обратным трансформом палубы, поэтому
+   при крене подсветка и установка попадают именно туда, куда
+   смотрит курсор.
    ============================================================ */
 'use strict';
 
@@ -83,6 +84,14 @@ if (_bindResetEl) _bindResetEl.onclick = () => {
   saveBinds(); capture = null; renderBinds();
   if (typeof toast === 'function') toast('Управление сброшено');
 };
+
+/* экран → мир: у палубы своё обратное преобразование */
+function pickWorld(px, py){
+  const R = window.Raft;
+  if (R && typeof R.deckInv === 'function' && typeof R.nearDeck === 'function' && R.nearDeck(px, py, TS * 1.5))
+    return R.deckInv(px, py);
+  return s2w(px, py);
+}
 
 function isSettingsOpen(){
   const m = (typeof modal !== 'undefined' && modal) ? modal : document.getElementById('modal');
@@ -179,14 +188,15 @@ cv.addEventListener('pointerdown', e => {
   if (tear){ cancelTear(); return; }
   cv.setPointerCapture(e.pointerId);
   mouseDown = true; mouse.x = e.clientX; mouse.y = e.clientY; mouse.has = true;
-  const p = s2w(e.clientX, e.clientY);
+  const p = pickWorld(e.clientX, e.clientY);
   const ctx = {x:e.clientX, y:e.clientY, wx:p.x, wy:p.y,
                ang:Math.atan2(p.y - ME.y, p.x - ME.x), touch:e.pointerType === 'touch'};
 
-  /* предмет в руках: секция или якорь ставятся кликом по свободной клетке */
+  /* секция или якорь ставятся кликом по свободной клетке палубы */
   const sel = INV && INV.isReady && INV.selected ? INV.selected() : null;
   const placeKey = sel && (sel.k === 'raft_kit' || sel.k === 'anchor') ? sel.k : null;
   if (placeKey){
+    mouseDown = false;
     const tx = Math.round(p.x / TS), ty = Math.round(p.y / TS), k = tx + ',' + ty;
     if (inReach(tx, ty) && !S.tiles.has(k) && isAdj(tx, ty)){
       PLR.act(ME, 'chop', Math.atan2(ty * TS - ME.y, tx * TS - ME.x));
@@ -200,11 +210,11 @@ cv.addEventListener('pointerdown', e => {
   }
 
   /* инструмент с удержанием (киянка и будущие) */
-  if (window.RaftTools && RaftTools.tryHold(ctx)) return;
+  if (window.RaftTools && RaftTools.tryHold(ctx)){ mouseDown = holdsTool(ME.id, 'hammer'); return; }
 
   const it = LOOT.itemAt(e.clientX, e.clientY, e.pointerType === 'touch' ? 46 : 34);
   if (it){
-    mouseDown = false; // клик по находке — только крюк, весло не гребёт
+    mouseDown = false;
     if (LOOT.hookItem(it)) PLR.act(ME, 'throw', Math.atan2(it.y - ME.y, it.x - ME.x));
     else toast('Слишком далеко — подплыви ближе');
     return;
@@ -218,7 +228,7 @@ cv.addEventListener('pointerdown', e => {
       let vx = (e.clientX - a.x) / tr, vy = (e.clientY - a.y) / tr;
       const l = Math.hypot(vx, vy);
       if (l > 1){ vx /= l; vy /= l; }
-      mouseDown = false; // палец на джойстике тоже не гребёт
+      mouseDown = false;
       joy = {id:e.pointerId, ox:a.x, oy:a.y, r:a.r, vx, vy};
       return;
     }
@@ -227,14 +237,15 @@ cv.addEventListener('pointerdown', e => {
   /* инструмент одиночного действия: копьё — выпад, весло — гребок */
   if (window.RaftTools && RaftTools.tryTap(ctx)) return;
 
-  if (wReady() && WORLD.hit(e.clientX, e.clientY)) return;
-  fx.push({x:p.x, y:p.y, t:0, ring:1});
+  if (wReady() && WORLD.hit(e.clientX, e.clientY)){ mouseDown = false; return; }
+  const w = s2w(e.clientX, e.clientY);
+  fx.push({x:w.x, y:w.y, t:0, ring:1});
 });
 
 cv.addEventListener('pointermove', e => {
   mouse.x = e.clientX; mouse.y = e.clientY; mouse.has = true;
   if (hold){
-    const w = s2w(e.clientX, e.clientY);
+    const w = pickWorld(e.clientX, e.clientY);
     if (Math.round(w.x / TS) !== hold.tx || Math.round(w.y / TS) !== hold.ty) hold = null;
   }
   if (joy && e.pointerId === joy.id){

@@ -493,7 +493,7 @@ function funnyCall(){
  }
  if(typeof fx!=='undefined')fx.push({x:ME.x,y:ME.y-22,t:0,txt:'📣'})}
 
-/* ---------- панические звуки при захвате кальмаром ---------- */
+/* ---------- панические звуки при захвате кальмаром и получении урона ---------- */
 const PANIC_MAX = 0.5; // предел длины крика, с
 const panicVoices = new Map(); // id игрока -> { src, gain }: у каждого не больше одного крика
 
@@ -564,8 +564,8 @@ function stopPanicWithFade() {
   }
 }
 
-function playPanicSound() {
- if (gamePaused) return;
+function playHurtShout(opts = {}) {
+ if (gamePaused || typeof ME === 'undefined' || !ME) return;
  loadCallBuf();
  if (callBufState === 'ready' && callBuf && callBuf.duration > 0.2) {
   const clipDur = Math.min(0.1 + Math.random() * 0.1, callBuf.duration);
@@ -582,7 +582,13 @@ function playPanicSound() {
   const idx = Math.floor(Math.random() * CALL_VARIANTS.length);
   sfxMe('call', idx + 1, 1); // файла нет: синтез подзыва
  }
- if (typeof fx !== 'undefined') fx.push({ x: ME.x, y: ME.y - 22, t: 0, txt: '😱' });
+ if (opts.emoji && typeof fx !== 'undefined' && Array.isArray(fx)) {
+  fx.push({ x: ME.x, y: ME.y - 22, t: 0, txt: opts.emoji });
+ }
+}
+
+function playPanicSound() {
+ playHurtShout({ emoji: '😱' });
 }
 
 function triggerPanicBite() {
