@@ -1,9 +1,7 @@
 /* ============================================================
-   RIF · ВВОД: переназначаемые клавиши, джойстик для тача,
-   клики по миру. Действия инструментов уходят в RaftTools.
-   Клетки плота считаются обратным трансформом палубы, поэтому
-   при крене подсветка и установка попадают именно туда, куда
-   смотрит курсор.
+   RIF · ВВОД: клавиши, джойстик, клики по миру.
+   Какие предметы ставят плиты — знает реестр RaftTiles,
+   какие инструменты что делают — реестр RaftTools.
    ============================================================ */
 'use strict';
 
@@ -85,12 +83,24 @@ if (_bindResetEl) _bindResetEl.onclick = () => {
   if (typeof toast === 'function') toast('Управление сброшено');
 };
 
-/* экран → мир: у палубы своё обратное преобразование */
+/* экран → мир с учётом крена палубы */
 function pickWorld(px, py){
   const R = window.Raft;
   if (R && typeof R.deckInv === 'function' && typeof R.nearDeck === 'function' && R.nearDeck(px, py, TS * 1.5))
     return R.deckInv(px, py);
   return s2w(px, py);
+}
+/* что ставит выбранный предмет: реестр плит + две исторические секции */
+function placeModeOf(sel){
+  if (!sel) return null;
+  const T = window.RaftTiles;
+  if (T && typeof T.placeableOf === 'function'){
+    const d = T.placeableOf(sel.k);
+    if (d) return d.mode;
+  }
+  if (sel.k === 'raft_kit') return 'kit';
+  if (sel.k === 'anchor') return 'anchor';
+  return null;
 }
 
 function isSettingsOpen(){
@@ -192,24 +202,22 @@ cv.addEventListener('pointerdown', e => {
   const ctx = {x:e.clientX, y:e.clientY, wx:p.x, wy:p.y,
                ang:Math.atan2(p.y - ME.y, p.x - ME.x), touch:e.pointerType === 'touch'};
 
-  /* секция или якорь ставятся кликом по свободной клетке палубы */
+  /* выбранный предмет ставит плиту — тип определяет реестр */
   const sel = INV && INV.isReady && INV.selected ? INV.selected() : null;
-  const placeKey = sel && (sel.k === 'raft_kit' || sel.k === 'anchor') ? sel.k : null;
-  if (placeKey){
+  const mode0 = placeModeOf(sel);
+  if (mode0){
     mouseDown = false;
     const tx = Math.round(p.x / TS), ty = Math.round(p.y / TS), k = tx + ',' + ty;
     if (inReach(tx, ty) && !S.tiles.has(k) && isAdj(tx, ty)){
       PLR.act(ME, 'chop', Math.atan2(ty * TS - ME.y, tx * TS - ME.x));
       sfxMe('swing', null, 1, ME.x, ME.y);
-      const m = placeKey === 'raft_kit' ? 'kit' : 'anchor';
-      if (NET.on && !NET.host) NET.send('act', {a:'tile', tx, ty, mode:m, from:ME.id});
-      else tileAction(tx, ty, m, ME.id);
+      if (NET.on && !NET.host) NET.send('act', {a:'tile', tx, ty, mode:mode0, from:ME.id});
+      else tileAction(tx, ty, mode0, ME.id);
       return;
     }
     return;
   }
 
-  /* инструмент с удержанием (киянка и будущие) */
   if (window.RaftTools && RaftTools.tryHold(ctx)){ mouseDown = holdsTool(ME.id, 'hammer'); return; }
 
   const it = LOOT.itemAt(e.clientX, e.clientY, e.pointerType === 'touch' ? 46 : 34);
@@ -234,12 +242,10 @@ cv.addEventListener('pointerdown', e => {
     }
   }
 
-  /* инструмент одиночного действия: копьё — выпад, весло — гребок */
   if (window.RaftTools && RaftTools.tryTap(ctx)) return;
-
   if (wReady() && WORLD.hit(e.clientX, e.clientY)){ mouseDown = false; return; }
   const w = s2w(e.clientX, e.clientY);
-  fx.push({x:w.x, y:w.y, t:0, ring:1});
+  fx.push({x:w.x, y:w.y, t:0, ring:1, under:true});
 });
 
 cv.addEventListener('pointermove', e => {

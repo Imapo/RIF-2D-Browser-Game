@@ -724,7 +724,6 @@ g.save();g.translate(o.x,o.y);
 if(asm<1){
 g.save();g.globalAlpha=(1-asm)*.55;g.strokeStyle='#ffd28a';g.lineWidth=2;
 g.beginPath();g.arc(0,-6,26*(1-asm)+8,0,TAU);g.stroke();g.restore()}
-drawTrail(g,p);
 g.restore();
 
 /* тело и предмет в руках — в системе палубы */
@@ -761,6 +760,6 @@ draw(g,p,{x:0,y:0,t:opt.t||0,names:false,deck:false});g.restore()}
 window.RaftPlayer={SKINS,HAIR_COLORS,CLOTH_COLORS,SLOTS,PARTS:P,HELD:H,DIVER,SPEAR_LEN,
 registerPart:(slot,id,n,o)=>{if(P[slot])add(slot,id,n,o)},registerHeld:(id,def)=>{H[id]=def},
 defaults,sanitize,pack,unpack,randomLook,create,setLook,hold,hurt,act,setGrabbed,
-isBarefoot,hasFins,diverCount,fullDiver,handWorld,spearTip,update,animate,netOut,netIn,draw,preview,
+isBarefoot,hasFins,diverCount,fullDiver,handWorld,spearTip,update,animate,netOut,netIn,draw,drawTrail,preview,
 beginDeath,startDeathRemote,tickDeath,isDead:p=>!!p.dead};
 })();

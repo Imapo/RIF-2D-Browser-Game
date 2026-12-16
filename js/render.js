@@ -336,7 +336,8 @@ g.globalAlpha=1-age/.8;g.beginPath();g.arc(sx(q.x+q.vx*age),sy(q.y+q.vy*age),q.s
 g.globalAlpha=1}
 function effectsUnder(under){
 for(const f of fx){
-if(!f.ring||!!f.under!==under)continue;
+const isUnder=f.under!==false;
+if(!f.ring||isUnder!==under)continue;
 const x=sx(f.x),y=sy(f.y);
 g.strokeStyle='rgba(255,255,255,'+(1-f.t/1.2)*.7+')';
 g.lineWidth=2;
@@ -410,6 +411,15 @@ const propQueue=[];
 for(const isl of islands)drawIslandGround(isl,propQueue);
 if(lReady()){LOOT.drawTrail(g);LOOT.drawFloating(g)}
 drawTowFoam();effectsUnder(true); // пена и круги весла — под плотом
+if(PLR&&PLR.drawTrail){
+ for(const p of allP()){
+  if(p.eaten||!p.trail||!p.trail.length)continue;
+  g.save();
+  g.translate(sx(p.x),sy(p.y));
+  PLR.drawTrail(g,p);
+  g.restore();
+ }
+}
 if(window.raft)window.raft();
 if(lReady()){LOOT.drawDeck(g);LOOT.drawHooked(g)}
 effectsUnder(false);

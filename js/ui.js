@@ -367,8 +367,8 @@ function hurtPlayer(a,kx,ky){
  ME.hp-=a;ME.vx+=kx;ME.vy+=ky;shake=Math.max(shake,9);
  spawnParts(ME.x,ME.y,'#c0392b',10,false);fx.push({x:ME.x,y:ME.y-16,t:0,txt:'−'+a});syncVitals()}
 function knockPlayer(id,kx,ky){if(id!==ME.id||ME.dead)return;ME.vx+=kx;ME.vy+=ky;shake=Math.max(shake,7)}
-function splash(x,y){sfxMe('splash',null,1,x,y);fx.push({x,y,t:0,ring:1})}
-function splashLocal(x,y){sfxAt('splash',null,1,x,y,'env',false);fx.push({x,y,t:0,ring:1})}
+function splash(x,y){sfxMe('splash',null,1,x,y);fx.push({x,y,t:0,ring:1,under:true})}
+function splashLocal(x,y){sfxAt('splash',null,1,x,y,'env',false);fx.push({x,y,t:0,ring:1,under:true})}
 function islandById(id){return islands.find(i=>i.id===id)||null}
 function restoreIslandNode(id,idx){const isl=islandById(id);
  if(isl&&isl.loot&&isl.loot[idx]){isl.loot[idx].taken=false;dirty=true}}

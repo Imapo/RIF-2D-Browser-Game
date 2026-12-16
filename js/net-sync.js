@@ -182,7 +182,7 @@ function emitStroke(side, spd) {
   const q = clamp(.45 + spd / 160, .4, 1);
   sfxMe('stroke', null, q, hx, hy);
   burstAt(hx, hy, '#bfeeff', 5, 70, .42);
-  fx.push({ x: hx, y: hy, t: 0, ring: 1 });
+  fx.push({ x: hx, y: hy, t: 0, ring: 1, under: true });
 }
 
 const env = {

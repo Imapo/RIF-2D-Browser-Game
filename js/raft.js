@@ -1,15 +1,9 @@
 /* ============================================================
-   RIF · ПЛОТ: сетка плит, геометрия, установка секций/якорей,
-   разбор плит, наведение/подсветка и отрисовка плота.
-
-   ПЛОТ ВСЕГДА стоит в (0,0). Движение мира:
-     travel — продольный одометр, driftY — поперечный.
-
-   ПАЛУБА — единый трансформ (крен + качка) с опорой в центре плит.
-   Всё, что стоит на плоту, рисуется через Raft.applyDeck(g),
-   поэтому доски и стоящие на них не расходятся. Крен ограничен
-   малой амплитудой: характер качки дают свет, вода у борта и след,
-   а не поворот, отрывающий игрока от досок.
+   RIF · ПЛОТ: сетка плит, геометрия, ход и палубный трансформ.
+   Типы плит, их функции, разбор и подсветка живут в raft_tiles.js
+   и по одному файлу на тип в js/tiles/.
+   Плот ВСЕГДА стоит в (0,0): travel — вдоль, driftY — поперёк.
+   Ход = (базовый дрейф + импульс весла) × множитель плит.
    ============================================================ */
 (function(){
 'use strict';
@@ -24,9 +18,11 @@ const SIDE_MAX  = 1500;
 const SIDE_VMAX = 150;
 const SIDE_TAU  = 1.6;
 
-const ROLL_MAX  = 0.021;   // предел крена палубы, рад (~1.2°)
-const ROLL_VMAX = 0.075;   // предел скорости крена
-const BOB_AMP   = 1.5;     // вертикальная качка, px
+const ROLL_MAX  = 0.021;
+const ROLL_VMAX = 0.075;
+const BOB_AMP   = 1.5;
+
+const DECK_SHIFT_Y = 12; // визуальный сдвиг плота вниз в пикселях, подстрой по вкусу
 
 const S = (typeof window.S === 'object' && window.S) ? window.S : {tiles: new Set(), got: 0, anchored: false};
 if (!(S.tiles instanceof Set)) S.tiles = new Set();
@@ -41,6 +37,15 @@ const cl = (v, a, b) => v < a ? a : v > b ? b : v;
 const trav = () => (typeof travel === 'number' && isFinite(travel)) ? travel : 0;
 const reverseBudget = () => (typeof viewR === 'number' && isFinite(viewR) ? viewR : 600) + 1700;
 const T = () => (typeof tm === 'number' && isFinite(tm)) ? tm : 0;
+const tiles = () => window.RaftTiles || null;
+
+/* множитель хода от плит (якорь): 1 — свободно, 0 — стоим */
+function speedFactor(){
+  const K = tiles();
+  if (!K || typeof K.speedFactor !== 'function') return 1;
+  const v = K.speedFactor();
+  return (typeof v === 'number' && isFinite(v)) ? cl(v, 0, 1) : 1;
+}
 
 function startTiles(){
   const s = new Set();
@@ -53,7 +58,7 @@ const raftAt = (x, y) => S.tiles.has(Math.round(x / TS) + ',' + Math.round(y / T
 const inReach = (tx, ty) => Math.hypot(ME.x - tx * TS, ME.y - ty * TS) < REACH;
 const isAdj = (tx, ty) => [[1,0],[-1,0],[0,1],[0,-1]].some(d => S.tiles.has((tx + d[0]) + ',' + (ty + d[1])));
 
-/* ---------- кэш геометрии и опорная точка палубы ---------- */
+/* ---------- геометрия и опора палубы ---------- */
 let tileCache = [], tileSig = '', pivot = {x: 0, y: 0};
 let bounds = {x0: -TS, x1: TS, y0: -TS, y1: TS};
 function tilesArr(){
@@ -79,7 +84,7 @@ function tilesArr(){
 }
 function touchTiles(){ S._v = (S._v || 0) + 1; tileSig = ''; }
 
-/* ---------- крен и качка: один источник правды ---------- */
+/* ---------- крен и качка ---------- */
 function attitude(){
   const rpo = (typeof RPO !== 'undefined' && RPO) ? RPO : null;
   if (rpo){
@@ -90,45 +95,34 @@ function attitude(){
   const swell = Math.sin(t * 1.1) * .006 + Math.sin(t * .43 + 1.7) * .004;
   return {
     rot: cl((rpo ? rpo.a : 0) + swell, -ROLL_MAX, ROLL_MAX),
-    bob: Math.sin(t * 1.6) * BOB_AMP
+    bob: Math.sin(t * 1.6) * BOB_AMP + DECK_SHIFT_Y
   };
 }
 function nudgeRoll(v){
   if (!isFinite(v) || S.anchored) return;
   const rpo = (typeof RPO !== 'undefined' && RPO) ? RPO : null;
-  if (!rpo) return;
-  rpo.va = cl((rpo.va || 0) + v, -ROLL_VMAX, ROLL_VMAX);
+  if (rpo) rpo.va = cl((rpo.va || 0) + v, -ROLL_VMAX, ROLL_VMAX);
 }
-function deckAngle(){ return attitude().rot; }
-
-/* экранный трансформ палубы: последующая рисовка в sx/sy попадает на доски */
 function applyDeck(g){
   tilesArr();
   const a = attitude();
   const px = sx(pivot.x), py = sy(pivot.y) + a.bob;
-  g.translate(px, py);
-  g.rotate(a.rot);
-  g.translate(-px, -py);
+  g.translate(px, py); g.rotate(a.rot); g.translate(-px, -py);
 }
-/* мир (плоская система плота) → экран с учётом крена */
 function deckMap(x, y){
   tilesArr();
   const a = attitude();
   const px = sx(pivot.x), py = sy(pivot.y) + a.bob;
-  const dx = x - pivot.x, dy = y - pivot.y;
-  const c = Math.cos(a.rot), s = Math.sin(a.rot);
+  const dx = x - pivot.x, dy = y - pivot.y, c = Math.cos(a.rot), s = Math.sin(a.rot);
   return {x: px + dx * c - dy * s, y: py + dx * s + dy * c};
 }
-/* экран → мир: обратное преобразование, чтобы клик совпадал с картинкой */
 function deckInv(px, py){
   tilesArr();
   const a = attitude();
   const ox = sx(pivot.x), oy = sy(pivot.y) + a.bob;
-  const dx = px - ox, dy = py - oy;
-  const c = Math.cos(-a.rot), s = Math.sin(-a.rot);
+  const dx = px - ox, dy = py - oy, c = Math.cos(-a.rot), s = Math.sin(-a.rot);
   return {x: pivot.x + dx * c - dy * s, y: pivot.y + dx * s + dy * c};
 }
-/* точка экрана попадает в область палубы (для решения, чей это клик) */
 function nearDeck(px, py, pad){
   const w = deckInv(px, py), m = pad == null ? TS : pad;
   return w.x > bounds.x0 - m && w.x < bounds.x1 + m && w.y > bounds.y0 - m && w.y < bounds.y1 + m;
@@ -140,15 +134,13 @@ function shorePen(mx, my){
   if (typeof islands === 'undefined' || !Array.isArray(islands) || typeof islR !== 'function') return 0;
   const arr = tilesArr();
   if (!arr.length) return 0;
-  const x0 = bounds.x0, x1 = bounds.x1, y0 = bounds.y0, y1 = bounds.y1;
   let pen = 0;
   for (const isl of islands){
     const reach = isl.r * 1.6 + TS;
     const ix = isl.x - mx, iy = isl.y - my;
-    if (ix + reach < x0 || ix - reach > x1 || iy + reach < y0 || iy - reach > y1) continue;
+    if (ix + reach < bounds.x0 || ix - reach > bounds.x1 || iy + reach < bounds.y0 || iy - reach > bounds.y1) continue;
     for (const [a, b] of arr){
-      const bx = a * TS, by = b * TS;
-      if (Math.abs(bx - ix) > reach || Math.abs(by - iy) > reach) continue;
+      if (Math.abs(a * TS - ix) > reach || Math.abs(b * TS - iy) > reach) continue;
       for (const u of PROBE) for (const v of PROBE){
         const dx = (a + u) * TS - ix, dy = ((b + v) * TS - iy) / .82;
         const d = Math.hypot(dx, dy), r = islR(isl, Math.atan2(dy, dx));
@@ -161,7 +153,8 @@ function shorePen(mx, my){
 const canMove = (mx, my) => shorePen(mx, my) <= shorePen(0, 0) + .01;
 
 function raftSpeed(){
-  if (S.anchored) return 0;
+  const f = speedFactor();
+  if (f <= 0.001) return 0;
   let b = 0;
   const Tt = window.RaftTools;
   if (Tt && typeof Tt.speedBoost === 'function'){
@@ -172,11 +165,10 @@ function raftSpeed(){
   if (trav() <= travelFloor + .5) v = Math.max(0, v);
   v = cl(v, -BACK_MAX, RAFT_SPEED * 2.4);
   if (v > 0 && blockX) return 0;
-  return v;
+  return v * f;
 }
-
 function pushSide(v){
-  if (S.anchored || !isFinite(v)) return;
+  if (!isFinite(v)) return;
   sideV = cl(sideV + v, -SIDE_VMAX, SIDE_VMAX);
 }
 function resetMotion(tr){
@@ -185,9 +177,7 @@ function resetMotion(tr){
   travelFloor = typeof tr === 'number' && isFinite(tr) ? tr : trav();
   if (typeof RPO !== 'undefined' && RPO){ RPO.a = 0; RPO.va = 0; }
 }
-function motion(){
-  return {dy: +driftY.toFixed(1), sv: +sideV.toFixed(1), tf: Math.round(travelFloor)};
-}
+function motion(){ return {dy: +driftY.toFixed(1), sv: +sideV.toFixed(1), tf: Math.round(travelFloor)}; }
 function applyNet(m, hard){
   if (!m) return;
   if (typeof m.tf === 'number' && isFinite(m.tf)) travelFloor = Math.max(travelFloor, m.tf);
@@ -197,7 +187,7 @@ function applyNet(m, hard){
   else { netDY = dy; netSV = sv; hasNet = true; }
 }
 function tickMotion(dt, isHost){
-  const y0 = driftY;
+  const y0 = driftY, f = speedFactor();
   if (isHost){
     travelFloor = Math.max(travelFloor, trav() - reverseBudget());
     let b = 0;
@@ -206,19 +196,17 @@ function tickMotion(dt, isHost){
       const v = Tt.speedBoost();
       if (typeof v === 'number' && isFinite(v)) b = v;
     }
-    const vx = S.anchored ? 0 : cl(RAFT_SPEED + b, -BACK_MAX, RAFT_SPEED * 2.4);
+    const vx = f <= 0.001 ? 0 : cl(RAFT_SPEED + b, -BACK_MAX, RAFT_SPEED * 2.4) * f;
     blockX = vx > 0 ? !canMove(vx * .05, 0) : false;
-
-    driftY = cl(driftY + sideV * dt, -SIDE_MAX, SIDE_MAX);
+    driftY = cl(driftY + sideV * f * dt, -SIDE_MAX, SIDE_MAX);
     if (driftY <= -SIDE_MAX || driftY >= SIDE_MAX) sideV *= .25;
     sideV *= Math.exp(-dt / SIDE_TAU);
     if (Math.abs(sideV) < .3) sideV = 0;
-
     const dy = driftY - y0;
     blockY = dy !== 0 && !canMove(0, dy);
     if (blockY){ driftY = y0; sideV = 0; }
   } else {
-    driftY += sideV * dt;
+    driftY += sideV * f * dt;
     sideV *= Math.exp(-dt / SIDE_TAU);
     if (hasNet){
       const k = Math.min(1, dt * 4);
@@ -230,108 +218,72 @@ function tickMotion(dt, isHost){
   return driftY - y0;
 }
 
-function takeItemFrom(from, k, n){
-  if (from === ME.id){
-    if (INV.countAll(k) < n) return false;
-    INV.takeAll(k, n); INV.refresh(); return true;
-  }
-  const rec = recOf(from);
-  let need = n;
-  for (const arr of [rec.belt, rec.grid]){
-    for (let i = 0; i < arr.length && need > 0; i++){
-      const s = arr[i];
-      if (s && s.k === k && !s.w){ const t = Math.min(s.n, need); s.n -= t; need -= t; if (s.n <= 0) arr[i] = null; }
-    }
-  }
-  dirty = true;
-  return need === 0;
-}
-
-function placeKitTile(tx, ty, from){
-  const k = tx + ',' + ty, mine = from === ME.id;
-  if (Math.abs(tx) > 30 || Math.abs(ty) > 30 || S.tiles.has(k)) return false;
-  if (!isAdj(tx, ty)){ if (mine){ toast('Секция должна примыкать к плоту'); sfx('no'); } return false; }
-  if (mine && !inReach(tx, ty)) return false;
-  if (!takeItemFrom(from, 'raft_kit', 1)){ if (mine){ toast('Нет секции плота в инвентаре'); sfx('no'); } return false; }
-  S.tiles.add(k); touchTiles();
-  sfxAt('build', null, 1, tx * TS, ty * TS, 'world', NET.on);
-  splashLocal(tx * TS, ty * TS);
-  burstAt(tx * TS, ty * TS, '#c18d58', 8, 80, .5);
-  if (canNoise()) WORLD.noise(tx * TS, ty * TS, .22);
-  if (mine) toast('🪵 Секция установлена');
-  dirty = true; ui();
-  return true;
-}
-
-function placeAnchorTile(tx, ty, from){
-  const k = tx + ',' + ty, mine = from === ME.id;
-  if (Math.abs(tx) > 30 || Math.abs(ty) > 30 || S.tiles.has(k)) return false;
-  if (!isAdj(tx, ty)){ if (mine){ toast('Якорь должен примыкать к плоту'); sfx('no'); } return false; }
-  if (mine && !inReach(tx, ty)) return false;
-  if (!takeItemFrom(from, 'anchor', 1)){ if (mine){ toast('Нет якоря в инвентаре'); sfx('no'); } return false; }
-  S.tiles.add(k); touchTiles();
-  if (window.RaftAnchor) RaftAnchor.addCell(k);
-  sfxAt('anchorMount', null, 1, tx * TS, ty * TS, 'world', NET.on);
-  splashLocal(tx * TS, ty * TS);
-  burstAt(tx * TS, ty * TS, '#c9b79a', 10, 70, .45);
-  if (canNoise()) WORLD.noise(tx * TS, ty * TS, .22);
-  if (mine) toast('⚓ Якорь установлен — опускай кнопкой ▼');
-  dirty = true; ui();
-  return true;
-}
-
+/* ---------- разбор плиты ---------- */
 function breakTile(tx, ty, from){
   const k = tx + ',' + ty, mine = from === ME.id, p = pById(from) || ME;
-  if (!S.tiles.has(k) || S.tiles.size <= 1){ if (mine){ toast('Последнюю плиту не разобрать'); sfx('no'); } return false; }
-  const hadAnchor = !!(window.RaftAnchor && RaftAnchor.hasCell(k));
-  if (hadAnchor) RaftAnchor.removeCell(k);
+  if (!S.tiles.has(k) || S.tiles.size <= 1){
+    if (mine){ toast('Последнюю плиту не разобрать'); sfx('no'); }
+    return false;
+  }
+  const K = tiles();
+  if (K && !K.canBreak(k)){
+    if (mine){ toast(K.breakMsg(k)); sfx('no'); }
+    return false;
+  }
+  const back = K ? K.refundOf(k) : [];
+  if (K) K.removeCell(k);
   S.tiles.delete(k); touchTiles();
-  const gains = [];
-  if (hadAnchor) gains.push({k: 'anchor', n: 1});
+
+  const gains = back.slice();
   const n = 1 + (Math.random() * 3 | 0);
   gains.push({k: 'wood', n});
   const left = placePlayer(from, gains);
   const gotWood = n - left.filter(l => l.k === 'wood').reduce((s, l) => s + l.n, 0);
   if (left.length && lReady()) for (const l of left) LOOT.dropNearPlayer(l, p);
+
   sfxAt('break', null, 1, tx * TS, ty * TS, 'world', NET.on);
   burstAt(tx * TS, ty * TS, '#c18d58', 18, 140, .7);
   burstAt(tx * TS, ty * TS, '#7a4c25', 10, 95, .55);
   shake = Math.max(shake, 6);
-  if (mine) toast('🔨 Разобрано: +' + gotWood + ' досок' + (hadAnchor ? ' · якорь возвращён' : '') + (left.length ? ' · часть рядом' : ''));
+  const extra = back.map(b => (NAME[b.k] || b.k));
+  if (mine) toast('🔨 Разобрано: +' + gotWood + ' досок' +
+    (extra.length ? ' · ' + extra.join(', ') : '') + (left.length ? ' · часть рядом' : ''));
   dirty = true; ui();
   return true;
 }
 
+/* установка — целиком в реестре плит */
+function placeTile(tx, ty, mode, from){
+  const K = tiles();
+  return K ? !!K.action(tx, ty, mode, from) : false;
+}
+function placeKitTile(tx, ty, from){ return placeTile(tx, ty, 'kit', from); }
+function placeAnchorTile(tx, ty, from){ return placeTile(tx, ty, 'anchor', from); }
+
 function tileAction(tx, ty, m, from){
   if (m === 'del') return breakTile(tx, ty, from);
-  if (m === 'kit') return placeKitTile(tx, ty, from);
-  if (m === 'anchor') return !!(window.RaftAnchor && RaftAnchor.tileAction('anchor', tx, ty, from));
-  if (m === 'aup' || m === 'adown') return !!(window.RaftAnchor && RaftAnchor.tileAction(m, tx, ty, from));
-  return false;
+  return placeTile(tx, ty, m, from);
 }
 
 function selItem(){
   return (INV && typeof INV.isReady === 'function' && INV.isReady() && INV.selected) ? INV.selected() : null;
 }
-
 function hoverTile(){
   if (!mouse.has) return null;
-  const sel = selItem();
-  const pk = sel && (sel.k === 'raft_kit' || sel.k === 'anchor') ? sel.k : null;
-  const w = deckInv(mouse.x, mouse.y);
-  const tx = Math.round(w.x / TS), ty = Math.round(w.y / TS), k = tx + ',' + ty;
-  if (!inReach(tx, ty)) return null;
-  if (pk){
-    if (S.tiles.has(k) || !isAdj(tx, ty)) return null;
-    return {tx, ty, k, ex: false, place: pk, ok: true};
-  }
+  const K = tiles();
+  const own = K ? K.hover() : null;
+  if (own) return own;
   if (holdsTool(ME.id, 'hammer') && !tear && !ME.eaten && !ME.dead){
+    const w = deckInv(mouse.x, mouse.y);
+    const tx = Math.round(w.x / TS), ty = Math.round(w.y / TS), k = tx + ',' + ty;
+    if (!inReach(tx, ty)) return null;
     if (!S.tiles.has(k) || S.tiles.size <= 1) return null;
     return {tx, ty, k, ex: true, ok: true};
   }
   return null;
 }
 
+/* ---------- отрисовка ---------- */
 function tileDraw(tx, ty, lightPhase){
   const x = tx * TS - TS / 2, y = ty * TS - TS / 2, ph = TS / 4;
   for (let i = 0; i < 4; i++){
@@ -341,7 +293,6 @@ function tileDraw(tx, ty, lightPhase){
     g.fillStyle = 'rgba(255,220,170,.14)'; g.fillRect(x, y + i * ph, TS, 1.5);
     g.fillStyle = 'rgba(30,15,5,.55)'; g.fillRect(x, y + i * ph + ph - 1.3, TS, 1.3);
   }
-  /* бегущий блик: качка читается по свету, а не по отрыву досок */
   const band = Math.sin((tx * TS + ty * TS) * .012 - lightPhase);
   if (band > .25){
     g.fillStyle = 'rgba(255,236,196,' + ((band - .25) * .16).toFixed(3) + ')';
@@ -357,38 +308,58 @@ function tileDraw(tx, ty, lightPhase){
 }
 
 function placementOverlay(arr){
+  const K = tiles();
+  if (K && K.overlay(g, arr)) return;
+  if (!(holdsTool(ME.id, 'hammer') && !tear && !ME.eaten && !ME.dead)) return;
   const pu = .5 + .5 * Math.sin(T() * 3.4), hv = hoverTile();
-  const sel = selItem();
-  const pk = sel && (sel.k === 'raft_kit' || sel.k === 'anchor') ? sel.k : null;
   g.save();
-  if (pk){
-    const col = pk === 'anchor' ? '95,208,200' : '255,196,107';
-    const seen = new Set();
-    arr.forEach(([a, b]) => [[1,0],[-1,0],[0,1],[0,-1]].forEach(d => {
-      const tx = a + d[0], ty = b + d[1], k = tx + ',' + ty;
-      if (S.tiles.has(k) || seen.has(k)) return;
-      seen.add(k);
-      if (!inReach(tx, ty)) return;
-      const x = tx * TS - TS / 2, y = ty * TS - TS / 2, on = hv && hv.k === k;
-      g.fillStyle = 'rgba(' + col + ',' + (on ? .3 : .12 + pu * .08).toFixed(2) + ')';
-      g.fillRect(x + 2, y + 2, TS - 4, TS - 4);
-      g.setLineDash(on ? [] : [5, 4]);
-      g.lineWidth = on ? 2.2 : 1.6;
-      g.strokeStyle = 'rgba(' + col + ',' + (on ? .95 : .7) + ')';
-      g.strokeRect(x + 2.5, y + 2.5, TS - 5, TS - 5);
-      g.setLineDash([]);
-    }));
-  } else if (holdsTool(ME.id, 'hammer') && !tear && !ME.eaten && !ME.dead){
-    for (const [a, b] of arr){
-      if (!inReach(a, b)) continue;
-      const x = a * TS - TS / 2, y = b * TS - TS / 2, on = hv && hv.k === a + ',' + b;
-      g.fillStyle = 'rgba(217,72,60,' + (on ? .24 : .10 + pu * .06).toFixed(2) + ')';
-      g.fillRect(x + 2, y + 2, TS - 4, TS - 4);
-      g.setLineDash(on ? [] : [5, 4]);
-      g.lineWidth = on ? 2.2 : 1.4;
-      g.strokeStyle = 'rgba(255,138,122,' + (on ? .95 : .6) + ')';
-      g.strokeRect(x + 2.5, y + 2.5, TS - 5, TS - 5);
-      g.setLineDash([]);
+  for (const [a, b] of arr){
+    if (!inReach(a, b)) continue;
+    const x = a * TS - TS / 2, y = b * TS - TS / 2, on = hv && hv.k === a + ',' + b;
+    g.fillStyle = 'rgba(217,72,60,' + (on ? .24 : .10 + pu * .06).toFixed(2) + ')';
+    g.fillRect(x + 2, y + 2, TS - 4, TS - 4);
+    g.setLineDash(on ? [] : [5, 4]);
+    g.lineWidth = on ? 2.2 : 1.4;
+    g.strokeStyle = 'rgba(255,138,122,' + (on ? .95 : .6) + ')';
+    g.strokeRect(x + 2.5, y + 2.5, TS - 5, TS - 5);
+    g.setLineDash([]);
+  }
+  g.restore();
+}
+
+function wake(arr){
+  const f = speedFactor();
+  const Tt = window.RaftTools;
+  const bx = (f > 0.001 && Tt && typeof Tt.speedBoost === 'function') ? Tt.speedBoost() * f : 0;
+  const vy = sideV * f;
+  if (Math.abs(bx) < 5 && Math.abs(vy) < 6) return;
+  if (!arr.length) return;
+  const t = T();
+  g.save(); g.lineCap = 'round';
+  if (Math.abs(bx) >= 5){
+    const dir = bx > 0 ? -1 : 1;
+    const xEdge = dir > 0 ? bounds.x1 : bounds.x0;
+    const y0 = bounds.y0 + TS * .15, y1 = bounds.y1 - TS * .15;
+    g.globalAlpha = Math.min(.32, Math.abs(bx) / 120);
+    g.strokeStyle = '#eaf7ff'; g.lineWidth = 2.2;
+    for (let i = 0; i < 3; i++){
+      const off = dir * (5 + i * 7) + Math.sin(t * 3.2 + i) * 1.5;
+      g.beginPath(); g.moveTo(xEdge + off, y0);
+      g.quadraticCurveTo(xEdge + off + dir * 4.5, (y0 + y1) / 2, xEdge + off, y1);
+      g.stroke();
+    }
+  }
+  if (Math.abs(vy) >= 6){
+    const dir = vy > 0 ? 1 : -1;
+    const yEdge = dir > 0 ? bounds.y1 : bounds.y0;
+    const x0 = bounds.x0 + TS * .1, x1 = bounds.x1 - TS * .1;
+    g.globalAlpha = Math.min(.34, Math.abs(vy) / 420);
+    g.strokeStyle = '#eaf7ff'; g.lineWidth = 2.4;
+    for (let i = 0; i < 3; i++){
+      const off = dir * (5 + i * 7) + Math.sin(t * 3.4 + i) * 1.6;
+      g.beginPath(); g.moveTo(x0, yEdge + off);
+      g.quadraticCurveTo((x0 + x1) / 2, yEdge + off + dir * 4.5, x1, yEdge + off);
+      g.stroke();
     }
   }
   g.restore();
@@ -400,13 +371,16 @@ function drawRaft(){
   g.save();
   applyDeck(g);
   g.translate(sx(0), sy(0));
+  g.translate(0, DECK_SHIFT_Y);
+  wake(arr);
   arr.forEach(([x, y]) => {
     g.fillStyle = 'rgba(0,25,45,.38)';
     g.fillRect(x * TS - TS / 2 + 4, y * TS - TS / 2 + 7, TS, TS);
   });
   const lightPhase = T() * 1.35 + a.rot * 26;
   arr.forEach(([x, y]) => tileDraw(x, y, lightPhase));
-  if (window.RaftAnchor && RaftAnchor.drawOnRaft) RaftAnchor.drawOnRaft(g);
+  const K = tiles();
+  if (K) K.drawOnRaft(g);
   placementOverlay(arr);
   g.restore();
 }
@@ -448,7 +422,7 @@ window.Raft = {
   TS, RAFT_SPEED, TILE_COST, REACH, BACK_MAX, SIDE_MAX, ROLL_MAX,
   state: S,
   startTiles, raftAt, inReach, isAdj,
-  speed: raftSpeed,
+  speed: raftSpeed, speedFactor,
   placeKit: placeKitTile, placeAnchor: placeAnchorTile, breakTile,
   action: tileAction, hoverTile,
   draw: drawRaft, drawGuide,
@@ -456,8 +430,7 @@ window.Raft = {
   blocked: () => ({x: blockX, y: blockY}),
   tiles: tilesArr, touch: touchTiles,
   pushSide, resetMotion, motion, applyNet, tickMotion,
-  /* палуба как единая система координат */
-  applyDeck, deckMap, deckInv, deckAngle, nearDeck, nudgeRoll, attitude,
+  applyDeck, deckMap, deckInv, deckAngle: () => attitude().rot, nearDeck, nudgeRoll, attitude,
   pivot: () => ({x: pivot.x, y: pivot.y})
 };
 })();
