@@ -1,7 +1,11 @@
 /* ============================================================
    RIF · ПЛИТА: СЕКЦИЯ С СЕТЬЮ (js/tiles/net.js)
    Пассивно ловит проплывающий мусор и держит до 8 находок.
-   Клик по сети забирает весь улов в инвентарь.
+   Клик по сети забирает весь улов в инвентарь того, кто кликнул
+   (хост авторитетен: гость шлёт netTake, хост проверяет дистанцию
+   от самого гостя и кладёт лут в его записи).
+   seed детерминирован координатами — раскладка улова одинакова
+   у хоста и гостя и не прыгает при пересоздании клетки.
    ============================================================ */
 (function(){
 'use strict';
@@ -9,6 +13,7 @@ const R=window.RaftTiles;
 if(!R||typeof R.register!=='function')return;
 
 const CAP=8,CATCH_R=46,SCAN=.35;
+const seedOf=ctx=>((ctx&&ctx.tx||0)*1.7+(ctx&&ctx.ty||0)*0.9);
 
 R.sound('tileCatch',a=>{a.N(.18,760,1.1,.22,'bandpass',260);a.T(150,.14,'sine',.12,84);
   a.N(.1,2200,1.6,.08,'bandpass',900,.04);});
@@ -40,7 +45,8 @@ R.register({
   placedMsg:'🕸 Сеть поставлена — мусор будет копиться сам',
   icon:meshIcon,
 
-  cell(){return {hold:[],scan:0,pulse:0,seed:Math.random()*9};},
+  cell(ctx){return {hold:[],scan:0,pulse:0,seed:seedOf(ctx)};},
+
   refund(c){
     const out=[{k:'raft_net',n:1}];
     for(const it of(c.hold||[]))out.push({k:it.k,n:it.n||1,w:it.w});
@@ -51,6 +57,7 @@ R.register({
   click(c,ctx){
     if(!(c.hold||[]).length){
       ctx.uiSfx('tileUiDeny',.35);
+      if(ctx.mine)ctx.say('Сеть пока пуста');
       return true;
     }
     ctx.send('netTake');
@@ -59,6 +66,7 @@ R.register({
 
   tick(c,dt,ctx){
     c.pulse=Math.max(0,(c.pulse||0)-dt*1.6);
+    if(c.seed==null)c.seed=seedOf(ctx);
     if(!ctx.host)return;
     const L=window.RaftLoot;
     if(!L||typeof L.packState!=='function'||typeof L.takeById!=='function')return;
@@ -97,18 +105,21 @@ R.register({
     return true;
   },
 
-  serialize(c){return {h:(c.hold||[]).map(it=>[it.k,it.n||1,(it.w&&it.w.c)||'']),p:Math.round((c.pulse||0)*100)};},
+  serialize(c){
+    return {h:(c.hold||[]).map(it=>[it.k,it.n||1,(it.w&&it.w.c)||'']),p:Math.round((c.pulse||0)*100)};
+  },
   apply(c,s){
     if(Array.isArray(s.h))c.hold=s.h.map(v=>({k:v[0],n:v[1]||1,w:v[2]?{c:v[2],c2:v[2]}:undefined}));
     if(typeof s.p==='number')c.pulse=s.p/100;
   },
 
   draw(g,c,ctx){
-    const t=ctx.time,S=ctx.TS,half=S/2-3,n=(c.hold||[]).length;
+    const t=ctx.time,S=ctx.TS||44,half=S/2-3,n=(c.hold||[]).length;
+    const sd=c.seed!=null?c.seed:seedOf(ctx);
     g.save();
     g.fillStyle='rgba(10,32,44,.42)';g.beginPath();g.roundRect(-half,-half,half*2,half*2,3);g.fill();
     g.save();g.beginPath();g.roundRect(-half,-half,half*2,half*2,3);g.clip();
-    const sway=Math.sin(t*1.3+(c.seed||0))*1.2;
+    const sway=Math.sin(t*1.3+sd)*1.2;
     g.strokeStyle='rgba(206,188,142,.62)';g.lineWidth=.9;
     for(let i=-5;i<=5;i++){
       g.beginPath();g.moveTo(i*5-half*.2+sway,-half);
@@ -119,7 +130,7 @@ R.register({
     const L=window.RaftLoot;
     if(L&&typeof L.icon==='function'){
       for(let i=0;i<n;i++){
-        const it=c.hold[i],a=(i/CAP)*Math.PI*2+(c.seed||0),rr=half*.46;
+        const it=c.hold[i],a=(i/CAP)*Math.PI*2+sd,rr=half*.46;
         const x=Math.cos(a)*rr+Math.sin(t*1.1+i)*1.1,y=Math.sin(a)*rr*.8+Math.cos(t*1.4+i)*1.1;
         g.save();g.translate(x,y);g.rotate(Math.sin(t*.6+i)*.25);
         g.globalAlpha=.95;L.icon(g,it.k,6.5,it.w);g.restore();

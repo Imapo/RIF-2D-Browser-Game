@@ -144,7 +144,7 @@
     c.vy = (c.vy || 0) + (((c.py === null || c.py === undefined ? 0 : mob.ly - c.py) / dt) - (c.vy || 0)) * k;
     c.px = mob.lx;
     c.py = mob.ly;
-    const up = mob.state === 'threat' || mob.state === 'strike' || mob.state === 'flee' || mob.state === 'chase';
+    const up = mob.state === 'threat' || mob.state === 'strike' || mob.state === 'chase';
     const goal = !up ? 0 : mob.state === 'chase' ? 0.55 : 1;
     c.raise = (c.raise || 0) + (goal - (c.raise || 0)) * Math.min(1, dt * 9);
     ES.stepFeet(mob, dt, CRAB_LEGS, crabRest);
@@ -301,8 +301,8 @@
     armor: 0.25,
     radius: 19,
     threatRange: 165,
-    attackRange: 85,
-    strikeRange: 37,
+    chaseRange: 145,
+    strikeRange: 34,
     loseRange: 290,
     stepMovement,
     crabOnLand,
@@ -334,15 +334,13 @@
         py: null,
         t: rand(0, 9),
         raise: 0,
-        dir: Math.random() < 0.5 ? -1 : 1,
-        hit: false
+        dir: Math.random() < 0.5 ? -1 : 1
       };
     },
     serialize(mob) {
       return { raise: +((mob.custom.raise || 0).toFixed(2)) };
     },
     applySnap(mob, snap) {
-      // Только начальное значение: дальше клешни плавно анимирует animateCrab
       if (!mob.custom.legs && typeof snap.raise === 'number') mob.custom.raise = snap.raise;
     },
     update(mob, dt, def) {
@@ -373,8 +371,9 @@
       const found = nearestPlayerOnIsland(mob, isl, def.loseRange);
       const target = found ? found.player : null;
       const d = found ? found.dist : Infinity;
-      const near = !!target;
+      const near = !!target && ES.playerSurface(target) !== 'water';
       const toPlayer = target ? Math.atan2(target.y - mob.y, target.x - mob.x) : mob.angle;
+      const hitReach = def.strikeRange + mob.radius + 9;
       const go = (a, speed) => stepMovement(mob, isl, Math.cos(a), Math.sin(a), speed, dt);
       const face = (a, rate = 6) => { mob.angle = stepAngle(mob.angle, a, rate * dt); };
       const set = (state, time) => { mob.state = state; mob.stateTimer = time; };
@@ -382,7 +381,7 @@
       if (!near && mob.state !== 'idle' && mob.state !== 'patrol') set('idle', 0.8);
 
       if (mob.state === 'idle' || mob.state === 'patrol') {
-        if (near && d <= def.threatRange) return set('threat', 1.6);
+        if (near && d <= def.threatRange) return set('threat', 1.4);
         if (mob.state === 'idle') {
           if (mob.stateTimer <= 0) {
             pickPatrolPoint(mob, isl);
@@ -397,36 +396,27 @@
         }
       } else if (mob.state === 'threat') {
         face(toPlayer);
-        if (d <= def.attackRange || mob.stateTimer <= 0) set('chase', 4);
+        if (d <= def.chaseRange || mob.stateTimer <= 0) set('chase', 4);
         else if (d > def.threatRange + 30) set('idle', 0.6);
       } else if (mob.state === 'chase') {
-        if (mob.hp < mob.maxHp * 0.3 && !c.hit) {
-          c.hit = true;
-          return set('flee', 1.8);
-        }
         face(toPlayer, 7);
-        if (d <= def.strikeRange) {
+        if (d <= hitReach) {
           if (mob.attackCd <= 0) set('strike', 0.38);
           return;
         }
-        const a = toPlayer + Math.sin((c.t || 0) * 2.5) * 0.9;
-        if (!go(a, 92)) go(a + c.dir * 1.3, 70);
+        const a = toPlayer + Math.sin((c.t || 0) * 2.5) * 0.75;
+        if (!go(a, 92)) go(a + c.dir * 1.1, 70);
       } else if (mob.state === 'strike') {
-        face(toPlayer, 4);
+        face(toPlayer, 5);
         if (mob.stateTimer <= 0) {
-          mob.attackCd = 1.2;
-          if (target && d <= def.strikeRange) {
+          mob.attackCd = 1.1;
+          if (target && ES.playerSurface(target) !== 'water' && dist(mob.x, mob.y, target.x, target.y) <= hitReach + 4) {
             ES.hurtPlayer(Math.round(rand(12, 20)), mob.x, mob.y, '🦀 Краб цапнул клешнёй!', target);
           }
-          set('recover', 0.45);
+          set('recover', 0.35);
         }
       } else if (mob.state === 'recover') {
-        face(toPlayer);
-        go(toPlayer + Math.PI + c.dir * 0.7, 48);
-        if (mob.stateTimer <= 0) set('chase', 4);
-      } else if (mob.state === 'flee') {
-        face(toPlayer);
-        if (!go(toPlayer + Math.PI, 105)) go(toPlayer + c.dir * Math.PI / 2, 105);
+        face(toPlayer, 7);
         if (mob.stateTimer <= 0) set('chase', 4);
       }
     },

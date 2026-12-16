@@ -2,16 +2,6 @@
    RIF · ЯДРО СИСТЕМЫ ВРАГОВ И МОБОВ (js/enemy_core.js)
    Подключать после core.js, world.js, gameplay.js, input.js,
    render.js, net-sync.js и перед модулями конкретных мобов.
-
-   РАЗУМ: арбитр досягаемости поверх логики каждого моба.
-     • цель в воде, а моб наземный — он не может достать в принципе;
-     • полторы секунды без возможности ударить — «разочарование»;
-     • давят не больше N ближайших, остальные ждут кольцом;
-     • отход веером вглубь суши, дальше вылета копья, с гистерезисом
-       и паузой перед новой попыткой — без дёрганья на кромке.
-   Берег: игрок и мобы меряются одной функцией земли (islandAt).
-   Касание телом всегда даёт урон.
-   Урон игрока — только доверенный spearImpact либо копьё в замахе.
    ============================================================ */
 (function () {
 'use strict';
@@ -41,23 +31,23 @@ const SPEAR_RE = /spear|pike|harpoon|копь/i;
 /* ---------- берег и касание ---------- */
 const SHORE_MARGIN = 8;
 const PLAYER_R = 9;
-const CONTACT_TOL = 7;
+const CONTACT_TOL = 5;
 const TOUCH_CD = 0.9;
 const HURT_QUIET = 480;
 const lastHurtAt = new Map();
 
 /* ---------- разум ---------- */
 const MIND = {
-  slots: 4,            // сколько давят на одного игрока одновременно
-  ring: 178,           // радиус ожидания для остальных
-  ringSpeed: 46,
+  slots: 6,            // сколько давят на одного игрока одновременно
+  ring: 165,           // радиус ожидания для остальных
+  ringSpeed: 54,
   aggro: 340,          // дальше этого моб не считает себя участником схватки
   spearGuard: 142,     // вылет копья с запасом
-  withdrawDist: 216,   // за этой чертой фарм из воды невозможен
-  frustrate: 1.5,      // сек без возможности ударить → отход
-  waterGrace: 0.5,     // сек на «а вдруг выйдет» при цели в воде
-  holdCool: [2.4, 4.6],
-  reengage: [1.2, 2.6],
+  withdrawDist: 230,   // за этой чертой фарм из воды невозможен
+  frustrate: 3.6,      // сек реального застревания/недоступности до отхода
+  waterGrace: 0.65,    // сек на «а вдруг выйдет» при цели в воде
+  holdCool: [1.6, 2.8],
+  reengage: [0.6, 1.4],
   retreatSpeed: 106,
   disengagePuff: true
 };
@@ -440,13 +430,10 @@ function waterBorn(mob) {
   if (!def) return false;
   if (def.aquatic || def.amphibious || def.swims || def.canReachWater) return true;
   if (typeof def.reach === 'number' && def.reach > 90) return true;
-  if (typeof def.attackRange === 'number' && def.attackRange > 90) return true;
   return mob.type === 'tentacle';
 }
 function meleeReach(mob) {
-  const def = TYPES[mob.type];
-  const extra = (def && typeof def.attackRange === 'number') ? def.attackRange : 0;
-  return (mob.radius || 15) + PLAYER_R + CONTACT_TOL + extra;
+  return (mob.radius || 15) + PLAYER_R + CONTACT_TOL;
 }
 function everReachable(mob, p) {
   if (!p || p.dead || p.eaten) return false;
@@ -455,7 +442,7 @@ function everReachable(mob, p) {
 }
 function mindOf(mob) {
   return mob._mind || (mob._mind = {
-    mode: 'press', fr: 0, cool: 0, wait: 0, since: 0,
+    mode: 'press', fr: 0, cool: 0, wait: 0, since: 0, stuck: 0,
     tx: mob.x, ty: mob.y, phase: idHash(mob.id) * Math.PI * 2, target: null
   });
 }
@@ -464,11 +451,11 @@ function retreatPoint(mob, p) {
   const c = isl ? getIslandPos(isl) : { x: mob.x, y: mob.y };
   const h = idHash(mob.id), h2 = idHash(mob.id + 'b');
   let a = Math.atan2(mob.y - p.y, mob.x - p.x);
-  a += (h - .5) * 1.25;
-  const d = MIND.withdrawDist + h2 * 78;
+  a += (h - .5) * 1.1;
+  const d = MIND.withdrawDist + h2 * 60;
   let tx = p.x + Math.cos(a) * d, ty = p.y + Math.sin(a) * d;
-  tx = tx * .58 + c.x * .42;
-  ty = ty * .58 + c.y * .42;
+  tx = tx * .55 + c.x * .45;
+  ty = ty * .55 + c.y * .45;
   return resolveMobCollisions(isl, tx, ty, mob.radius);
 }
 function steer(mob, tx, ty, speed, dt) {
@@ -477,12 +464,13 @@ function steer(mob, tx, ty, speed, dt) {
   const step = Math.min(d, speed * dt);
   const isl = mob.islandId != null ? findIslandById(mob.islandId) : null;
   const next = resolveMobCollisions(isl, mob.x + dx / d * step, mob.y + dy / d * step, mob.radius);
+  const moved = dist(mob.x, mob.y, next.x, next.y) > 0.25;
   mob.x = next.x; mob.y = next.y;
   mob.angle = stepAngle(mob.angle, Math.atan2(dy, dx), 7 * dt);
   if (isl) { const ip = getIslandPos(isl); mob.lx = mob.x - ip.x; mob.ly = mob.y - ip.y; }
   const c = mob.custom;
-  if (c) { c.vx = dx / d * speed; c.vy = dy / d * speed; c.moving = true; }
-  return true;
+  if (c) { c.vx = dx / d * speed; c.vy = dy / d * speed; c.moving = moved; }
+  return moved;
 }
 function disengagePuff(mob) {
   if (!MIND.disengagePuff || typeof burstAt !== 'function') return;
@@ -492,7 +480,7 @@ function disengagePuff(mob) {
   burstAt(mob.x, mob.y + 4, '#cbb894', 4, 44, .3);
 }
 
-/* назначаем роли до шага модулей: модуль видит нужный state и цель */
+/* назначаем роли до шага модулей */
 function mindPre(dt) {
   const players = getPlayers().filter(p => p && !p.dead && !p.eaten);
   const buckets = new Map();
@@ -513,20 +501,29 @@ function mindPre(dt) {
     m.dist = bd;
 
     if (!best || bd > MIND.aggro) {
-      m.mode = 'idle'; m.fr = 0;
+      m.mode = 'idle'; m.fr = 0; m.stuck = 0;
       continue;
     }
+
     const reach = everReachable(mob, best);
+    const movedSinceTick = m._prevX != null ? dist(mob.x, mob.y, m._prevX, m._prevY) : 999;
+    m._prevX = mob.x;
+    m._prevY = mob.y;
+    const actuallyStuck = mob.state === 'chase' && bd > meleeReach(mob) + 14 && movedSinceTick < dt * 12;
+    m.stuck = actuallyStuck ? m.stuck + dt : Math.max(0, m.stuck - dt * 2);
+
     if (!reach) {
-      m.fr += dt * (MIND.frustrate / Math.max(.12, MIND.waterGrace));
-    } else if (bd > meleeReach(mob) + 6) {
-      m.fr += dt;
+      m.fr += dt * (MIND.frustrate / Math.max(.15, MIND.waterGrace));
+    } else if (m.stuck > 0.85) {
+      m.fr += dt * 1.4;
     } else {
-      m.fr = Math.max(0, m.fr - dt * 2.4);
+      m.fr = Math.max(0, m.fr - dt * 2.5);
     }
 
     if (m.mode === 'withdraw' || m.mode === 'hold') {
-      if (reach && m.cool <= 0 && m.wait <= 0) { m.mode = 'press'; m.fr = 0; }
+      if (reach && (m.cool <= 0 && m.wait <= 0 || bd < meleeReach(mob) + 18)) {
+        m.mode = 'press'; m.fr = 0; m.stuck = 0;
+      }
       continue;
     }
     if (m.fr >= MIND.frustrate) {
@@ -535,7 +532,7 @@ function mindPre(dt) {
       m.mode = 'withdraw';
       m.cool = rand(MIND.holdCool[0], MIND.holdCool[1]);
       m.wait = rand(MIND.reengage[0], MIND.reengage[1]);
-      m.fr = 0;
+      m.fr = 0; m.stuck = 0;
       withdraws++;
       disengagePuff(mob);
       continue;
@@ -544,7 +541,6 @@ function mindPre(dt) {
     else m.mode = 'press';
   }
 
-  // ближние получают право давить, прочие ждут кольцом
   for (const p of players) {
     const list = buckets.get(p.id);
     list.sort((a, b) => a._mind.dist - b._mind.dist);
@@ -557,16 +553,14 @@ function mindPre(dt) {
   for (const mob of mobs) {
     if (!isPredator(mob)) continue;
     const m = mindOf(mob);
-    if (m.mode === 'press' || m.mode === 'idle') continue;
+    if (m.mode === 'press' || m.mode === 'idle' || m.mode === 'ring') continue;
     mob.state = 'patrol';
-    mob.stateTimer = Math.max(mob.stateTimer || 0, .6);
+    mob.stateTimer = Math.max(mob.stateTimer || 0, .5);
     const isl = mob.islandId != null ? findIslandById(mob.islandId) : null;
     if (isl) {
       const ip = getIslandPos(isl);
-      const gx = m.mode === 'ring' && m.target ? m.target.x : m.tx;
-      const gy = m.mode === 'ring' && m.target ? m.target.y : m.ty;
-      mob.targetLx = gx - ip.x;
-      mob.targetLy = gy - ip.y;
+      mob.targetLx = m.tx - ip.x;
+      mob.targetLy = m.ty - ip.y;
     }
   }
 }
@@ -588,33 +582,32 @@ function mindPost(mob, dt) {
     return;
   }
   if (m.mode === 'hold') {
-    // пока цель недоступна — держимся за чертой копья
     if (!everReachable(mob, p) && d < MIND.withdrawDist) {
       const a = Math.atan2(mob.y - p.y, mob.x - p.x) + (idHash(mob.id) - .5) * .5;
-      steer(mob, p.x + Math.cos(a) * (MIND.withdrawDist + 30), p.y + Math.sin(a) * (MIND.withdrawDist + 30),
+      steer(mob, p.x + Math.cos(a) * (MIND.withdrawDist + 24), p.y + Math.sin(a) * (MIND.withdrawDist + 24),
         MIND.retreatSpeed * .8, dt);
       return;
     }
     m.phase += dt * .5;
-    steer(mob, m.tx + Math.cos(m.phase) * 16, m.ty + Math.sin(m.phase) * 12, 26, dt);
+    steer(mob, m.tx + Math.cos(m.phase) * 14, m.ty + Math.sin(m.phase) * 10, 24, dt);
     return;
   }
   if (m.mode === 'ring') {
     if (!everReachable(mob, p)) {
       if (d < MIND.withdrawDist) {
         const a = Math.atan2(mob.y - p.y, mob.x - p.x);
-        steer(mob, p.x + Math.cos(a) * (MIND.withdrawDist + 24), p.y + Math.sin(a) * (MIND.withdrawDist + 24),
+        steer(mob, p.x + Math.cos(a) * (MIND.withdrawDist + 20), p.y + Math.sin(a) * (MIND.withdrawDist + 20),
           MIND.retreatSpeed * .8, dt);
       }
       return;
     }
-    m.phase += dt * .38;
-    const rr = MIND.ring + Math.sin(m.phase * 1.7) * 12;
+    m.phase += dt * .45;
+    const rr = MIND.ring + Math.sin(m.phase * 1.7) * 10;
     const base = Math.atan2(mob.y - p.y, mob.x - p.x);
     const want = base + Math.sin(m.phase) * .22 * dt * 6;
     const tx = p.x + Math.cos(want) * rr, ty = p.y + Math.sin(want) * rr;
     steer(mob, tx, ty, MIND.ringSpeed, dt);
-    mob.angle = stepAngle(mob.angle, Math.atan2(p.y - mob.y, p.x - mob.x), 5 * dt);
+    mob.angle = stepAngle(mob.angle, Math.atan2(p.y - mob.y, p.x - mob.x), 6 * dt);
   }
 }
 
@@ -700,9 +693,9 @@ function contactStrike(mob, dt) {
   if (!best) return;
   const def = TYPES[mob.type];
   mob._touchCd = (def && typeof def.attackEvery === 'number' && def.attackEvery > 0) ? def.attackEvery : TOUCH_CD;
-  mob.attackCd = Math.max(mob.attackCd || 0, mob._touchCd * .6);
+  mob.attackCd = Math.max(mob.attackCd || 0, mob._touchCd * .5);
   const m = mob._mind;
-  if (m) m.fr = 0;
+  if (m) { m.fr = 0; m.stuck = 0; }
   touchHits++;
   hurtPlayer(touchDamageOf(def), mob.x, mob.y,
     (def && def.touchMsg) || '💥 Противник достал тебя!', best);
@@ -741,7 +734,7 @@ function spawnMob(typeName, isl, localX, localY, opts = {}) {
     custom: def.create ? def.create(opts, isl) : {}
   };
   mob._mind = {
-    mode: 'press', fr: 0, cool: 0, wait: 0, since: 0,
+    mode: 'press', fr: 0, cool: 0, wait: 0, since: 0, stuck: 0,
     tx: mob.x, ty: mob.y, phase: idHash(id) * Math.PI * 2, target: null, dist: Infinity
   };
   mobs.push(mob);
@@ -793,11 +786,11 @@ function applyHurtToTarget(targetPlayer, dmg, fromX, fromY, msg) {
   }
   if (typeof fromX === 'number' && typeof fromY === 'number') {
     const ang = Math.atan2(targetPlayer.y - fromY, targetPlayer.x - fromX);
-    targetPlayer.x += Math.cos(ang) * 10;
-    targetPlayer.y += Math.sin(ang) * 10;
-    if (!raftAtSafe(targetPlayer.x, targetPlayer.y) && !gameLand(targetPlayer.x, targetPlayer.y)) {
-      const near = nearestLand(targetPlayer.x, targetPlayer.y, 26);
-      if (near) { targetPlayer.x = near.x; targetPlayer.y = near.y; }
+    const nx = targetPlayer.x + Math.cos(ang) * 5;
+    const ny = targetPlayer.y + Math.sin(ang) * 5;
+    if (raftAtSafe(nx, ny) || gameLand(nx, ny)) {
+      targetPlayer.x = nx;
+      targetPlayer.y = ny;
     }
   }
   if (typeof shake === 'number') shake = Math.max(shake, 6);
@@ -860,7 +853,7 @@ function damageMob(mob, dmg, hitAngle, attacker = null, byId = null) {
     const pkb = typeof hitAngle === 'number' ? hitAngle : mob.angle + Math.PI;
     const pisl = TYPES[mob.type]?.rooted ? null : findIslandById(mob.islandId);
     if (pisl || mob.type === 'gull') {
-      const np = resolveMobCollisions(pisl, mob.x + Math.cos(pkb) * 9, mob.y + Math.sin(pkb) * 9, mob.radius);
+      const np = resolveMobCollisions(pisl, mob.x + Math.cos(pkb) * 7, mob.y + Math.sin(pkb) * 7, mob.radius);
       (mob._kicks || (mob._kicks = [])).push({ x: np.x - mob.x, y: np.y - mob.y, born: mob._predHitAt, ack: 0 });
     }
     if (typeof burstAt === 'function') burstAt(mob.x, mob.y, '#8c1628', 8, 85, 0.35);
@@ -888,7 +881,7 @@ function damageMob(mob, dmg, hitAngle, attacker = null, byId = null) {
   mob.hitFlash = 0.16;
   const kb = typeof hitAngle === 'number' ? hitAngle : mob.angle + Math.PI;
   const isl = TYPES[mob.type]?.rooted ? null : findIslandById(mob.islandId);
-  const nextPos = resolveMobCollisions(isl, mob.x + Math.cos(kb) * 9, mob.y + Math.sin(kb) * 9, mob.radius);
+  const nextPos = resolveMobCollisions(isl, mob.x + Math.cos(kb) * 7, mob.y + Math.sin(kb) * 7, mob.radius);
   if (isl) {
     const ip = getIslandPos(isl);
     mob.lx = nextPos.x - ip.x; mob.ly = nextPos.y - ip.y;
@@ -896,13 +889,14 @@ function damageMob(mob, dmg, hitAngle, attacker = null, byId = null) {
   } else if (mob.type === 'gull') {
     mob.x = nextPos.x; mob.y = nextPos.y;
   }
-  // удар возвращает интерес: моб снова считает цель досягаемой
   const m = mob._mind;
-  if (m && attacker) {
-    m.fr = 0;
-    if (m.mode === 'hold' || m.mode === 'withdraw') { m.cool = Math.min(m.cool, .5); m.wait = Math.min(m.wait, .4); }
+  if (m) {
+    m.fr = 0; m.stuck = 0; m.cool = 0; m.wait = 0;
+    if (m.mode === 'withdraw' || m.mode === 'hold' || m.mode === 'ring') m.mode = 'press';
   }
-  if (mob.state === 'idle' || mob.state === 'patrol') { mob.state = 'chase'; mob.stateTimer = 3.2; }
+  if (mob.state === 'idle' || mob.state === 'patrol' || mob.state === 'flee' || mob.state === 'recover') {
+    mob.state = 'chase'; mob.stateTimer = 3.5;
+  }
   if (typeof burstAt === 'function') burstAt(mob.x, mob.y, '#8c1628', 11, 95, 0.42);
   if (typeof fx !== 'undefined' && Array.isArray(fx)) fx.push({ x: mob.x, y: mob.y - 14, t: 0, txt: `-${finalDmg}` });
   pushEnemyEvent({

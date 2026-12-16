@@ -1,23 +1,23 @@
 /* ============================================================
    RIF · ЯДРО ПЛИТ (js/raft_tiles.js)
    Сетка, клетки, сеть, сейв, установка/разбор.
-   БЕЗ кнопок и БЕЗ рамки наведения: взаимодействие — один клик
-   по плитке в пределах её reach. Ядро даёт:
-     • курсор-указатель и тихий звук, когда под курсором плитка
-       с действием и игрок дотягивается;
-     • маршрутизацию клика в дескриптор: d.click(c, ctx), где
-       ctx.send(mode) уходит хосту (или выполняется локально),
-       ctx.local(fn) — чисто клиентское действие;
-     • отказ «Подойди ближе к секции», если не дотягиваешься.
-   Киянка в руках или ставящийся предмет в слоте отключают клик
-   по плиткам (разбор и установка важнее).
+   БЕЗ кнопок и БЕЗ рамки: взаимодействие — один клик по плитке
+   в пределах её reach.
+
+   АВТОРИТЕТ ХОСТА, НО ОТ ЛИЦА АКТЁРА: дистанция (reach) и учёт
+   ресурсов (countOf/takeFrom) в action() считаются от игрока
+   `from`, а не от локального me() — гость может работать у
+   плитки, даже когда хост стоит далеко.
+
+   СИНХРОНИЗАЦИЯ ГОСТЯ (ворота зеркала): до первого sy-зеркала
+   гость не строит и не рисует свой мир; первое зеркало ставит
+   плитки и клетки жёстким снимком; дальше st (10/с) догоняет.
 
    НОВЫЙ ТИП = ОДИН ФАЙЛ в js/tiles/:
      RaftTiles.register({
        id, item, mode, name, cost, color, reach, icon(c,r),
        cell(ctx), tick(c,dt,ctx), draw(g,c,ctx),
-       click(c,ctx){...},            // главное действие по клику
-       action(act,c,ctx){...},       // обработчик режимов (сеть/хост)
+       click(c,ctx){...}, action(act,c,ctx){...},
        serialize(c), apply(c,snap,isSnap),
        refund(c), canBreak(c), breakMsg, globalTick, speedFactor
      });
@@ -34,6 +34,7 @@ const hooked=Object.create(null);
 
 let hoverKey=null,hoverA=new Map(),lastHoverSfx=0,booted=false;
 let inRaft=false,raftDrew=false,brkTouched=false;
+let mirror=true,preCleared=false,wasGuestPlay=false;
 
 const FADE_IN=9,FADE_OUT=7;
 const LOCK_MSG='Подойди ближе к секции';
@@ -47,6 +48,7 @@ const cl=(v,a,b)=>v<a?a:v>b?b:v;
 const me=()=>(typeof ME!=='undefined'&&ME)?ME:null;
 const netOn=()=>!!(typeof NET!=='undefined'&&NET&&NET.on);
 const host=()=>!netOn()||!!NET.host;
+const guestPlay=()=>netOn()&&!NET.host&&typeof mode!=='undefined'&&mode==='play';
 const say=t=>{if(t&&typeof toast==='function')toast(t);};
 const beep=n=>{if(typeof sfx==='function')sfx(n);};
 const at=(n,k,q,x,y)=>{if(typeof sfxAt==='function')sfxAt(n,k,q,x,y,'world',netOn());};
@@ -59,34 +61,44 @@ const hammer=()=>{const p=me();return !!(p&&typeof holdsTool==='function'&&holds
 const tilesSet=()=>(typeof S!=='undefined'&&S&&S.tiles)?S.tiles:new Set();
 const alive=()=>{const p=me();return !!p&&!p.dead&&!p.eaten;};
 
-function syncBaseTiles(){
-  if(!TYPES.section)return;
-  const set=tilesSet();
-  for(const k of set){
-    if(!CELLS[k]){
-      const[tx,ty]=xy(k);
-      CELLS[k]=Object.assign({type:'section'},TYPES.section.cell?TYPES.section.cell({k,tx,ty,from:null}):{});
-    }
-  }
-  for(const k in CELLS){
-    if(CELLS[k].type==='section'&&!set.has(k)){
-      delete CELLS[k];
-      hoverA.delete(k);
-      if(hoverKey===k)hoverKey=null;
-    }
-  }
-}
+/* ---------- ворота зеркала ---------- */
+function mirrorOK(){return !guestPlay()||mirror;}
+function markMirror(){mirror=true;}
 
+/* ---------- актёр действия (не локальный игрок) ---------- */
+function actorOf(from){
+  const p=me();
+  if(from==null)return p;
+  if(p&&from===p.id)return p;
+  return (typeof pById==='function'&&pById(from))||p;
+}
 function worldOf(k){const[a,b]=xy(k);return{x:a*TS(),y:b*TS()};}
 function nearCell(k,reach){
   const p=me();if(!p)return false;
   const w=worldOf(k);
   return Math.hypot(p.x-w.x,p.y-w.y)<=(reach==null?70:reach);
 }
-function countOf(itemKey){
-  const I=window.RaftInv;
-  return (I&&typeof I.countAll==='function')?I.countAll(itemKey):0;
+function nearActor(k,reach,from){
+  const a=actorOf(from);
+  if(!a)return true;
+  const w=worldOf(k);
+  return Math.hypot(a.x-w.x,a.y-w.y)<=(reach==null?70:reach);
 }
+function countFor(from,itemKey){
+  const I=window.RaftInv;
+  if(!I||typeof I.countAll!=='function')return 0;
+  const p=me();
+  if(!p||from==null||from===p.id)return I.countAll(itemKey);
+  const rec=(typeof recOf==='function')?recOf(from):null;
+  if(!rec)return 0;
+  let n=0;
+  for(const arr of[rec.belt,rec.grid]){
+    if(!Array.isArray(arr))continue;
+    for(const s of arr)if(s&&s.k===itemKey&&!s.w)n+=s.n;
+  }
+  return n;
+}
+function countOf(itemKey){return countFor(me()?me().id:null,itemKey);}
 function heldKey(){
   const I=window.RaftInv;
   if(!I||typeof I.isReady!=='function'||!I.isReady()||typeof I.selected!=='function')return null;
@@ -123,6 +135,24 @@ function cellsOf(type){
   for(const k in CELLS)if(CELLS[k].type===type)out.push({k,c:CELLS[k]});
   return out;
 }
+function syncBaseTiles(){
+  if(!mirrorOK())return;
+  if(!TYPES.section)return;
+  const set=tilesSet();
+  for(const k of set){
+    if(!CELLS[k]){
+      const[tx,ty]=xy(k);
+      CELLS[k]=Object.assign({type:'section'},TYPES.section.cell?TYPES.section.cell({k,tx,ty,from:null}):{});
+    }
+  }
+  for(const k in CELLS){
+    if(CELLS[k].type==='section'&&!set.has(k)){
+      delete CELLS[k];
+      hoverA.delete(k);
+      if(hoverKey===k)hoverKey=null;
+    }
+  }
+}
 function screenToDeck(px,py){
   const z=zoom(),cw=VW(),ch=VH();
   const ux=(px-cw/2)/z+cw/2,uy=(py-ch/2)/z+ch/2;
@@ -130,14 +160,11 @@ function screenToDeck(px,py){
   if(R&&typeof R.deckInv==='function')return R.deckInv(ux,uy);
   return typeof s2w==='function'?s2w(ux,uy):{x:ux,y:uy};
 }
-const clickable=k=>{
-  const d=cellType(k);
-  return !!(d&&typeof d.click==='function');
-};
+const clickable=k=>{const d=cellType(k);return !!(d&&typeof d.click==='function');};
 const clickableNear=k=>clickable(k)&&nearCell(k,(cellType(k)||{}).reach);
 
 /* ============================================================
-   ГЛИФЫ (для иконок предметов и будущих нужд плиток)
+   ГЛИФЫ
    ============================================================ */
 function glyph(name,fn){
   if(typeof name!=='string'||typeof fn!=='function')return false;
@@ -197,6 +224,13 @@ function register(def){
   TYPES[d.id]=d;
   if(ORDER.indexOf(d.id)<0)ORDER.push(d.id);
   if(d.id==='section')syncBaseTiles();
+  for(const k in CELLS){
+    const c=CELLS[k];
+    if(c&&c.type===d.id&&c._rawSnap!=null&&typeof d.apply==='function'){
+      try{d.apply(c,c._rawSnap,!!c._rawSnapIsSnap);}catch(e){}
+      delete c._rawSnap;delete c._rawSnapIsSnap;
+    }
+  }
   const L=window.RaftLoot;
   if(L&&d.item){
     if(L.NAME&&!L.NAME[d.item])L.NAME[d.item]=d.name||d.item;
@@ -228,7 +262,6 @@ function placeableOf(itemKey){
 const byMode=m=>ORDER.map(id=>TYPES[id]).find(d=>d.place&&d.mode===m)||null;
 const cellType=k=>CELLS[k]?TYPES[CELLS[k].type]||null:null;
 const cellAt=k=>CELLS[k]||null;
-
 function speedFactor(){
   let f=1;
   for(const id of ORDER){
@@ -313,18 +346,22 @@ function breakMsg(k){
 function clearCells(){for(const k in CELLS)delete CELLS[k];hoverA.clear();hoverKey=null;}
 
 /* ============================================================
-   ДЕЙСТВИЯ (режимы) И КЛИК ПО ПЛИТКЕ
+   ДЕЙСТВИЯ И КЛИК: проверка дистанции — от актёра
    ============================================================ */
 function parse(mode){
   const p=String(mode==null?'':mode).split('~');
   return {act:p[0],args:p.slice(1)};
 }
 function actionCtx(k,tx,ty,from,act,args){
-  const p=me();
-  return {k,tx,ty,from,mine:!!p&&from===p.id,act,args:args||[],mode:act,
-    world:worldOf(k),TS:TS(),time:T(),held:heldKey(),
-    near:nearCell(k,(cellType(k)||{}).reach),
-    cellsOf,mark,countOf,takeFrom,give};
+  const p=me(),a=actorOf(from);
+  const d=cellType(k)||{};
+  const w=worldOf(k);
+  const near=!a?true:Math.hypot(a.x-w.x,a.y-w.y)<=(d.reach==null?70:d.reach);
+  return {k,tx,ty,from,actor:a,mine:!!p&&from===p.id,act,args:args||[],mode:act,
+    world:w,TS:TS(),time:T(),held:heldKey(),near,
+    cellsOf,mark,give,uiSfx,say,
+    countOf:kk=>countFor(from,kk),
+    takeFrom:(ff,kk,n)=>takeFrom(ff==null?from:ff,kk,n)};
 }
 function action(tx,ty,mode,from){
   const q=parse(mode);
@@ -333,7 +370,7 @@ function action(tx,ty,mode,from){
   const k=key(tx,ty),c=CELLS[k],d=c?TYPES[c.type]:null;
   if(!d||typeof d.action!=='function')return false;
   const p=me(),mine=!!p&&from===p.id;
-  if(!nearCell(k,d.reach)){
+  if(!nearActor(k,d.reach,from)){
     if(mine){say(LOCK_MSG);beep('no');}
     return false;
   }
@@ -347,24 +384,22 @@ function sendAction(tx,ty,mode){
   if(netOn()&&!NET.host)NET.send('act',{a:'tile',tx,ty,mode:String(mode),from:p.id});
   else action(tx,ty,mode,p.id);
 }
-/* контекст клика: плитка сама решает, шить на хост или делать локально */
 function clickCtx(k){
   const[tx,ty]=xy(k),p=me();
   return Object.assign(actionCtx(k,tx,ty,p?p.id:null,'click',[]),{
-    send:mode=>sendAction(tx,ty,mode),
-    act:mode=>action(tx,ty,mode,p?p.id:null),
-    uiSfx,
-    say
+    send:m=>sendAction(tx,ty,m),
+    act:m=>action(tx,ty,m,p?p.id:null)
   });
 }
 
 /* ============================================================
-   НАВЕДЕНИЕ: только звук и курсор, без рамки
+   НАВЕДЕНИЕ: только звук и курсор
    ============================================================ */
 function pickHover(){
   if(!playing()||!alive()||hammer()||placeableOf(heldKey()))return null;
   if(typeof tear!=='undefined'&&tear)return null;
   if(typeof mouse==='undefined'||!mouse.has)return null;
+  if(!mirrorOK())return null;
   const w=screenToDeck(mouse.x,mouse.y);
   const k=key(Math.round(w.x/TS()),Math.round(w.y/TS()));
   return CELLS[k]?k:null;
@@ -392,9 +427,21 @@ function hoverTick(dt){
 const alphaOf=k=>hoverA.get(k)||0;
 
 /* ============================================================
-   ТАКТ
+   ТАКТ + ворота зеркала
    ============================================================ */
 function tick(dt){
+  const gp=guestPlay();
+  if(gp!==wasGuestPlay){
+    wasGuestPlay=gp;
+    if(gp){mirror=false;preCleared=false;clearCells();}
+    else mirror=true;
+  }
+  if(gp&&!mirror&&!preCleared){
+    preCleared=true;
+    tilesSet().clear();
+    if(window.Raft&&Raft.touch)Raft.touch();
+    clearCells();
+  }
   syncBaseTiles();
   const auth=host(),p=me(),t=T();
   const base={dt,host:auth,me:p,time:t,cells:CELLS,TS:TS(),
@@ -403,6 +450,7 @@ function tick(dt){
     const d=TYPES[id];
     if(typeof d.globalTick==='function'){try{d.globalTick(dt,base);}catch(e){}}
   }
+  if(!mirrorOK())return;
   for(const k in CELLS){
     const c=CELLS[k],d=TYPES[c.type];
     if(!d||typeof d.tick!=='function')continue;
@@ -414,9 +462,10 @@ function tick(dt){
 }
 
 /* ============================================================
-   ОТРИСОВКА: только арт плиток
+   ОТРИСОВКА
    ============================================================ */
 function drawCells(g){
+  if(!mirrorOK())return;
   syncBaseTiles();
   const p=me(),t=T(),ham=hammer();
   for(const k in CELLS){
@@ -440,7 +489,7 @@ function tilesArr(){
 }
 function drawPlaceHint(g,arr){
   const sel=heldKey(),d=placeableOf(sel);
-  if(!d||hammer()||!Array.isArray(arr))return false;
+  if(!d||hammer()||!mirrorOK()||!Array.isArray(arr))return false;
   const hv=hover(),pu=.5+.5*Math.sin(T()*3.4),seen=new Set();
   g.save();
   arr.forEach(([a,b])=>[[1,0],[-1,0],[0,1],[0,-1]].forEach(v=>{
@@ -482,7 +531,7 @@ function overlay(g,arr){
   return drawPlaceHint(g,arr||tilesArr());
 }
 function drawOver(g){
-  if(!g)return;
+  if(!g||!mirrorOK())return;
   const p=me(),t=T();
   for(const k in CELLS){
     const c=CELLS[k],d=TYPES[c.type];
@@ -503,25 +552,37 @@ function pack(){
     if(!d||d.id==='section')continue;
     let s=null;
     if(typeof d.serialize==='function'){try{s=d.serialize(c);}catch(e){s=null;}}
+    else if(c._rawSnap!=null)s=c._rawSnap;
     out.push([k,c.type,s]);
   }
   return out;
 }
 function apply(arr,isSnap){
   if(!Array.isArray(arr))return;
+  if(!mirrorOK()&&!isSnap)return;
   const seen=new Set();
   for(const row of arr){
     if(!Array.isArray(row))continue;
-    const k=row[0],type=row[1],s=row[2],d=TYPES[type];
-    if(!d)continue;
+    const k=row[0],type=row[1],s=row[2];
+    if(typeof k!=='string'||typeof type!=='string')continue;
     seen.add(k);
-    let c=CELLS[k];
-    const[tx,ty]=xy(k);
-    if(!c||c.type!==type)c=CELLS[k]=Object.assign({type},d.cell?d.cell({k,tx,ty,from:null}):{});
-    if(d.apply&&s!=null){try{d.apply(c,s,!!isSnap);}catch(e){}}
     if(!S.tiles.has(k)){S.tiles.add(k);if(window.Raft&&Raft.touch)Raft.touch();}
+    const d=TYPES[type];
+    const[tx,ty]=xy(k);
+    let c=CELLS[k];
+    if(!c||c.type!==type){
+      c=CELLS[k]=Object.assign({type},d&&d.cell?d.cell({k,tx,ty,from:null}):{});
+    }
+    if(d&&typeof d.apply==='function'&&s!=null){
+      try{d.apply(c,s,!!isSnap);}catch(e){}
+      delete c._rawSnap;delete c._rawSnapIsSnap;
+    }else if(s!=null){
+      c._rawSnap=s;c._rawSnapIsSnap=!!isSnap;
+    }
   }
-  for(const k in CELLS)if(!seen.has(k)&&CELLS[k].type!=='section')removeRaw(k);
+  if(isSnap){
+    for(const k in CELLS)if(!seen.has(k)&&CELLS[k].type!=='section')removeRaw(k);
+  }
   syncBaseTiles();
 }
 function hook(name,make){
@@ -585,13 +646,35 @@ function ensureHooks(){
     if(q.act!=='del'&&(byMode(q.act)||CELLS[key(tx,ty)]))return action(tx,ty,m,from);
     return orig.apply(this,arguments);
   });
-  hook('packSt',orig=>function(){const b=orig.apply(this,arguments)||{};b.rtiles=pack();return b;});
-  hook('unpackSt',orig=>function(d){if(d&&d.rtiles)apply(d.rtiles,false);return orig.apply(this,arguments);});
-  hook('packSy',orig=>function(){const b=orig.apply(this,arguments)||{};b.rtiles=pack();return b;});
-  hook('unpackSy',orig=>function(d){const r=orig.apply(this,arguments);if(d&&d.rtiles)apply(d.rtiles,true);return r;});
+  hook('packSt',orig=>function(){const b=orig.apply(this,arguments)||{};if(host())b.rtiles=pack();return b;});
+  hook('unpackSt',orig=>function(d){
+    if(d&&d.rtiles&&mirrorOK())apply(d.rtiles,false);
+    return orig.apply(this,arguments);
+  });
+  hook('packSy',orig=>function(){const b=orig.apply(this,arguments)||{};if(host())b.rtiles=pack();return b;});
+  hook('unpackSy',orig=>function(d){
+    const r=orig.apply(this,arguments);
+    if(d&&Array.isArray(d.rtiles)){
+      clearCells();
+      apply(d.rtiles,true);
+      markMirror();
+    }
+    return r;
+  });
   hook('worldSnap',orig=>function(){const b=orig.apply(this,arguments)||{};b.rtiles=pack();return b;});
-  hook('applyWorld',orig=>function(d){const r=orig.apply(this,arguments);clearCells();if(d&&d.rtiles)apply(d.rtiles,true);syncBaseTiles();return r;});
-  hook('resetLocalWorld',orig=>function(){const r=orig.apply(this,arguments);clearCells();syncBaseTiles();return r;});
+  hook('applyWorld',orig=>function(d){
+    const r=orig.apply(this,arguments);
+    clearCells();
+    if(d&&d.rtiles)apply(d.rtiles,true);
+    syncBaseTiles();
+    return r;
+  });
+  hook('resetLocalWorld',orig=>function(){
+    const r=orig.apply(this,arguments);
+    clearCells();
+    syncBaseTiles();
+    return r;
+  });
   hook('drawOverlay',orig=>function(){
     const r=orig.apply(this,arguments);
     try{
@@ -614,6 +697,7 @@ function installInput(){
     if(hammer())return;
     if(typeof tear!=='undefined'&&tear)return;
     if(placeableOf(heldKey()))return;
+    if(!mirrorOK())return;
     const w=screenToDeck(e.clientX,e.clientY);
     const k=key(Math.round(w.x/TS()),Math.round(w.y/TS()));
     const c=CELLS[k],d=c?TYPES[c.type]:null;
@@ -647,6 +731,7 @@ window.RaftTiles={
   place,action,sendAction,canPlaceAt,refundOf,canBreak,breakMsg,removeCell,clearCells,
   cells:CELLS,speedFactor,pack,apply,
   drawOnRaft,overlay,hover,drawOver,tick,
+  mirrorOK,markMirror,
   paintHints:()=>{},paintTooltips:()=>{},
   key,xy,worldOf,nearCell,countOf,takeFrom,give,host,heldKey,
   screenToDeck,tiles:tilesArr,clickable:clickableNear,
@@ -657,6 +742,7 @@ window.RaftTiles={
     for(const k in CELLS){map[k]=CELLS[k].type;const a=alphaOf(k);if(a>0)alph[k]=+a.toFixed(2);}
     return{
       kernel:'click-only',
+      mirror:mirrorOK(),guest:guestPlay(),
       registered:ORDER.slice(),
       placeables:placeables().map(d=>d.item),
       clickables:ORDER.filter(id=>typeof TYPES[id].click==='function'),

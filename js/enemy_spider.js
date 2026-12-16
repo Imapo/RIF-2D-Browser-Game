@@ -251,8 +251,8 @@
     radius: 15,
     detectRange: 270,
     loseRange: 380,
-    lungeRange: 52,
-    biteRange: 25,
+    lungeRange: 48,
+    biteRange: 24,
     biteMin: 16,
     biteMax: 26,
     stepMovement,
@@ -308,18 +308,17 @@
       const found = nearestPlayerOnIsland(mob, isl, def.loseRange);
       const target = found ? found.player : null;
       const dPlayer = found ? found.dist : Infinity;
-      const inDetect = !!target && dPlayer <= def.detectRange;
+      const canReachTarget = !!target && ES.playerSurface(target) !== 'water';
+      const inDetect = canReachTarget && dPlayer <= def.detectRange;
+      const biteReach = def.biteRange + mob.radius + 9;
 
-      if (target && dPlayer <= def.biteRange && mob.attackCd <= 0 && mob.state !== 'recover') {
-        const len = Math.max(0.001, dPlayer);
-        mob.attackCd = 0.95;
+      if (canReachTarget && dPlayer <= biteReach && mob.attackCd <= 0 && mob.state !== 'recover') {
+        mob.attackCd = 0.9;
         mob.angle = Math.atan2(target.y - mob.y, target.x - mob.x);
-        c.lungeDirX = -(target.x - mob.x) / len;
-        c.lungeDirY = -(target.y - mob.y) / len;
         c.bite = 0.22;
         ES.hurtPlayer(Math.round(rand(def.biteMin, def.biteMax)), mob.x, mob.y, '🕷️ Покил-тарантул укусил!', target);
         mob.state = 'recover';
-        mob.stateTimer = 0.32;
+        mob.stateTimer = 0.22;
         return;
       }
 
@@ -358,16 +357,16 @@
         }
       } else if (mob.state === 'windup') {
         mob.stateTimer -= dt;
-        if (target) {
+        if (canReachTarget) {
           const desired = Math.atan2(target.y - mob.y, target.x - mob.x);
           mob.angle = stepAngle(mob.angle, desired, 12.0 * dt);
         }
         if (mob.stateTimer <= 0) {
-          mob.state = target ? 'chase' : 'idle';
+          mob.state = canReachTarget ? 'chase' : 'idle';
           mob.stateTimer = 0.8;
         }
       } else if (mob.state === 'chase') {
-        if (!target) {
+        if (!canReachTarget) {
           mob.state = 'idle';
           mob.stateTimer = 0.7;
           return;
@@ -396,21 +395,32 @@
           c.lungeDirY = (target.y - mob.y) / len;
           mob.angle = Math.atan2(c.lungeDirY, c.lungeDirX);
           mob.state = 'lunge';
-          mob.stateTimer = 0.2;
+          mob.stateTimer = 0.16;
         }
       } else if (mob.state === 'lunge') {
         mob.stateTimer -= dt;
-        const moved = stepMovement(mob, isl, c.lungeDirX, c.lungeDirY, 275, dt);
+        const moved = stepMovement(mob, isl, c.lungeDirX, c.lungeDirY, 240, dt);
+        if (canReachTarget && dist(mob.x, mob.y, target.x, target.y) <= biteReach && mob.attackCd <= 0) {
+          mob.attackCd = 0.9;
+          c.bite = 0.22;
+          ES.hurtPlayer(Math.round(rand(def.biteMin, def.biteMax)), mob.x, mob.y, '🕷️ Покил-тарантул укусил!', target);
+          mob.state = 'recover';
+          mob.stateTimer = 0.22;
+          return;
+        }
 
         if (!moved || mob.stateTimer <= 0) {
-          mob.state = 'recover';
-          mob.stateTimer = 0.25;
+          mob.state = 'chase';
+          mob.stateTimer = 0.5;
         }
       } else if (mob.state === 'recover') {
         mob.stateTimer -= dt;
-        stepMovement(mob, isl, c.lungeDirX, c.lungeDirY, 48, dt);
+        if (canReachTarget) {
+          const desired = Math.atan2(target.y - mob.y, target.x - mob.x);
+          mob.angle = stepAngle(mob.angle, desired, 10.0 * dt);
+        }
         if (mob.stateTimer <= 0) {
-          mob.state = target ? 'chase' : 'idle';
+          mob.state = canReachTarget ? 'chase' : 'idle';
           mob.stateTimer = 0.35;
         }
       }

@@ -246,14 +246,14 @@
     return ES.isPointOnLand(isl, ip.x + lx, ip.y + ly, 16) ? { lx, ly } : null;
   }
 
-  const poisonByPlayer = new Map(); // playerId -> { left, next }
+  const poisonByPlayer = new Map();
 
   ES.registerType('scorpion', {
     hp: 95,
     radius: 15,
     detectRange: 215,
     loseRange: 320,
-    stingRange: 52,
+    stingRange: 44,
     animate: animateScorpion,
     draw: drawScorpion,
     populate(isl, spawnMob, h) {
@@ -329,8 +329,9 @@
       const found = nearestPlayerOnIsland(mob, isl, def.loseRange);
       const target = found ? found.player : null;
       const d = found ? found.dist : Infinity;
-      const near = !!target;
+      const near = !!target && ES.playerSurface(target) !== 'water';
       const toPlayer = target ? Math.atan2(target.y - mob.y, target.x - mob.x) : mob.angle;
+      const hitReach = def.stingRange + mob.radius + 9;
       const set = (state, time) => { mob.state = state; mob.stateTimer = time; };
       const face = (a, rate) => { mob.angle = stepAngle(mob.angle, a, rate * dt); };
       const go = (speed) => stepScMovement(mob, isl, Math.cos(mob.angle), Math.sin(mob.angle), speed, dt);
@@ -359,22 +360,21 @@
         }
       } else if (mob.state === 'chase') {
         if (!near) return set('idle', 0.8);
-        // Быстрее доворачивает на цель; если цель чуть дальше stingRange, но в пределах выпада — поддавливает
         face(toPlayer, 7.5);
-        if (d <= def.stingRange) {
+        if (d <= hitReach) {
           if (mob.attackCd > 0) return;
           c.aim = toPlayer;
           if ((c.hits || 0) < 1) set('grab', 0.24);
           else set('windup', 0.36);
           return;
         }
-        go(d < def.stingRange + 42 ? 96 : 84);
+        go(d < hitReach + 36 ? 96 : 84);
       } else if (mob.state === 'grab') {
         face(toPlayer, 6);
         if (mob.stateTimer <= 0) {
           c.hits = (c.hits || 0) + 1;
           mob.attackCd = 0.45;
-          if (target && d <= def.stingRange + 6) {
+          if (target && ES.playerSurface(target) !== 'water' && dist(mob.x, mob.y, target.x, target.y) <= hitReach + 4) {
             ES.hurtPlayer(Math.round(rand(8, 12)), mob.x, mob.y, '🦂 Скорпион схватил клешнёй!', target);
           }
           set('chase', 6);
@@ -383,15 +383,18 @@
         face(c.aim || toPlayer, 10);
         if (mob.stateTimer <= 0) set('sting', 0.22);
       } else if (mob.state === 'sting') {
-        // Небольшой рывок вперёд во время удара жалом
-        if (mob.stateTimer > 0.08) go(115);
+        if (mob.stateTimer > 0.08) go(105);
         if (mob.stateTimer <= 0.12 && mob.attackCd <= 0) {
           mob.attackCd = 0.8;
           c.hits = 0;
-          if (target && d <= def.stingRange + 14 && Math.abs(normAngle(toPlayer - (c.aim || toPlayer))) < 1.05) {
-            ES.hurtPlayer(16, mob.x, mob.y, '🦂 Укол жалом! Вы отравлены.', target);
-            const pid = target.id != null ? target.id : 'me';
-            poisonByPlayer.set(pid, { left: 5, next: 1 });
+          if (target && ES.playerSurface(target) !== 'water') {
+            const curD = dist(mob.x, mob.y, target.x, target.y);
+            const curAng = Math.atan2(target.y - mob.y, target.x - mob.x);
+            if (curD <= hitReach + 6 && Math.abs(normAngle(curAng - (c.aim || curAng))) < 0.95) {
+              ES.hurtPlayer(16, mob.x, mob.y, '🦂 Укол жалом! Вы отравлены.', target);
+              const pid = target.id != null ? target.id : 'me';
+              poisonByPlayer.set(pid, { left: 5, next: 1 });
+            }
           }
         }
         if (mob.stateTimer <= 0) set('chase', 6);
