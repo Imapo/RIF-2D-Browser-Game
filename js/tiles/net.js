@@ -41,7 +41,7 @@ R.register({
   id:'net',item:'raft_net',mode:'net',
   name:'Секция с сетью',
   desc:'Ловит проплывающий мусор сама и держит до 8 находок. Клик по сети забирает улов.',
-  cost:{wood:4,rope:2,net:2},btn:'Собрать',color:'95,208,200',reach:74,
+  cost:{wood:6,net:4,rope:8},btn:'Собрать',color:'95,208,200',reach:74,
   placedMsg:'🕸 Сеть поставлена — мусор будет копиться сам',
   icon:meshIcon,
 

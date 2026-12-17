@@ -13,6 +13,7 @@ const HOOK_COST=[{wood:6,rope:2},{wood:10,scrap:4},{wood:14,scrap:6,circuit:2}];
 const RECIPES=[
   {id:'t_spear',n:'Примитивное копьё',d:'Удар — ЛКМ в сторону курсора. Урон наносит наконечник.',cost:{wood:10,rope:2},tool:1},
   {id:'t_hammer',n:'Примитивный молоток',d:'Строит плиты и разбирает их удержанием ЛКМ 4 секунды.',cost:{wood:10},tool:1},
+  {id:'net',n:'Сеть',d:'Прочная рыболовная и уловистая сеть, сплетённая из верёвки.',cost:{rope:10}},
   {id:'w_hat_diver',n:'Шлем аквалангиста',d:'−20% к скорости замерзания в воде.',cost:{glass:4,plastic:2,rope:1},diver:1},
   {id:'w_top_diver',n:'Куртка аквалангиста',d:'−20% к скорости замерзания в воде.',cost:{cloth:6,plastic:3,rope:2},diver:1},
   {id:'w_bot_diver',n:'Штаны аквалангиста',d:'−20% к скорости замерзания в воде.',cost:{cloth:5,plastic:2,rope:1},diver:1},

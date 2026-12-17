@@ -84,27 +84,12 @@
     return null;
   }
 
-  function stepMovement(mob, isl, dxWorld, dyWorld, speed, dt) {
-    const nx = mob.x + dxWorld * speed * dt;
-    const ny = mob.y + dyWorld * speed * dt;
-
-    if (!crabOnLand(isl, nx, ny) || !ES.isPointOnLand(isl, nx, ny, 8)) {
-      return false;
-    }
-
-    const old = { x: mob.x, y: mob.y, lx: mob.lx, ly: mob.ly };
-    const resolved = ES.resolveMobCollisions(isl, nx, ny, mob.radius);
-    if (!crabOnLand(isl, resolved.x, resolved.y)) {
-      Object.assign(mob, old);
-      return false;
-    }
-
-    const ip = ES.getIslandPos(isl);
-    mob.x = resolved.x;
-    mob.y = resolved.y;
-    mob.lx = mob.x - ip.x;
-    mob.ly = mob.y - ip.y;
-    return true;
+  function stepMovement(mob, isl, dxWorld, dyWorld, speed, dt, turnRate = 0) {
+    return ES.moveMob(mob, isl, dxWorld, dyWorld, speed, dt, {
+      shoreMargin: 8,
+      turnRate,
+      customCheck: (wx, wy) => crabOnLand(isl, wx, wy)
+    });
   }
 
   const K = 0.085;
@@ -405,7 +390,7 @@
           return;
         }
         const a = toPlayer + Math.sin((c.t || 0) * 2.5) * 0.75;
-        if (!go(a, 92)) go(a + c.dir * 1.1, 70);
+        go(a, 92);
       } else if (mob.state === 'strike') {
         face(toPlayer, 5);
         if (mob.stateTimer <= 0) {

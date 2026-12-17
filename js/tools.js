@@ -415,16 +415,20 @@ function register(def){
 }
 
 register({id: 'spear', item: 't_spear', n: 'Копьё', mode: 'tap',
-  rest: VISUAL.spear.rest, draw: VISUAL.spear.draw, onTap(ctx){ return spearUse(ctx.ang); }});
+  rest: VISUAL.spear.rest, draw: VISUAL.spear.draw,
+  craft: {cost: {wood: 10, stone: 1, rope: 2}, tool: 1},
+  onTap(ctx){ return spearUse(ctx.ang); }});
 register({id: 'hammer', item: 't_hammer', n: 'Киянка', mode: 'hold',
-  rest: VISUAL.hammer.rest, draw: VISUAL.hammer.draw, onHoldDown: hammerDown});
+  rest: VISUAL.hammer.rest, draw: VISUAL.hammer.draw,
+  craft: {cost: {wood: 10, rope: 2}, tool: 1},
+  onHoldDown: hammerDown});
 register({id: 'hook', n: 'Крюк', mode: 'off', rest: VISUAL.hook.rest, draw: VISUAL.hook.draw});
 register({
   id: 'oar', item: 't_oar', n: 'Весло', shopName: 'Примитивное весло', mode: 'tap',
   rest: VISUAL.oar.rest, draw: VISUAL.oar.draw,
   iconAt: (c, r) => oarIcon(c, r), icon2d: c => oarIcon(c, 14),
   desc: 'С края плота держи ЛКМ или E: восток — разгон, запад — задний ход, поперёк — меняешь курс.',
-  craft: {cost: {wood: 6, rope: 2}, tool: 1},
+  craft: {cost: {wood: 4, rope: 2}, tool: 1},
   onTap(ctx){ return rowStroke(ctx.ang); },
   overlay: rowOverlay
 });

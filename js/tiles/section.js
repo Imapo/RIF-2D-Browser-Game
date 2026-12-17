@@ -64,7 +64,7 @@ R.register({
   id:'section',item:'raft_kit',mode:'kit',
   name:'Секция плота',
   desc:'Возьми в руки и кликни по свободной клетке рядом с плотом. Разбирается киянкой.',
-  cost:{wood:4,rope:1},btn:'Собрать',color:'255,196,107',reach:70,
+  cost:{wood:4,rope:8},btn:'Собрать',color:'255,196,107',reach:70,
   placedMsg:'🪵 Секция установлена',
   legacyRefund:true,
   icon:sectionIcon,

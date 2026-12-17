@@ -1,6 +1,8 @@
 /* ============================================================
    RIF — ЛУТ: ЕДИНАЯ система для воды, плота и островов.
    window.RaftLoot
+   • Одежда — в wear.json, остальной лут — в loot_items.json.
+     Резервных копий в коде нет: без этих файлов лут не работает.
    • simTick(dt, rs, travel, dY): rs может быть отрицательным
      (задний ход), dY — поперечный сдвиг мира за кадр. Вода и
      острова едут, палуба стоит; островной лут держится за остров.
@@ -8,56 +10,122 @@
 (function(){
 'use strict';
 const TAU=Math.PI*2;
-const NAME={wood:'Доска',plastic:'Пластик',leaf:'Пальм. лист',rope:'Верёвка',scrap:'Металлолом',stone:'Камень',cloth:'Ткань',can:'Банка',glass:'Стекло',net:'Сеть',circuit:'Плата',crate:'Ящик',chest:'Сундук'};
-// Металлолом (scrap) и камень (stone) — только на островах; платы (circuit) — только в сундуках; сети (net) — только крафт
-const ALLW={wood:27,plastic:21,leaf:15,rope:13,can:10,glass:8,cloth:8,crate:4,chest:2};
-const CONT={barrel:[2,4],crate:[3,6],chest:[5,8]};
-const WEAR={
-  w_hat_cap:{n:'Бейсболка',slot:'hat',s:'cap',w:3},
-  w_hat_beanie:{n:'Шапка',slot:'hat',s:'beanie',w:3},
-  w_hat_straw:{n:'Соломенная шляпа',slot:'hat',s:'straw',w:3},
-  w_hat_pirate:{n:'Треуголка',slot:'hat',s:'pirate',w:1.4},
-  w_hat_captain:{n:'Капитанская фуражка',slot:'hat',s:'captain',w:1.4},
-  w_hat_diver:{n:'Шлем аквалангиста',slot:'hat',s:'divermask',w:0,diver:1},
-  w_top_tee:{n:'Футболка',slot:'top',s:'tee',w:3},
-  w_top_long:{n:'Лонгслив',slot:'top',s:'long',w:2.4},
-  w_top_jacket:{n:'Куртка',slot:'top',s:'jacket',w:2.4},
-  w_top_hoodie:{n:'Худи',slot:'top',s:'hoodie',w:2},
-  w_top_vest:{n:'Жилет',slot:'top',s:'vest',w:2},
-  w_top_diver:{n:'Куртка аквалангиста',slot:'top',s:'divertop',w:0,diver:1},
-  w_bot_pants:{n:'Брюки',slot:'bottom',s:'pants',w:3},
-  w_bot_shorts:{n:'Шорты',slot:'bottom',s:'shorts',w:2.6},
-  w_bot_rolled:{n:'Подвёрнутые брюки',slot:'bottom',s:'rolled',w:2},
-  w_bot_diver:{n:'Штаны аквалангиста',slot:'bottom',s:'diverpants',w:0,diver:1},
-  w_shoes_boots:{n:'Сапоги',slot:'shoes',s:'boots',w:3},
-  w_shoes_sneakers:{n:'Ботинки',slot:'shoes',s:'sneakers',w:3},
-  w_shoes_sandals:{n:'Сандалии',slot:'shoes',s:'sandals',w:2},
-  w_shoes_fins:{n:'Ласты',slot:'shoes',s:'fins',w:0,diver:1},
-  w_gloves_work:{n:'Рабочие перчатки',slot:'gloves',s:'work',w:2.6},
-  w_gloves_mittens:{n:'Варежки',slot:'gloves',s:'mittens',w:1.8},
-  w_gloves_fingerless:{n:'Митенки',slot:'gloves',s:'fingerless',w:1.8},
-  w_gloves_diver:{n:'Перчатки аквалангиста',slot:'gloves',s:'divergloves',w:0,diver:1}
-};
-const TOOL={
-  t_spear:{n:'Примитивное копьё',tool:'spear'},
-  t_hammer:{n:'Деревянная киянка',tool:'hammer'},
-  t_oar:{n:'Весло',tool:'oar'}
-};
-const CUSTOM={};
-for(const k in WEAR){NAME[k]=WEAR[k].n;ALLW[k]=WEAR[k].w}
-for(const k in TOOL)NAME[k]=TOOL[k].n;
+const WEAR_URL='wear.json';
+const LOOT_ITEMS_URL='loot_items.json';
+/* папка самого loot.js (например js/); читать можно только во время загрузки скрипта */
+const SCRIPT_SRC=(typeof document!=='undefined'&&document.currentScript&&document.currentScript.src)||'';
+const SCRIPT_DIR=SCRIPT_SRC.slice(0,SCRIPT_SRC.split('?')[0].lastIndexOf('/')+1);
 
-const TEAR_TIME={cap:1.2,beanie:1.3,straw:1.5,pirate:1.6,captain:1.4,
-  tee:2,long:2.4,jacket:3,hoodie:3,vest:2.2,pants:2.6,shorts:1.6,rolled:2.4,
-  boots:1.6,sneakers:1.5,sandals:1.1,work:1.1,mittens:1.3,fingerless:1};
+const NAME={},ALLW={},CONT={},WEAR={},TOOL={},BODY={},CUSTOM={};
+let RARE_BOOST=['glass','can','rope'],RARE_MULT=1.6;
+let catalogReady=false,catalogPromise=null,worldGen=0;
+
+const WET_MIN=.15;
+const isObj=o=>!!o&&typeof o==='object'&&!Array.isArray(o);
+
+function applyCatalogs(wearJson,lootJson){
+  const wSrc=wearJson,lSrc=lootJson;
+  for(const k of Object.keys(ALLW))delete ALLW[k];
+
+  for(const k of Object.keys(NAME))delete NAME[k];
+  for(const k of Object.keys(CONT))delete CONT[k];
+  for(const k of Object.keys(WEAR))delete WEAR[k];
+  for(const k of Object.keys(TOOL))delete TOOL[k];
+  for(const k of Object.keys(BODY))delete BODY[k];
+
+  const meta=lSrc.meta||{};
+  RARE_BOOST=Array.isArray(meta.rareBoostItems)?meta.rareBoostItems.slice():['glass','can','rope'];
+  RARE_MULT=typeof meta.rareBoostMult==='number'?meta.rareBoostMult:1.6;
+
+  const res=lSrc.resources||{};
+  for(const k in res){
+    const r=res[k];if(!r)continue;
+    NAME[k]=r.n||k;
+    if(typeof r.weight==='number'&&r.weight>0)ALLW[k]=r.weight;
+    if(r.body)BODY[k]=Object.assign({rad:12,mass:1},r.body);
+  }
+
+  const cont=lSrc.containers||{};
+  for(const k in cont){
+    const c=cont[k];if(!c)continue;
+    NAME[k]=c.n||k;
+    if(typeof c.weight==='number'&&c.weight>0)ALLW[k]=c.weight;
+    if(Array.isArray(c.countRange)&&c.countRange.length>=2)CONT[k]=[c.countRange[0],c.countRange[1]];
+    if(c.body)BODY[k]=Object.assign({rad:15,mass:2.2},c.body);
+  }
+
+  const tools=lSrc.tools||{};
+  for(const k in tools){
+    const t=tools[k];if(!t)continue;
+    NAME[k]=t.n||k;
+    TOOL[k]={n:t.n||k,tool:t.tool||k};
+    if(t.body)BODY[k]=Object.assign({rad:13,mass:.9},t.body);
+  }
+
+  for(const k in wSrc){
+    const w=wSrc[k];if(!w)continue;
+    WEAR[k]=Object.assign({warm:0},w);
+    NAME[k]=w.n||k;
+    if(typeof w.w==='number')ALLW[k]=w.w;
+    if(w.body)BODY[k]=Object.assign({rad:13,mass:.9},w.body);
+  }
+
+  for(const k in CUSTOM){
+    const def=CUSTOM[k];
+    if(def&&def.name)NAME[k]=def.name;
+    if(def&&def.tool){TOOL[k]={n:(def&&def.name)||k,tool:def.tool};if(!NAME[k])NAME[k]=TOOL[k].n}
+  }
+  catalogReady=true;
+}
+
+function loadCatalogs(opts){
+  opts=opts||{};
+  const w=opts.wearData||(typeof window!=='undefined'&&window.__RIF_WEAR_DATA__);
+  const l=opts.lootData||(typeof window!=='undefined'&&window.__RIF_LOOT_ITEMS_DATA__);
+  if(isObj(w)&&isObj(l)){
+    applyCatalogs(w,l);
+    return Promise.resolve({wear:WEAR,lootItems:l});
+  }
+  if(catalogPromise)return catalogPromise;
+  const getAt=url=>fetch(url).then(r=>{if(!r.ok)throw new Error(url+': HTTP '+r.status);return r.json()});
+  /* сначала рядом с loot.js, потом рядом со страницей */
+  const get=name=>SCRIPT_DIR?getAt(SCRIPT_DIR+name).catch(()=>getAt(name)):getAt(name);
+  catalogPromise=Promise.all([get(opts.wearUrl||WEAR_URL),get(opts.lootItemsUrl||LOOT_ITEMS_URL)])
+    .then(([wJson,lJson])=>{
+      if(!isObj(wJson)||!isObj(lJson))throw new Error('неверный формат JSON');
+      applyCatalogs(wJson,lJson);
+      return{wear:WEAR,lootItems:lJson};
+    })
+    .catch(e=>{
+      catalogPromise=null; // следующий вызов попробует снова
+      console.error('RaftLoot: каталоги не загружены —',e);
+      throw e;
+    });
+  return catalogPromise;
+}
+const whenReady=fn=>loadCatalogs().then(fn,()=>{});
+loadCatalogs().catch(()=>{});
+
+/* характеристики одежды для player.js: по слоту и фасону */
+function wearStats(slot,s){
+  for(const k in WEAR){
+    const w=WEAR[k];
+    if(w.slot===slot&&w.s===s)return Object.assign({id:k,n:w.n,draw:w.draw},w.stats);
+  }
+  return null;
+}
+
 function tearInfo(k){
   const w=WEAR[k];if(!w)return null;
+  if(w.tear&&typeof w.tear==='object'){
+    return Object.assign({dur:2,min:0,max:0,note:''},w.tear);
+  }
   if(w.diver)return{dur:5,min:0,max:0,note:'Резина и неопрен — ткани не будет'};
-  if(w.slot==='shoes')return{dur:TEAR_TIME[w.s]||1.5,min:0,max:0,note:'Обувь ткани не даёт'};
-  if(w.slot==='gloves')return{dur:TEAR_TIME[w.s]||1.1,min:1,max:1,note:'Максимум 1 ткань'};
-  if(w.slot==='hat')return{dur:TEAR_TIME[w.s]||1.4,min:1,max:2,note:'1–2 ткани'};
-  if(w.slot==='top')return{dur:TEAR_TIME[w.s]||2.4,min:1,max:3,note:'1–3 ткани'};
-  if(w.slot==='bottom')return{dur:TEAR_TIME[w.s]||2.2,min:1,max:3,note:'1–3 ткани'};
+  if(w.slot==='shoes')return{dur:1.5,min:0,max:0,note:'Обувь ткани не даёт'};
+  if(w.slot==='gloves')return{dur:1.1,min:1,max:1,note:'Максимум 1 ткань'};
+  if(w.slot==='hat')return{dur:1.4,min:1,max:2,note:'1–2 ткани'};
+  if(w.slot==='top')return{dur:2.4,min:1,max:3,note:'1–3 ткани'};
+  if(w.slot==='bottom')return{dur:2.2,min:1,max:3,note:'1–3 ткани'};
   return{dur:2,min:1,max:2,note:'1–2 ткани'};
 }
 const CLOTH_COLORS=['#d9772b','#c0392b','#3b82c4','#2f8f5b','#e8c24a','#7a4fa0','#e9e6df','#2b2f36','#3b4a63','#8a6a3a','#2fa8e0','#5fd0c8'];
@@ -87,10 +155,12 @@ function rollWearSeeded(k,seed){
   const c=CLOTH_COLORS[Math.floor(hs(seed,7.31)*CLOTH_COLORS.length)%CLOTH_COLORS.length];
   return{c,c2:shadeHex(c,-.3)};
 }
-const wearEnc=w=>w?(w.c||'').replace('#','')+':'+(w.c2||'').replace('#',''):'';
+const wearEnc=w=>w?(w.c||'').replace('#','')+':'+(w.c2||'').replace('#','')+(w.wet>0?':'+Math.round(w.wet*100):''):'';
 function wearDec(s){
   if(!s)return undefined;const a=String(s).split(':');if(!a[0])return undefined;
-  return{c:'#'+a[0],c2:a[1]?'#'+a[1]:undefined};
+  const o={c:'#'+a[0],c2:a[1]?'#'+a[1]:undefined};
+  if(a[2])o.wet=clamp(a[2]/100,0,1);
+  return o;
 }
 
 function drawTool(c,k,r){
@@ -161,7 +231,7 @@ function drawTool(c,k,r){
 }
 
 function drawWear(c,k,r,col){
-  const st=WEAR[k].s,dark=shadeHex(col,-.32),light=shadeHex(col,.32);
+  const st=WEAR[k].draw||WEAR[k].s,dark=shadeHex(col,-.32),light=shadeHex(col,.32);
   const bodyGrad=(x0,y0,x1,y1)=>{
     const g=c.createLinearGradient(x0,y0,x1,y1);
     g.addColorStop(0,light);g.addColorStop(.5,col);g.addColorStop(1,dark);
@@ -309,10 +379,41 @@ function drawWear(c,k,r,col){
   c.restore();
 }
 
-function icon(c,k,r,w){
+function drawDrop(c,x,y,s){
+  c.save();c.fillStyle='#55c3ff';c.strokeStyle='#08324f';c.lineWidth=1;
+  c.beginPath();c.moveTo(x,y-s);c.quadraticCurveTo(x+s,y+s*.2,x,y+s*.7);c.quadraticCurveTo(x-s,y+s*.2,x,y-s);
+  c.fill();c.stroke();c.restore();
+}
+
+/* ---------- влажность вещей ---------- */
+const player=()=>window.RaftPlayer,myself=()=>typeof ME!=='undefined'?ME:(D&&D.me?D.me():null);
+function invWet(k,w){
+  const d=WEAR[k],P=player();
+  const known=P&&P.wetOf?P.wetOf(myself(),d.slot,d.s,w&&w.c,w&&w.wet):null;
+  return known!=null?known:(w&&w.wet)||0;
+}
+/* копия цвета вещи с текущей влажностью — для брошенной из инвентаря */
+const withWet=c=>c&&WEAR[c.k]?Object.assign({},c,{w:Object.assign({},c.w,{wet:invWet(c.k,c.w)})}):c;
+/* полоска: сколько воды в вещи (нет полоски — сухая) */
+function wetBar(c,wet,y,half,h){
+  if(!(wet>.02))return;
+  c.save();
+  c.fillStyle='rgba(4,18,30,.85)';c.beginPath();c.roundRect(-half-1,y-1,half*2+2,h+2,(h+2)/2);c.fill();
+  c.fillStyle='#4cc3ff';c.beginPath();c.roundRect(-half,y,Math.max(h,half*2*Math.min(1,wet)),h,h/2);c.fill();
+  c.restore();
+}
+
+/* world=true — предмет в мире: влажность берётся из него самого, полоску рисует drawItem */
+function icon(c,k,r,w,world){
   if(CUSTOM[k]){CUSTOM[k].draw(c,k,r,w);return}
   if(TOOL[k]){drawTool(c,k,r);return}
-  if(WEAR[k]){drawWear(c,k,r,(w&&w.c)||'#c9a45a');return}
+  if(WEAR[k]){
+    const amount=world?(w&&w.wet)||0:invWet(k,w),wet=amount>WET_MIN,base=(w&&w.c)||'#c9a45a';
+    drawWear(c,k,r,wet?shadeHex(base,-.3):base);
+    if(wet&&!world)drawDrop(c,r*.85,-r*.55,r*.42); // на лежащей вещи — только полоска
+    if(!world)wetBar(c,amount,r*.86,r,Math.max(2.5,r*.26));
+    return;
+  }
   c.save();c.lineJoin='round';c.lineCap='round';
   if(k==='wood'){
     const d=c.createLinearGradient(0,-r*.5,0,r*.5);
@@ -457,12 +558,15 @@ function icon(c,k,r,w){
   c.restore();
 }
 
-function bodyFor(k){return CONT[k]?{rad:15,mass:2.2}:isUnique(k)?{rad:13,mass:.9}:{rad:12,mass:1}}
+function bodyFor(k){
+  if(BODY[k])return BODY[k];
+  return CONT[k]?{rad:15,mass:2.2}:isUnique(k)?{rad:13,mass:.9}:{rad:12,mass:1};
+}
 function pickRes(rare){
   const e={};let s=0;
   for(const k in ALLW){
     if(CONT[k]||isUnique(k)||k==='circuit'||k==='net')continue;
-    e[k]=ALLW[k]*(rare&&['glass','can','rope'].includes(k)?1.6:1);s+=e[k];
+    e[k]=ALLW[k]*(rare&&RARE_BOOST.includes(k)?RARE_MULT:1);s+=e[k];
   }
   if(rare){
     // Платы встречаются исключительно в сундуках
@@ -503,12 +607,14 @@ function mkItem(o){
     hook:false,hb:null,deck:false,rest:false,park:false,deckT:0,age:0,cd:0,fly:0,
     isl:null,ii:0,ioy:0,opt:0,ox:0,oy:0},o.extra||{});
 }
-function pushItem(wx,y){const k=pick();items.push(mkItem({k,wx,y,w:WEAR[k]?rollWear(k):undefined}))}
+function pushItem(wx,y){const k=pick();items.push(mkItem({k,wx,y,w:WEAR[k]?Object.assign(rollWear(k),{wet:(WEAR[k].stats||{}).soak>0?1:0}):undefined}))}
 function spawnFlow(){
+  if(!catalogReady)return;
   const v=D.viewport();
   pushItem(D.travel()+v.w/2+60+Math.random()*LOOT_AHEAD,D.camY()+(Math.random()*2-1)*(v.h/2+180));
 }
 function seedFlow(){
+  if(!catalogReady){const g=worldGen;whenReady(()=>{if(g===worldGen)seedFlow()});return}
   if(D.net.on()&&!D.net.host())return;
   const v=D.viewport(),n=flowTarget();
   for(let i=0;i<n;i++)pushItem(D.travel()+(Math.random()*2-1)*(v.w/2+200),D.camY()+(Math.random()*2-1)*(v.h/2+120));
@@ -519,6 +625,7 @@ function seedFlow(){
 function islandNodes(isl){return 6+Math.floor(hs(isl.seed,3)*7)}
 function seedIsland(isl){
   if(!isl||isl._seeded)return;
+  if(!catalogReady){const g=worldGen;whenReady(()=>{if(g===worldGen)seedIsland(isl)});return}
   if(D.net.on()&&!D.net.host()){isl._seeded=true;return}
   isl._seeded=true;
   const bias=isl.bias||{wood:12,leaf:8,rope:6,scrap:6,stone:8,glass:5,can:4,cloth:4};
@@ -543,6 +650,7 @@ function islandMark(it,taken){
   if(it&&it.isl!=null&&D.islandMark)D.islandMark(it.isl,it.ii|0,!!taken);
 }
 function spawnDropped(c,x,y){
+  if(WEAR[c.k]&&(!c.w||c.w.wet==null))c=withWet(c); // бросили в обход dropItem
   const deck=D.raftAt(x,y);
   items.push(mkItem({k:c.k,n:isUnique(c.k)?1:(c.n||1),w:c.w,wx:x+D.travel(),y,
     extra:{deck,cd:deck?0:1.2,park:!deck}}));
@@ -566,6 +674,7 @@ function dropNearPlayer(c,p){
 }
 function dropItemNet(c,src){
   if(!c)return;
+  c=withWet(c);
   const me=D.me(),a=Math.random()*TAU,d=Math.sqrt(Math.random())*30;
   const x=me.x+Math.cos(a)*d,y=me.y+Math.sin(a)*d;
   if(D.net.on()&&!D.net.host())D.net.send('act',{a:'idrop',src:src||null,k:c.k,n:c.n||1,w:c.w||null,x:Math.round(x),y:Math.round(y),from:meId()});
@@ -575,6 +684,7 @@ function dropItemNet(c,src){
 function dropItem(c){
   if(!c)return;
   if(D.net.on()&&!D.net.host()){dropItemNet(c,null);return}
+  c=withWet(c);
   const a=Math.random()*TAU,d=Math.sqrt(Math.random())*30,me=D.me();
   spawnDropped(c,me.x+Math.cos(a)*d,me.y+Math.sin(a)*d);D.ui();
 }
@@ -610,10 +720,12 @@ function nearestWear(x,y,r){
 function snd(n,k,q,x,y){if(D.sfxAt)D.sfxAt(n,k,q,x,y);else if(D.sfx)D.sfx(n,k,q)}
 
 function collect(it,p){
-  p=p||D.me();if(!p||p.eaten||p.dead)return false;
+  p=p||D.me();if(!catalogReady||!p||p.eaten||p.dead)return false;
   const mine=p.id===meId();
   if(isUnique(it.k)){
     const gift={k:it.k,n:1,w:it.w||(WEAR[it.k]?rollWearSeeded(it.k,it.id*3.1):undefined)};
+    if(mine&&WEAR[it.k]&&gift.w&&player()&&player().rememberWet)
+      player().rememberWet(p,WEAR[it.k].slot,WEAR[it.k].s,gift.w.c,gift.w.wet);
     const left=D.placePlayer(p.id,[gift]);
     if(!left.length){
       D.addGot();snd('pick',it.k,1,it.x,it.y);islandMark(it,true);
@@ -758,6 +870,8 @@ function simTick(dt,rs,travel,dY){
   for(let i=items.length-1;i>=0;i--){
     const it=items[i];it.age+=dt;
     if(it.cd>0)it.cd-=dt;if(it.hitCd>0)it.hitCd-=dt;
+    if(WEAR[it.k]&&it.w&&!it.hook&&!(it.fly>0)&&player()&&player().wetStep)
+      it.w.wet=player().wetStep(WEAR[it.k].slot,WEAR[it.k].s,it.w.wet||0,!it.deck&&!it.rest,dt);
     if(it.fly>0){
       it.fly-=dt;it.wx+=it.vx*dt;it.y+=it.vy*dt-shift;
       it.vx*=Math.exp(-1.6*dt);it.vy*=Math.exp(-1.6*dt);
@@ -795,6 +909,12 @@ function simTick(dt,rs,travel,dY){
       it.wx+=it.vx*dt;it.y+=it.vy*dt-shift;
       it.vx*=Math.exp(-1.7*dt/it.mass);it.vy*=Math.exp(-2.3*dt/it.mass);
       it.x=it.wx-travel;solveItem(it,dt,rs,cols);
+    }
+    /* хост и одиночная игра: всё, что оказалось на суше, ложится на землю */
+    if(!it.deck&&!it.rest&&!it.hook&&window.RaftIslands&&window.RaftIslands.at(it.x,it.y)){
+      it.rest=true;it.park=false;it.vx=0;it.vy=0;
+      const home=it.isl!=null?islandById(it.isl):null;
+      if(home)it.ioy=it.y-home.y; // иначе вернулся бы на прежнее место
     }
     if(it.deck&&it.deckT>60){
       if(D.burst)D.burst(it.x,it.y,'#dff2fb',5,40,.4);items.splice(i,1);continue;
@@ -856,6 +976,10 @@ function guestTick(dt,travel){
       }
     }
     it.wx=wx;it.y=wy;it.x=wx-travel;
+    /* всё, что оказалось на суше, ложится на землю, а не качается как в воде */
+    if(!it.deck&&!it.rest&&!it.hook&&!(it.fly>0)&&window.RaftIslands&&window.RaftIslands.at(it.x,it.y)){
+      it.rest=true;it.park=false;it.vx=0;it.vy=0;
+    }
   }
   if(dead.length)items=items.filter(i=>dead.indexOf(i)<0);
 }
@@ -923,7 +1047,7 @@ function drawItem(g,it){
     g.beginPath();g.ellipse(0,lift+5,r*.86,r*.36,0,0,TAU);g.fill();
   }
   if(solid||fly){
-    g.save();g.rotate(rot);g.globalAlpha=.98*fade;icon(g,it.k,r,it.w);g.restore();
+    g.save();g.rotate(rot);g.globalAlpha=.98*fade;icon(g,it.k,r,it.w,true);g.restore();
   }else{
     g.save();
     g.globalAlpha=.28*fade;g.strokeStyle='#dff4ff';g.lineWidth=1;
@@ -932,16 +1056,17 @@ function drawItem(g,it){
 
     const wl=r*.24,dep=r*1.45,SL=6,half=r*2.3;
     g.save();g.beginPath();g.rect(-half,-half*1.7,half*2,wl+half*1.7);g.clip();
-    g.rotate(rot);g.globalAlpha=.98*fade;icon(g,it.k,r,it.w);g.restore();
+    g.rotate(rot);g.globalAlpha=.98*fade;icon(g,it.k,r,it.w,true);g.restore();
     for(let i=0;i<SL;i++){
       const y0=wl+dep*i/SL,y1=wl+dep*(i+1)/SL,f=(i+.5)/SL,a=.46*Math.pow(1-f,1.65);
       if(a<=.012)continue;
       const wob=Math.sin(t*2.15+it.ph+i*.85)*Math.pow(i/SL,1.45)*1.25;
       g.save();g.beginPath();g.rect(-half,y0-.4,half*2,y1-y0+.8);g.clip();
-      g.translate(wob,0);g.rotate(rot);g.globalAlpha=a*fade;icon(g,it.k,r,it.w);g.restore();
+      g.translate(wob,0);g.rotate(rot);g.globalAlpha=a*fade;icon(g,it.k,r,it.w,true);g.restore();
     }
   }
   g.globalAlpha=fade;
+  if(WEAR[it.k])wetBar(g,(it.w&&it.w.wet)||0,r+4,13,4);
   if(it.n>1){
     g.font='700 11px system-ui';g.textAlign='center';
     g.fillStyle='rgba(0,20,40,.78)';g.fillText('×'+it.n,1,r+13);
@@ -1020,7 +1145,7 @@ function unpackState(arr,tms){
       o.s1wx=wx;o.s1y=y;o.s1t=st;
       if(!o.hook&&!(o.fly>0)&&!o.rest)o.r=v[4];
       o.n=v[6]||undefined;o.deck=!!v[7]&&!o.hook;o.rest=rest&&!o.hook;
-      if(w&&!o.w)o.w=w;
+      if(w)o.w=w;
       if(fly>0&&!(o.fly>0))o.fly=fly;
       o.missT=null;
       if(o.opt){
@@ -1069,10 +1194,12 @@ function unpackState(arr,tms){
   if(removedRecent.size>60)removedRecent.clear();
   items=next;
 }
-function reset(){items=[];lootTrail=[];IID=0;spawnT=1.2;hookLock=false;clockOffL=null;removedRecent.clear()}
-function init(d){if(ready)return true;D=d;ready=true;return true}
+function reset(){worldGen++;items=[];lootTrail=[];IID=0;spawnT=1.2;hookLock=false;clockOffL=null;removedRecent.clear()}
+function init(d){if(ready)return true;D=d;ready=true;loadCatalogs();return true}
 
 window.RaftLoot={NAME,WEAR,TOOL,icon,
+  isCatalogReady:()=>catalogReady,
+  loadCatalogs,wearStats,WET_MIN,
   register:(k,def)=>{
     CUSTOM[k]=def;
     if(def&&def.name)NAME[k]=def.name;

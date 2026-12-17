@@ -1,5 +1,5 @@
 /* ============================================================
-   RIF — ИГРОК: гардероб, инструменты, тепло, ласты, шаги,
+   RIF — ИГРОК: гардероб, инструменты, тепло, намокание, ласты, шаги,
    удары (ac), РАЗРЫВ ТКАНИ (tr) и СМЕРТЬ (dd) — всё в presence.
    ПЛАВАНИЕ: кроль, тело слегка ролится, фаза даёт события гребка.
    ПАЛУБА: стоящий на плоту рисуется через Raft.applyDeck — тело
@@ -20,7 +20,19 @@ const H={};
 const add=(slot,id,n,o)=>{P[slot][id]=Object.assign({n},o||{})};
 const HY=-14.6,none=(s,n)=>add(s,'none',n||'Нет'),TRUNK='#2f6f8f';
 const DIVER={hat:'divermask',top:'divertop',bottom:'diverpants',gloves:'divergloves',shoes:'fins'};
-const COLD_MAX=100,COLD_RATE=5.6,COLD_WARM=14,SPEAR_LEN=36;
+const COLD_MAX=100,SPEAR_LEN=36;
+/* ---------- БАЛАНС: тепло, намокание, здоровье (секунды и очки из 100) ---------- */
+const COLD_WATER=5.6,      // замерзание в воде без одежды, очков/с
+COLD_SOLID=.25,            // замерзание на плоту/острове без одежды (~7 минут до предела)
+WARMTH_NEED=24,            // меньше этой суммы stats.cold — медленно мёрзнешь и на суше
+WARMTH_FULL=62,            // с этой суммы согревание максимальное
+WARM_MIN=.7,WARM_MAX=5,    // согревание в сухой одежде, очков/с
+COLD_DMG_WATER=7,COLD_DMG_SOLID=1, // урон в секунду при полном замерзании
+SOAK_RATE=.25,             // soak=1 → промокает насквозь за 4 с
+AIR_DRY_TIME=90,           // с: сушка на воздухе при dry=1 (0 — выключить)
+REGEN_RATE=1,REGEN_DELAY=3,// лечение стоя на месте: hp/с и задержка
+WET_MIN=.15;               // с этой влажности вещь считается мокрой
+const WEAR_SLOTS=['hat','top','bottom','shoes','gloves'];
 let CUR_DRIFT=0,ACT_SEQ=0,DEATH_SEQ=0;
 const STRIDE_RAFT=22,STRIDE_ISLE=25,PH_CAP=100;
 const rnd=(s,i)=>{const h=Math.sin(s*91.7+i*47.3)*43758.5453;return h-Math.floor(h)};
@@ -85,6 +97,8 @@ add('top','long','Лонгслив',{sl:'long',deco(g,c,c2){g.fillStyle=c2;g.glo
 add('top','tank','Майка',{sl:'none'});
 add('top','hoodie','Худи',{sl:'long',deco(g,c,c2){g.fillStyle=c2;g.beginPath();g.ellipse(0,-9.4,4.9,2.4,0,0,TAU);g.fill();g.beginPath();g.roundRect(-3.9,-2,7.8,4.2,1.4);g.fill();
 g.strokeStyle='#e9e6df';g.lineWidth=.8;g.beginPath();g.moveTo(-1.6,-8.2);g.lineTo(-1.6,-4.6);g.moveTo(1.6,-8.2);g.lineTo(1.6,-4.6);g.stroke()}});
+add('top','jacket','Куртка',{sl:'long',deco(g,c,c2){g.fillStyle=c2;g.beginPath();g.moveTo(-2.4,-9.3);g.lineTo(2.4,-9.3);g.lineTo(0,-3);g.closePath();g.fill();
+g.strokeStyle=c2;g.lineWidth=1;g.beginPath();g.moveTo(0,-4);g.lineTo(0,3.4);g.stroke();g.fillRect(-5.4,-.6,3,2);g.fillRect(2.4,-.6,3,2)}});
 add('top','vest','Жилет',{sl:'short',pre(g,c,c2){g.fillStyle=c2;g.beginPath();g.roundRect(-6.7,-9.3,13.4,13,3.2);g.fill()},
 deco(g,c,c2){g.fillStyle=c;g.beginPath();g.roundRect(-6.7,-9.3,4.6,13,[3,0,0,3]);g.roundRect(2.1,-9.3,4.6,13,[0,3,3,0]);g.fill();g.fillStyle='#c9a23c';g.fillRect(-4.6,-5,1,1);g.fillRect(3.6,-5,1,1)}});
 add('top','divertop','Куртка аквалангиста',{sl:'long',deco(g,c,c2){
@@ -164,13 +178,27 @@ function defaults(){return{skin:SKINS[1],eyes:'#2b3138',
 hair:{s:'short',c:'#4b3320'},beard:{s:'none',c:'#4b3320'},mustache:{s:'none',c:'#4b3320'},hat:{s:'none',c:'#c9a45a'},
 top:{s:'tee',c:'#d9772b',c2:'#f0b36a'},bottom:{s:'pants',c:'#3b4a63'},shoes:{s:'boots',c:'#4a3524'},gloves:{s:'none',c:'#8a6a3a'},acc:{s:'none',c:'#222222'}}}
 const col=(v,d)=>HEX.test(v)?v:d;
+/* ---------- характеристики одежды из wear.json (через RaftLoot) ---------- */
+const loot=()=>typeof window!=='undefined'?window.RaftLoot:null;
+const wearReady=()=>{const R=loot();return!!(R&&R.wearStats&&R.isCatalogReady())};
+const statsOf=(slot,id)=>wearReady()?loot().wearStats(slot,id):null;
+/* новый тип из JSON с полем draw рисуется как указанный существующий фасон */
+function known(slot,id){
+if(P[slot][id])return true;
+const st=statsOf(slot,id);
+if(st&&st.draw&&P[slot][st.draw]){add(slot,id,st.n,Object.assign({},P[slot][st.draw],{n:st.n,as:styleOf(slot,st.draw)}));return true}
+/* каталог ещё грузится — не подменяем вещь на стандартную */
+return!wearReady()&&WEAR_SLOTS.includes(slot)&&/^[a-z_]{2,24}$/.test(id)}
+function styleOf(slot,id){const d=P[slot][id];return d&&d.as||id}
 function sanitize(src){const d=defaults(),o=defaults();if(!src||typeof src!=='object')return o;
 o.skin=col(src.skin,d.skin);o.eyes=col(src.eyes,d.eyes);
-for(const s of SLOTS){const v=src[s];if(!v)continue;o[s]={s:P[s][v.s]?v.s:d[s].s,c:col(v.c,d[s].c)};const c2=col(v.c2,null);if(c2)o[s].c2=c2}
+for(const s of SLOTS){const v=src[s];if(!v)continue;o[s]={s:known(s,v.s)?v.s:d[s].s,c:col(v.c,d[s].c)};const c2=col(v.c2,null);if(c2)o[s].c2=c2;
+if(v.wet>0)o[s].wet=clamp(+v.wet,0,1)}
 return o}
-const pack=L=>[L.skin,L.eyes].concat(SLOTS.map(s=>L[s].s+':'+L[s].c+(L[s].c2?':'+L[s].c2:''))).join('|').replace(/#/g,'');
+const pack=(L,dry)=>[L.skin,L.eyes].concat(SLOTS.map(s=>{const v=L[s],w=!dry&&v.wet>0?Math.round(v.wet*100):0;
+return v.s+':'+v.c+(v.c2||w?':'+(v.c2||''):'')+(w?':'+w:'')})).join('|').replace(/#/g,'');
 function unpack(str){if(typeof str!=='string'||str.length>400)return null;const a=str.split('|');if(a.length<2+SLOTS.length)return null;
-const o={skin:'#'+a[0],eyes:'#'+a[1]};SLOTS.forEach((s,i)=>{const v=a[2+i].split(':');o[s]={s:v[0],c:'#'+v[1]};if(v[2])o[s].c2='#'+v[2]});return sanitize(o)}
+const o={skin:'#'+a[0],eyes:'#'+a[1]};SLOTS.forEach((s,i)=>{const v=a[2+i].split(':');o[s]={s:v[0],c:'#'+v[1]};if(v[2])o[s].c2='#'+v[2];if(v[3])o[s].wet=v[3]/100});return sanitize(o)}
 function randomLook(seed){let x=(seed||Math.random()*1e9)|0;const r=()=>(x=(x*1664525+1013904223)>>>0)/4294967296,pk=a=>a[r()*a.length|0],ids=s=>Object.keys(P[s]).filter(k=>!P[s][k].diver);
 const L=defaults();L.skin=pk(SKINS);const hc=pk(HAIR_COLORS);
 for(const s of['hair','beard','mustache','hat','top','bottom','shoes','gloves','acc']){L[s].s=pk(ids(s));L[s].c=['hair','beard','mustache'].includes(s)?hc:pk(CLOTH_COLORS)}
@@ -178,7 +206,7 @@ if(r()<.5)L.beard.s='none';if(r()<.6)L.mustache.s='none';if(r()<.55)L.hat.s='non
 return sanitize(L)}
 const LK='raft_look_v1';
 function loadLook(){try{return unpack(localStorage.getItem(LK))||defaults()}catch(e){return defaults()}}
-function saveLook(L){try{localStorage.setItem(LK,pack(L))}catch(e){}}
+function saveLook(L){try{localStorage.setItem(LK,pack(L,true))}catch(e){}}
 
 function create(base,isMe){
 const p=Object.assign({id:'me',name:'Игрок',x:0,y:0,vx:0,vy:0,hp:100,cold:0,sw:false,f:1,col:'#d9772b',
@@ -186,7 +214,7 @@ ph:0,sp:0,lostT:0,act:null,hurtT:0,hold:{main:null,off:'hook'},_apT:0,grabbed:fa
 tear:null,trail:[],dead:null,assemble:0,immune:0,eaten:false,_swimCyc:null},base||{});
 p.look=isMe?loadLook():defaults();p.col=p.look.top.s==='none'?p.look.skin:p.look.top.c;return p}
 function setLook(p,patch,persist){const L=p.look;
-for(const k in patch){const v=patch[k];if(k==='skin'||k==='eyes'){if(HEX.test(v))L[k]=v}else if(L[k]&&v){Object.assign(L[k],v)}}
+for(const k in patch){const v=patch[k];if(k==='skin'||k==='eyes'){if(HEX.test(v))L[k]=v}else if(L[k]&&v){if(v.s||v.c)delete L[k].wet;Object.assign(L[k],v)}}
 p.look=sanitize(L);p.col=p.look.top.s==='none'?p.look.skin:p.look.top.c;p._apT=0;if(persist!==false)saveLook(p.look);return p.look}
 function hold(p,h){p.hold={main:h.main||null,off:h.off===undefined?'hook':h.off}}
 function hurt(p){p.hurtT=.55}
@@ -194,9 +222,79 @@ function act(p,kind,ang){if(Math.abs(Math.cos(ang))>.18)p.f=Math.cos(ang)>0?1:-1
 p.act={kind,t:0,dur:kind==='throw'?.4:(kind==='thrust'?.44:.4),ang,done:false,seq:++ACT_SEQ}}
 function setGrabbed(p,g){p.grabbed=g}
 const diverCount=p=>{const L=p.look;if(!L)return 0;let n=0;for(const s in DIVER)if(L[s]&&L[s].s===DIVER[s])n++;return n};
-const hasFins=p=>!!(p.look&&p.look.shoes&&p.look.shoes.s==='fins');
+const hasFins=p=>!!(p.look&&p.look.shoes&&styleOf('shoes',p.look.shoes.s)==='fins');
 const isBarefoot=p=>{const s=p&&p.look&&p.look.shoes?p.look.shoes.s:'none';return s==='none'||s==='barefoot'};
 const fullDiver=p=>diverCount(p)>=5;
+
+/* ---------------- ОДЕЖДА: влажность и суммарные характеристики ----------
+   p.wet[слот] — влажность надетого (0..1). Снятая вещь помнит свою
+   влажность в p._wetMem, поэтому переодевание не высушивает. */
+function syncWet(p){
+if(!p.wet){p.wet={};p._worn={};p._wetMem={};p._wrote={}}
+for(const slot of WEAR_SLOTS){
+const v=p.look[slot],key=v.s==='none'?'':slot+':'+v.s+':'+v.c;
+if(p._worn[slot]===key)continue;
+const old=p._worn[slot];
+if(old)p._wetMem[old]=p.wet[slot]||0;
+const own=v.wet!==p._wrote[slot]?v.wet:0;
+p.wet[slot]=key?clamp(p._wetMem[key]!=null?p._wetMem[key]:(own||0),0,1):0;
+p._worn[slot]=key;writeWet(p,slot)}}
+function writeWet(p,slot){
+const v=p.look[slot],w=p.wet[slot]||0,was=(v.wet||0)>WET_MIN;
+if(w>0)v.wet=w;else delete v.wet;
+p._wrote[slot]=v.wet;
+if(was!==(w>WET_MIN))p._apT=0} // сразу показать другим игрокам
+function outfit(p){
+const o={land:1,water:1,warmth:0,seal:0,wetWarmth:0,wet:false,parts:{}};
+for(const slot of WEAR_SLOTS){
+const id=p.look[slot].s,st=id==='none'?null:statsOf(slot,id);
+if(!st)continue;
+o.parts[slot]=st;
+o.land+=st.landSpeed||0;o.water+=st.waterSpeed||0;o.seal+=st.seal||0;
+const w=p.wet&&p.wet[slot]||0,warm=st.cold||0;
+o.warmth+=warm*(1-w);
+if(w>WET_MIN){o.wet=true;o.wetWarmth+=warm*w}}
+o.land=clamp(o.land,.35,1.8);o.water=clamp(o.water,.35,1.8);o.seal=clamp(o.seal,0,1);
+return o}
+/* t — секунды сушки; пригодится для будущих сушилок: dry(p,dt*5) */
+function dry(p,t){
+if(!p.wet||!(AIR_DRY_TIME>0))return;
+for(const slot of WEAR_SLOTS){
+if(!(p.wet[slot]>0))continue;
+const st=statsOf(slot,p.look[slot].s),k=st&&st.dry!=null?st.dry:1;
+p.wet[slot]=Math.max(0,p.wet[slot]-k*t/AIR_DRY_TIME);writeWet(p,slot)}}
+function soak(p,o,dt){
+for(const slot in o.parts){
+const k=o.parts[slot].soak||0;
+if(k>0&&p.wet[slot]<1){p.wet[slot]=Math.min(1,p.wet[slot]+k*SOAK_RATE*dt);writeWet(p,slot)}}}
+function resetBody(p){
+p.cold=0;p.wet=null;p._stillT=0;p._reborn=false;
+for(const slot of WEAR_SLOTS)if(p.look&&p.look[slot])delete p.look[slot].wet;
+p._apT=0}
+
+/* влажность вещи из инвентаря: надетая — текущая, снятая — из памяти; null — неизвестно */
+function wetOf(p,slot,s,c,own){
+if(!p||!p.look)return null;
+syncWet(p); // вещь могли снять только что, в этом же кадре
+const v=p.look[slot];
+if(v&&v.s===s&&(!c||v.c===c))return p.wet[slot]||0;
+const m=p._wetMem[slot+':'+s+':'+c];
+if(m!=null)return m;
+if(own!=null)return null;
+/* инвентарь не передал цвет или он другой — ищем по фасону */
+if(v&&v.s===s)return p.wet[slot]||0;
+const same=Object.keys(p._wetMem).filter(k=>k.startsWith(slot+':'+s+':')).map(k=>p._wetMem[k]);
+return same.length?Math.max(...same):null}
+/* вещь подобрали — запоминаем, насколько она мокрая */
+function rememberWet(p,slot,s,c,w){
+if(!p||!p.look)return;
+if(!p.wet)syncWet(p);
+if(p._worn[slot]!==slot+':'+s+':'+c)p._wetMem[slot+':'+s+':'+c]=clamp(w||0,0,1)}
+/* вещь лежит сама по себе: в воде мокнет, на плоту и острове сохнет */
+function wetStep(slot,s,wet,inWater,dt){
+const st=statsOf(slot,s);if(!st)return wet;
+if(inWater)return Math.min(1,wet+(st.soak||0)*SOAK_RATE*dt);
+return AIR_DRY_TIME>0?Math.max(0,wet-(st.dry!=null?st.dry:1)*dt/AIR_DRY_TIME):wet}
 
 /* ---------------- СМЕРТЬ ---------------- */
 function beginDeath(p,o){
@@ -211,6 +309,7 @@ for(let i=0;i<4;i++)p.dead.flies.push({a:rnd(ps,10+i)*TAU,r:8+rnd(ps,20+i)*11,h:
 sp:.8+rnd(ps,40+i)*1.3,ph:rnd(ps,50+i)*TAU,land:rnd(ps,60+i)>.62});
 p.vx=p.vy=0;p.act=null;p.tear=null;p.sw=false;p.hookOut=false;
 p.immune=Math.max(p.immune||0,99);
+p._reborn=true;
 if(!o.remote&&o.sfx)o.sfx(water?'drown':'thud',null,1,p.x,p.y);
 return p.dead}
 function pushBubble(D,n){for(let i=0;i<n;i++)D.motes.push({x:(Math.random()-.5)*11,y:3+Math.random()*4,
@@ -261,6 +360,7 @@ if(!p.dead.onRaft)p.x-=dr*dt;
 tickDeath(p,dt,env);animate(p,dt,false);
 return{onRaft:false,isl:null,sw:false,spd:0,mv:false,foot:0,stroke:0,bare:false,fins:false,
 cold:p.cold||0,diver:diverCount(p),dead:true}}
+if(p._reborn)resetBody(p); // после возрождения — согрет и сух
 const k=env.keys(),j=env.joy();
 CUR_DRIFT=typeof env.raftSpeed==='function'?env.raftSpeed():0;
 const held=!!(env.krakenHolds&&env.krakenHolds(p));
@@ -269,7 +369,9 @@ if(j){dx=j.vx;dy=j.vy}
 const onRaft=env.raftAt(p.x,p.y),isl=env.islandAt(p.x,p.y),sw=!onRaft&&!isl;
 if(sw!==p.sw){p.sw=sw;if(sw&&!held)env.splash(p.x,p.y);if(!sw)p._swimCyc=null}
 const fins=hasFins(p),dn=diverCount(p);
-const sp=sw?85*(fins?1.5:1):125*(fins?.5:1);
+syncWet(p);
+const fit=outfit(p);
+const sp=sw?85*fit.water:125*fit.land;
 const l=Math.hypot(dx,dy),mag=Math.min(1,l),moving=l>.08,a=Math.min(1,dt*(sw?3:10));
 if(dx>.2)p.f=1;else if(dx<-.2)p.f=-1;
 const inv=moving?1/l:0;
@@ -294,11 +396,23 @@ if(p.cold==null)p.cold=0;
 if(held){
 env.setAlert('');
 }else if(sw){
-const mul=dn>=5?0:Math.max(0,1-.2*dn);
-p.cold=Math.min(COLD_MAX,p.cold+COLD_RATE*mul*dt);
-if(p.cold>=COLD_MAX)p.hp-=7*dt;
-}else p.cold=Math.max(0,p.cold-COLD_WARM*dt);
-if(!sw&&!held&&p.cold<40)p.hp=Math.min(100,p.hp+4*dt);
+soak(p,fit,dt);
+const mul=(1-fit.seal)*(1-Math.min(.25,fit.warmth/300));
+p.cold=Math.min(COLD_MAX,p.cold+COLD_WATER*mul*dt);
+if(p.cold>=COLD_MAX)p.hp-=COLD_DMG_WATER*dt;
+}else{
+dry(p,dt);
+if(wearReady()){ // пока wear.json не загружен, на суше не морозим
+if(fit.wet)p.cold+=COLD_SOLID*(1.4+fit.wetWarmth/WARMTH_FULL)*dt;
+else if(fit.warmth<WARMTH_NEED)p.cold+=COLD_SOLID*(1-.7*fit.warmth/WARMTH_NEED)*dt;
+else p.cold-=(WARM_MIN+(WARM_MAX-WARM_MIN)*clamp((fit.warmth-WARMTH_NEED)/(WARMTH_FULL-WARMTH_NEED),0,1))*dt;
+p.cold=clamp(p.cold,0,COLD_MAX);
+if(p.cold>=COLD_MAX)p.hp-=COLD_DMG_SOLID*dt;
+}
+}
+/* лечение только стоя на твёрдом, не сразу и понемногу */
+if(!sw&&!held&&!moving&&Math.hypot(p.vx,p.vy)<8)p._stillT=(p._stillT||0)+dt;else p._stillT=0;
+if(p._stillT>=REGEN_DELAY&&p.cold<40&&p.hp>0)p.hp=Math.min(100,p.hp+REGEN_RATE*dt);
 const dR=Math.hypot(p.x,p.y);
 if(!held&&sw&&dR>env.LOST_WARN){p.lostT-=dt;
 if(dR>env.LOST_HURT){p.hp-=9*dt;env.setAlert('🌊 Ты теряешь плот! Плыви к стрелке')}
@@ -306,7 +420,7 @@ else if(p.lostT<=0){env.setAlert('🛶 Плот уплывает — догон�
 else if(dR<env.LOST_WARN*.8)env.setAlert('');
 if(p.hp<=0&&!p.eaten&&!(p.immune>0)){
 const eatenByWorld=env.onDeath&&env.onDeath(p);
-if(eatenByWorld){p.hp=0;p.dead=null}
+if(eatenByWorld){p.hp=0;p.dead=null;p._reborn=true}
 else if(held){p.hp=0}
 else{p.hp=0;env.setAlert('');beginDeath(p,{water:sw,onRaft,sfx:env.sfxMe})}}
 const spdNow=held?0:Math.hypot(p.vx,p.vy);let foot=0,stroke=0;
@@ -386,13 +500,13 @@ if(sleeve!=='none'){const c=L.top.c;g.strokeStyle=c;g.lineWidth=3.9;g.beginPath(
 if(sleeve==='long'){g.lineTo(r.ex,r.ey);g.lineTo(r.hx-(r.hx-r.ex)*.18,r.hy-(r.hy-r.ey)*.18)}else{g.lineTo(sx+(r.ex-sx)*.62,sy+(r.ey-sy)*.62)}g.stroke();
 if(sleeve==='long'){g.strokeStyle=L.top.c2||shade(c,-.25);g.lineWidth=4.1;g.beginPath();g.moveTo(r.hx-(r.hx-r.ex)*.26,r.hy-(r.hy-r.ey)*.26);g.lineTo(r.hx-(r.hx-r.ex)*.18,r.hy-(r.hy-r.ey)*.18);g.stroke()}}
 g.fillStyle=skin;g.beginPath();g.arc(r.hx,r.hy,2.1,0,TAU);g.fill();
-const gl=L.gloves;if(gl.s!=='none'){const dv=gl.s==='divergloves';
-g.fillStyle=dv?'#16323f':gl.c;g.beginPath();g.arc(r.hx,r.hy,gl.s==='mittens'?2.6:2.3,0,TAU);g.fill();
-g.strokeStyle=dv?'#5fd0c8':shade(gl.c,-.3);g.lineWidth=1.1;g.beginPath();g.arc(r.hx,r.hy,gl.s==='mittens'?2.6:2.3,0,TAU);g.stroke();
-if(gl.s==='fingerless'){g.fillStyle=skin;g.beginPath();g.arc(r.hx+Math.cos(Math.atan2(r.hy-r.ey,r.hx-r.ex))*1.8,r.hy+Math.sin(Math.atan2(r.hy-r.ey,r.hx-r.ex))*1.8,1.1,0,TAU);g.fill()}}
+const gl=L.gloves,gs=styleOf('gloves',gl.s);if(gl.s!=='none'){const dv=gs==='divergloves';
+g.fillStyle=dv?'#16323f':gl.c;g.beginPath();g.arc(r.hx,r.hy,gs==='mittens'?2.6:2.3,0,TAU);g.fill();
+g.strokeStyle=dv?'#5fd0c8':shade(gl.c,-.3);g.lineWidth=1.1;g.beginPath();g.arc(r.hx,r.hy,gs==='mittens'?2.6:2.3,0,TAU);g.stroke();
+if(gs==='fingerless'){g.fillStyle=skin;g.beginPath();g.arc(r.hx+Math.cos(Math.atan2(r.hy-r.ey,r.hx-r.ex))*1.8,r.hy+Math.sin(Math.atan2(r.hy-r.ey,r.hx-r.ex))*1.8,1.1,0,TAU);g.fill()}}
 return r}
 function legs(g,L,p,mv){
-const bareBottom=L.bottom.s==='none',B=bareBottom?{cut:0,cuff:0}:(P.bottom[L.bottom.s]||P.bottom.pants),SH=L.shoes.s;
+const bareBottom=L.bottom.s==='none',B=bareBottom?{cut:0,cuff:0}:(P.bottom[L.bottom.s]||P.bottom.pants),SH=styleOf('shoes',L.shoes.s);
 const fins=SH==='fins';
 for(const s of[-1,1]){
 const w=p.ph+(s>0?0:Math.PI),sw=Math.sin(w),cw=Math.cos(w);
@@ -440,10 +554,10 @@ g.fillStyle='rgba(0,0,0,.09)';g.beginPath();g.roundRect(2.3,-9.3,4.4,13,[0,3.2,3
 if(T.sl==='none'){g.fillStyle=L.skin;g.fillRect(-6.7,-9.3,2.2,2.6);g.fillRect(4.5,-9.3,2.2,2.6)}
 T.deco&&T.deco(g,c,c2)}
 if(L.bottom.s==='none')trunks(g);
-else if(L.bottom.s==='diverpants'){g.fillStyle='#16323f';g.fillRect(-6.5,1.6,13,2.6);g.fillStyle='#5fd0c8';g.fillRect(-6.5,1.6,13,.8)}
+else if(styleOf('bottom',L.bottom.s)==='diverpants'){g.fillStyle='#16323f';g.fillRect(-6.5,1.6,13,2.6);g.fillStyle='#5fd0c8';g.fillRect(-6.5,1.6,13,.8)}
 else{const B=L.bottom.c;g.fillStyle=B;g.fillRect(-6.5,2,13,2);g.fillStyle='#16110c';g.fillRect(-6.5,2.1,13,.8);g.fillStyle='#c9a23c';g.fillRect(-1,1.9,2,1.3)}}
 function head(g,L,p,o){
-const hair=P.hair[L.hair.s],beard=P.beard[L.beard.s],must=P.mustache[L.mustache.s],hat=P.hat[L.hat.s],acc=P.acc[L.acc.s],hu=p.hurtT>0;
+const hair=P.hair[L.hair.s],beard=P.beard[L.beard.s],must=P.mustache[L.mustache.s],hat=P.hat[L.hat.s]||{},acc=P.acc[L.acc.s],hu=p.hurtT>0;
 if(hair.back)hair.back(g,L.hair.c);
 g.fillStyle=L.skin;g.beginPath();g.ellipse(0,HY,6.2,6.7,0,0,TAU);g.fill();
 g.beginPath();g.ellipse(0,HY+2.2,5.2,5,0,0,TAU);g.fill();
@@ -541,7 +655,55 @@ if(!swim)legs(g,L,p,mv);
 torso(g,L,T);
 limb(g,L,-7,-7.4,tg.f[0],tg.f[1],T);
 head(g,L,p,{t:o.t,icon:o.icon,grabbed:!!o.grabbed,ko:!!o.ko});
-limb(g,L,7,-7.4,tg.m[0],tg.m[1],T)}
+limb(g,L,7,-7.4,tg.m[0],tg.m[1],T);
+if(!swim&&!p.dead)drips(g,L,p,tg,mv,o.t)}
+
+/* ---------- капли с мокрой одежды ----------
+   Набухают на краю вещи, срываются, падают с ускорением и разбиваются о палубу. */
+const DRIP_FLOOR=12.8;
+function dripSources(L,p,tg,mv){
+const out=[],put=(slot,id,x,y)=>out.push({slot,id:slot+id,x,y});
+const on=s=>L[s].s!=='none'&&L[s].wet>WET_MIN;
+if(on('hat')){put('hat','a',-6.4,HY-2.6);put('hat','b',6.4,HY-2.6)}
+if(on('top')){put('top','a',-5.2,3.4);put('top','b',4.6,3.4);
+const l=ik(-7,-7.4,tg.f[0],tg.f[1],5.4,5.2,1),r=ik(7,-7.4,tg.m[0],tg.m[1],5.4,5.2,-1);
+put('top','c',l.ex,l.ey+1.6);put('top','d',r.ex,r.ey+1.6)}
+/* ноги — те же точки, что в legs() */
+const fins=hasFins(p);
+for(const s of[-1,1]){
+const w=p.ph+(s>0?0:Math.PI),th=mv?Math.sin(w)*(fins?.28:.7):0,lift=mv?Math.pow(Math.max(0,Math.cos(w)),.9)*(fins?2.9:2.4):0;
+const hx=s*(fins?3.7:2.9),hy=3.3,fx=hx+Math.sin(th)*7.4*(fins?.46:1)+(fins?s*2.9:0),fy=hy+Math.cos(th)*7.4-lift;
+if(on('bottom')){const B=P.bottom[L.bottom.s]||P.bottom.pants;
+put('bottom',s,hx+(fx-hx)*B.cut+s*1.6,hy+(fy-hy)*B.cut);put('bottom','m'+s,(hx+fx)/2,(hy+fy)/2)}
+if(on('shoes'))put('shoes',s,fx+s*2.2,fy+.8)}
+if(on('gloves')){const l=ik(-7,-7.4,tg.f[0],tg.f[1],5.4,5.2,1),r=ik(7,-7.4,tg.m[0],tg.m[1],5.4,5.2,-1);
+put('gloves','a',l.hx,l.hy+2.2);put('gloves','b',r.hx,r.hy+2.2)}
+return out}
+function dropShape(g,x,y,r,len){ // круглый низ и тонкий хвостик сверху
+g.beginPath();g.moveTo(x,y-r-len);g.quadraticCurveTo(x+r*.9,y-r*.5,x+r,y);g.arc(x,y,r,0,Math.PI);
+g.quadraticCurveTo(x-r*.9,y-r*.5,x,y-r-len);g.fill()}
+function drips(g,L,p,tg,mv,t){
+const src=dripSources(L,p,tg,mv);
+if(!p._drip){p._drip={hang:{},fall:[],t}}
+const D=p._drip;let dt=t-D.t;D.t=t;
+if(!(dt>=0)||dt>.25){dt=0;D.fall.length=0} // пауза или выход из воды
+g.save();g.fillStyle='rgba(150,215,255,.92)';g.strokeStyle='rgba(215,242,255,.8)';
+for(const q of src){
+const wet=L[q.slot].wet;
+let h=D.hang[q.id];
+if(!h)h=D.hang[q.id]={u:Math.random(),v:.6+Math.random()*.8};
+h.u+=dt*h.v*(.35+wet*.75);
+if(h.u>=1){D.fall.push({x:q.x,y:q.y+1,v:4,s:0});h.u=0;h.v=.6+Math.random()*.8}
+else if(h.u>.45){const k=(h.u-.45)/.55;dropShape(g,q.x,q.y+k*1.1,.35+k*.6,k*1.3)}}
+for(let i=D.fall.length-1;i>=0;i--){const d=D.fall[i];
+if(d.y<DRIP_FLOOR){d.v+=150*dt;d.y=Math.min(DRIP_FLOOR,d.y+d.v*dt);
+dropShape(g,d.x,d.y,.8,Math.min(2.6,d.v*.04))}
+else{d.s+=dt;const k=d.s/.18;if(k>=1){D.fall.splice(i,1);continue}
+g.save();g.globalAlpha*=1-k;g.lineWidth=.55;
+g.beginPath();g.ellipse(d.x,DRIP_FLOOR,.8+k*2.6,.35+k*.9,0,0,TAU);g.stroke();
+for(const s of[-1,1]){g.beginPath();g.arc(d.x+s*(.8+k*2.4),DRIP_FLOOR-Math.sin(k*Math.PI)*2,.45,0,TAU);g.fill()}
+g.restore()}}
+g.restore()}
 function drawHeld(g,p,o,swim){
 const L=p.look||(p.look=defaults()),bareTop=L.top.s==='none';
 const T=bareTop?{sl:'none'}:(P.top[L.top.s]||P.top.tee),mv=p.sp>10;
@@ -564,7 +726,7 @@ g.save();g.globalAlpha=.25+u*.45;g.fillStyle='#d9dde0';
 for(let i=0;i<4;i++){const a=o.t*3+i*1.7,rr=sp*.6+i*.9;
 g.beginPath();g.arc(Math.cos(a)*rr,y+Math.sin(a)*3.4,.7+u*.5,0,TAU);g.fill()}
 g.restore()}
-g.fillStyle=L.gloves.s!=='none'?(L.gloves.s==='divergloves'?'#16323f':L.gloves.c):L.skin;
+g.fillStyle=L.gloves.s!=='none'?(styleOf('gloves',L.gloves.s)==='divergloves'?'#16323f':L.gloves.c):L.skin;
 const rm=ik(7,-7.4,tg.m[0],tg.m[1],5.4,5.2,-1),rf=ik(-7,-7.4,tg.f[0],tg.f[1],5.4,5.2,1);
 g.beginPath();g.arc(rm.hx,rm.hy,2.2,0,TAU);g.fill();
 g.beginPath();g.arc(rf.hx,rf.hy,2.2,0,TAU);g.fill();
@@ -579,7 +741,7 @@ g.save();g.translate(r.hx,r.hy);g.rotate(tg.oAng);tg.off.draw(g,Object.assign({i
 if(tg.main){
 const r=ik(7,-7.4,tg.m[0],tg.m[1],5.4,5.2,-1);
 g.save();g.translate(r.hx,r.hy);g.rotate(tg.mAng);tg.main.draw(g,Object.assign({item:String(p.hold.main).slice(5)},ho));g.restore();
-g.fillStyle=L.gloves.s!=='none'?(L.gloves.s==='divergloves'?'#16323f':L.gloves.c):L.skin;
+g.fillStyle=L.gloves.s!=='none'?(styleOf('gloves',L.gloves.s)==='divergloves'?'#16323f':L.gloves.c):L.skin;
 g.beginPath();g.arc(r.hx,r.hy,2.1,0,TAU);g.fill()}}
 
 /* --------- смерть --------- */
@@ -624,7 +786,7 @@ g.lineCap='round';g.strokeStyle=L.skin;g.lineWidth=3.2;
 g.beginPath();g.moveTo(ex,ey);g.lineTo((ex+hx)/2+s*2.4,(ey+hy)/2);g.lineTo(hx,hy);g.stroke();
 if(T.sl!=='none'){g.strokeStyle=L.top.c;g.lineWidth=4;
 g.beginPath();g.moveTo(ex,ey);g.lineTo(ex+(hx-ex)*(T.sl==='long'?.72:.45),ey+(hy-ey)*(T.sl==='long'?.72:.45));g.stroke()}
-g.fillStyle=L.gloves.s!=='none'?(L.gloves.s==='divergloves'?'#16323f':L.gloves.c):L.skin;
+g.fillStyle=L.gloves.s!=='none'?(styleOf('gloves',L.gloves.s)==='divergloves'?'#16323f':L.gloves.c):L.skin;
 g.beginPath();g.arc(hx,hy,2.3,0,TAU);g.fill();
 g.globalAlpha=clamp(fl,0,1)*.5;g.strokeStyle='#eaf6ff';g.lineWidth=1.1;
 g.beginPath();g.ellipse(hx,hy+2,4.5+Math.sin(w*2)*1.2,1.7,0,0,TAU);g.stroke();
@@ -702,6 +864,15 @@ g.beginPath();g.roundRect(-BW/2,y,Math.max(2.5,BW*b.v),1.3,1);g.fill();
 }
 }
 
+/* --------- мокрая одежда: темнее и с каплями --------- */
+const darkHex=hex=>'#'+[1,3,5].map(i=>(parseInt(hex.slice(i,i+2),16)*.66|0).toString(16).padStart(2,'0')).join('');
+const isWet=(L,s)=>L[s].s!=='none'&&L[s].wet>WET_MIN;
+function wetLook(L){
+let o=null;
+for(const s of WEAR_SLOTS){if(!isWet(L,s))continue;
+o=o||Object.assign({},L);
+o[s]=Object.assign({},L[s],{c:darkHex(L[s].c)});if(L[s].c2)o[s].c2=darkHex(L[s].c2)}
+return o||L}
 /* --------- главный вывод: тело на палубе едет вместе с ней --------- */
 function deckOf(p,o){
 if(o.deck===false)return null;
@@ -731,6 +902,8 @@ g.save();
 if(R)R.applyDeck(g);
 g.translate(o.x,o.y);
 if(asm<1){g.globalAlpha=asm;const sc=.55+asm*.45;g.scale(sc,sc)}
+const dryLook=p.look||(p.look=defaults());
+p.look=wetLook(dryLook);
 if(p.dead)drawDead(g,p,o,f,S);
 else if(p.sw){
 g.save();g.scale(f*S,S);g.translate(0,10.5);g.beginPath();g.rect(-26,-42,52,40.5);g.clip();drawFigure(g,p,o,true);g.restore();
@@ -738,6 +911,7 @@ g.fillStyle='rgba(30,120,160,.30)';g.beginPath();g.ellipse(0,5.6,10.5,2.8,0,0,TA
 g.save();g.scale(f*S,S);g.translate(0,10.5);drawHeld(g,p,o,true);g.restore();
 }else{
 g.save();g.scale(f*S,S);drawFigure(g,p,o,false);drawHeld(g,p,o,false);g.restore()}
+p.look=dryLook;
 g.restore();
 
 /* полоски и имя — горизонтально, в отображённой точке */
@@ -763,6 +937,6 @@ draw(g,p,{x:0,y:0,t:opt.t||0,names:false,deck:false});g.restore()}
 window.RaftPlayer={SKINS,HAIR_COLORS,CLOTH_COLORS,SLOTS,PARTS:P,HELD:H,DIVER,SPEAR_LEN,
 registerPart:(slot,id,n,o)=>{if(P[slot])add(slot,id,n,o)},registerHeld:(id,def)=>{H[id]=def},
 defaults,sanitize,pack,unpack,randomLook,create,setLook,hold,hurt,act,setGrabbed,
-isBarefoot,hasFins,diverCount,fullDiver,handWorld,spearTip,update,animate,netOut,netIn,draw,drawTrail,preview,
+isBarefoot,hasFins,diverCount,fullDiver,outfit,dry,WET_MIN,wetOf,rememberWet,wetStep,handWorld,spearTip,update,animate,netOut,netIn,draw,drawTrail,preview,
 beginDeath,startDeathRemote,tickDeath,isDead:p=>!!p.dead};
 })();

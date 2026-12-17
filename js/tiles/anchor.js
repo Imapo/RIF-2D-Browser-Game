@@ -313,7 +313,7 @@ R.register({
   id:'anchor',item:'anchor',mode:'anchor',
   name:'Якорь',
   desc:'Возьми в руки и кликни по свободной клетке. Клик по якорю опускает или поднимает его.',
-  cost:{scrap:8,rope:4,wood:2},btn:'Собрать',color:'95,208,200',reach:70,
+  cost:{scrap:20,rope:10,wood:15,plastic:4},btn:'Собрать',color:'95,208,200',reach:70,
   placedMsg:'⚓ Якорь установлен — кликни по нему, чтобы опустить',
   placeSound:'anchorMount',placeColor:'#c9b79a',placeBurst:[10,70,.45],
   legacyRefund:true,

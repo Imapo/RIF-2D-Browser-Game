@@ -399,6 +399,7 @@ if(p.eaten)continue;
 if(PLR)PLR.draw(g,p,{x:sx(p.x),y:sy(p.y),t:tm,names:showNames,
 name:p===ME?(ME.name||'Вы'):(p.name||'Друг'),icon:ICON,
 grabbed:wReady()&&WORLD.isGrabbed&&WORLD.isGrabbed()===p.id})}}
+window.RaftRenderDrawsMobs=true;
 function draw(){
 if(!fin(W)||!fin(H)||W<2||H<2){rs();return}
 const sh=shake>0?shake:0;
@@ -431,6 +432,17 @@ for(const p of allP()){
    name:p===ME?(ME.name||'Вы'):(p.name||'Друг'),icon:ICON,
    grabbed:wReady()&&WORLD.isGrabbed&&WORLD.isGrabbed()===p.id});
  }});
+}
+/* мобы островов: поверх лежащего лута, по глубине вместе с игроками */
+const ES=window.EnemySystem;
+if(ES&&Array.isArray(ES.mobs)){
+ const byId=new Map(islands.map(i=>[String(i.id),i]));
+ for(const m of ES.mobs){
+  const isl=m&&!m.dead&&!m._predDead&&byId.get(String(m.islandId));
+  const def=isl&&ES.types&&ES.types[m.type];
+  if(!def||typeof def.draw!=='function')continue;
+  depthItems.push({y:isl.y+m.ly,draw:()=>def.draw(g,m,sx(isl.x+m.lx),sy(isl.y+m.ly))});
+ }
 }
 depthItems.sort((a,b)=>a.y-b.y);
 for(const it of depthItems)it.draw();

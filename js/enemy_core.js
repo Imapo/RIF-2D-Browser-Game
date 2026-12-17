@@ -375,6 +375,168 @@ function resolveMobCollisions(isl, worldX, worldY, radius) {
   }
   return { x, y };
 }
+
+/* ============================================================
+   УНИВЕРСАЛЬНЫЙ ОБХОД ПРЕПЯТСТВИЙ И ПЛАВНОЕ РАЗВЕДЕНИЕ МОБОВ
+   ============================================================ */
+function canStepTo(mob, isl, x, y, opts = null) {
+  const o = opts || {};
+  const margin = typeof o.shoreMargin === 'number' ? o.shoreMargin : SHORE_MARGIN;
+  const r = typeof o.radius === 'number' ? o.radius : (mob.radius || 15);
+  const tol = typeof o.deflectTol === 'number' ? o.deflectTol : 2.2;
+
+  if (isl && !isPointOnLand(isl, x, y, margin)) return null;
+  if (!isl && typeof islandAt === 'function' && !onLandLikePlayer(x, y)) return null;
+  if (typeof o.customCheck === 'function' && !o.customCheck(x, y)) return null;
+
+  const resolved = resolveMobCollisions(isl, x, y, r);
+  if (typeof o.customCheck === 'function' && !o.customCheck(resolved.x, resolved.y)) return null;
+  if (dist(x, y, resolved.x, resolved.y) > tol) return null;
+  return resolved;
+}
+
+function avoidStateOf(mob) {
+  return mob._avoid || (mob._avoid = { dir: 0, hold: 0 });
+}
+
+function neighborRepulsionVector(mob) {
+  const rSelf = mob.radius || 15;
+  const zone = rSelf * 2.35;
+  let rx = 0, ry = 0;
+  for (const other of mobs) {
+    if (!other || other === mob || other.dead || other.type === 'gull') continue;
+    if (mob.islandId != null && other.islandId != null && String(mob.islandId) !== String(other.islandId)) continue;
+    const dx = mob.x - other.x;
+    const dy = mob.y - other.y;
+    const d = Math.hypot(dx, dy);
+    const minDist = rSelf + (other.radius || 15) + 4;
+    const reach = Math.max(zone, minDist);
+    if (d <= 0.001 || d >= reach) continue;
+    const w = Math.pow(1 - d / reach, 1.5);
+    rx += (dx / d) * w;
+    ry += (dy / d) * w;
+  }
+  const len = Math.hypot(rx, ry);
+  if (len < 1e-4) return { x: 0, y: 0 };
+  const cap = Math.min(len, 0.55);
+  return { x: (rx / len) * cap, y: (ry / len) * cap };
+}
+
+function pickAvoidAngle(mob, isl, desiredAngle, stepDist, dt, opts = null) {
+  const o = opts || {};
+  const av = avoidStateOf(mob);
+  av.hold = Math.max(0, (av.hold || 0) - dt);
+
+  const probe = Math.max(stepDist, (mob.radius || 15) * 0.85);
+  const test = (ang) => !!canStepTo(
+    mob,
+    isl,
+    mob.x + Math.cos(ang) * probe,
+    mob.y + Math.sin(ang) * probe,
+    o
+  );
+
+  if (av.hold <= 0 && test(desiredAngle)) {
+    av.dir = 0;
+    return { angle: desiredAngle, avoided: false };
+  }
+
+  const offsets = Array.isArray(o.angles) && o.angles.length
+    ? o.angles
+    : [0.5, 0.95, 1.45, 1.95];
+  const holdTime = typeof o.holdTime === 'number' ? o.holdTime : 0.45;
+
+  if (av.dir) {
+    for (const off of offsets) {
+      const a = normAngle(desiredAngle + av.dir * off);
+      if (test(a)) {
+        av.hold = Math.max(av.hold, holdTime * 0.85);
+        return { angle: a, avoided: true };
+      }
+    }
+  }
+
+  for (const off of offsets) {
+    for (const sign of [1, -1]) {
+      const a = normAngle(desiredAngle + sign * off);
+      if (test(a)) {
+        av.dir = sign;
+        av.hold = holdTime;
+        return { angle: a, avoided: true };
+      }
+    }
+  }
+
+  return { angle: desiredAngle, avoided: false };
+}
+
+function moveMob(mob, isl, dxWorld, dyWorld, speed, dt, opts = null) {
+  const o = opts || {};
+  const len = Math.hypot(dxWorld, dyWorld);
+  if (len < 1e-5 || speed <= 0 || dt <= 0) return false;
+
+  let dirX = dxWorld / len;
+  let dirY = dyWorld / len;
+
+  if (o.repelNeighbors !== false && !(TYPES[mob.type] && TYPES[mob.type].rooted)) {
+    const rep = neighborRepulsionVector(mob);
+    if (rep.x !== 0 || rep.y !== 0) {
+      const bx = dirX + rep.x;
+      const by = dirY + rep.y;
+      const bl = Math.hypot(bx, by);
+      if (bl > 1e-4) {
+        dirX = bx / bl;
+        dirY = by / bl;
+      }
+    }
+  }
+
+  const desiredAngle = Math.atan2(dirY, dirX);
+  const step = speed * dt;
+  const pick = pickAvoidAngle(mob, isl, desiredAngle, step, dt, o);
+  const moveAngle = pick.angle;
+
+  const nx = mob.x + Math.cos(moveAngle) * step;
+  const ny = mob.y + Math.sin(moveAngle) * step;
+
+  if (isl && !isPointOnLand(isl, nx, ny, typeof o.shoreMargin === 'number' ? o.shoreMargin : SHORE_MARGIN)) {
+    return false;
+  }
+
+  const oldX = mob.x, oldY = mob.y, oldLx = mob.lx, oldLy = mob.ly;
+  const resolved = resolveMobCollisions(isl, nx, ny, mob.radius);
+
+  if (typeof o.customCheck === 'function' && !o.customCheck(resolved.x, resolved.y)) {
+    mob.x = oldX; mob.y = oldY; mob.lx = oldLx; mob.ly = oldLy;
+    return false;
+  }
+
+  const movedDist = dist(oldX, oldY, resolved.x, resolved.y);
+  if (movedDist < 0.2) {
+    mob.x = oldX; mob.y = oldY; mob.lx = oldLx; mob.ly = oldLy;
+    return false;
+  }
+
+  mob.x = resolved.x;
+  mob.y = resolved.y;
+  if (isl) {
+    const ip = getIslandPos(isl);
+    mob.lx = mob.x - ip.x;
+    mob.ly = mob.y - ip.y;
+  }
+
+  if (o.turnRate && o.turnRate > 0) {
+    mob.angle = stepAngle(mob.angle, moveAngle, o.turnRate * dt);
+  }
+  const c = mob.custom;
+  if (c && o.setVel !== false) {
+    c.vx = Math.cos(moveAngle) * speed;
+    c.vy = Math.sin(moveAngle) * speed;
+    c.moving = true;
+  }
+  return true;
+}
+
 function keepOffRaft(mob) {
   if (typeof S === 'undefined' || !S.tiles) return;
   const size = window.TS || 44, half = size / 2, rad = mob.radius || 15;
@@ -461,16 +623,8 @@ function retreatPoint(mob, p) {
 function steer(mob, tx, ty, speed, dt) {
   const dx = tx - mob.x, dy = ty - mob.y, d = Math.hypot(dx, dy);
   if (d < 1.5) return false;
-  const step = Math.min(d, speed * dt);
   const isl = mob.islandId != null ? findIslandById(mob.islandId) : null;
-  const next = resolveMobCollisions(isl, mob.x + dx / d * step, mob.y + dy / d * step, mob.radius);
-  const moved = dist(mob.x, mob.y, next.x, next.y) > 0.25;
-  mob.x = next.x; mob.y = next.y;
-  mob.angle = stepAngle(mob.angle, Math.atan2(dy, dx), 7 * dt);
-  if (isl) { const ip = getIslandPos(isl); mob.lx = mob.x - ip.x; mob.ly = mob.y - ip.y; }
-  const c = mob.custom;
-  if (c) { c.vx = dx / d * speed; c.vy = dy / d * speed; c.moving = moved; }
-  return moved;
+  return moveMob(mob, isl, dx / d, dy / d, speed, dt, { turnRate: 7 });
 }
 function disengagePuff(mob) {
   if (!MIND.disengagePuff || typeof burstAt !== 'function') return;
@@ -634,10 +788,8 @@ function huntGulls(mob, dt, from) {
 
   const a = Math.atan2(prey.y - from.y, prey.x - from.x);
   const isl = mob.islandId != null ? findIslandById(mob.islandId) : null;
-  const step = Math.min(best, HUNT.speed * dt);
-  const next = resolveMobCollisions(isl, from.x + Math.cos(a) * step, from.y + Math.sin(a) * step, mob.radius);
-  mob.x = next.x; mob.y = next.y; mob.angle = a;
-  if (isl) { const ip = getIslandPos(isl); mob.lx = mob.x - ip.x; mob.ly = mob.y - ip.y; }
+  moveMob(mob, isl, Math.cos(a), Math.sin(a), HUNT.speed, dt, { setVel: false });
+  mob.angle = a;
   if (dist(mob.x, mob.y, prey.x, prey.y) < (mob.radius || 15) + 10) {
     mob._huntT = 0; mob._huntRest = HUNT.rest;
     damageMob(prey, prey.hp, a, mob);
@@ -646,11 +798,25 @@ function huntGulls(mob, dt, from) {
 function separateMobs() {
   const list = mobs.filter(m => m && !m.dead && m.type !== 'gull');
   const rooted = m => !!(TYPES[m.type] && TYPES[m.type].rooted);
+  const maxStepPerTick = 4.2;
+  const softness = 0.35;
+
   const shift = (m, dx, dy) => {
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-4) return;
+    const clampedLen = Math.min(len, maxStepPerTick);
+    const sx = (dx / len) * clampedLen;
+    const sy = (dy / len) * clampedLen;
+
     const isl = m.islandId != null ? findIslandById(m.islandId) : null;
-    const p = resolveMobCollisions(isl, m.x + dx, m.y + dy, m.radius);
-    m.x = p.x; m.y = p.y;
-    if (isl) { const ip = getIslandPos(isl); m.lx = m.x - ip.x; m.ly = m.y - ip.y; }
+    const p = resolveMobCollisions(isl, m.x + sx, m.y + sy, m.radius);
+    m.x = p.x;
+    m.y = p.y;
+    if (isl) {
+      const ip = getIslandPos(isl);
+      m.lx = m.x - ip.x;
+      m.ly = m.y - ip.y;
+    }
   };
   for (let i = 0; i < list.length; i++) {
     for (let j = i + 1; j < list.length; j++) {
@@ -660,7 +826,7 @@ function separateMobs() {
       const over = (a.radius || 15) + (b.radius || 15) - d;
       if (over <= 0) continue;
       const nx = d > .01 ? dx / d : 1, ny = d > .01 ? dy / d : 0;
-      const push = over * (ra || rb ? 1 : .5);
+      const push = over * softness * (ra || rb ? 1 : .5);
       if (!ra) shift(a, -nx * push, -ny * push);
       if (!rb) shift(b, nx * push, ny * push);
     }
@@ -737,6 +903,7 @@ function spawnMob(typeName, isl, localX, localY, opts = {}) {
     mode: 'press', fr: 0, cool: 0, wait: 0, since: 0, stuck: 0,
     tx: mob.x, ty: mob.y, phase: idHash(id) * Math.PI * 2, target: null, dist: Infinity
   };
+  mob._avoid = { dir: 0, hold: 0 };
   mobs.push(mob);
   return mob;
 }
@@ -1381,6 +1548,8 @@ window.EnemySystem = {
   giveLoot,
   populateIsland,
   resolveMobCollisions,
+  canStepTo,
+  moveMob,
   isPointOnLand,
   onLandLikePlayer,
   playerSurface,

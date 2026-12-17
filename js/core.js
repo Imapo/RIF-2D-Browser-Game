@@ -279,7 +279,27 @@ const BIOMES=[
  bias:{rope:15,cloth:13,scrap:9,stone:5,crate:6,circuit:4,w_gloves_work:4,w_top_jacket:3},
  fauna:['spider','gull'],
  flora:{leaf:'#3c5244',deep:'#141d18',lit:'#6d8a72',trunk:'#2b2521',accent:'#b06fd8',accent2:'#d94a6a',
-        ground:'#3a4a40',soil:'#4a4238',stone:'#5a5a56',stone2:'#43433f',shadow:'14,16,14',canopy:'dead',moss:.55}}
+        ground:'#3a4a40',soil:'#4a4238',stone:'#5a5a56',stone2:'#43433f',shadow:'14,16,14',canopy:'dead',moss:.55}},
+{id:'volcano',n:'Вулканический остров',ic:'🌋',
+ bias:{stone:16,scrap:12,glass:8,circuit:5,can:4,w_top_vest:3,w_gloves_work:3,w_shoes_boots:3},
+ fauna:['scorpion','gull','tentacle'],
+ flora:{leaf:'#e8611f',deep:'#4a1c14',lit:'#e8611f',trunk:'#5a4332',accent:'#ffd166',accent2:'#ff8fa8',
+        ground:'#4a4246',soil:'#2f2a2e',stone:'#4d444a',stone2:'#4d444a',shadow:'18,22,20',canopy:'palm',moss:0.8}},
+{id:'snow',n:'Снежный остров',ic:'❄',
+ bias:{cloth:12,wood:10,stone:8,rope:6,glass:5,w_hat_beanie:4,w_top_hoodie:4,w_bot_pants:4,w_gloves_mittens:4,w_shoes_boots:3},
+ fauna:['crab','gull','tentacle'],
+ flora:{leaf:'#f4fbff',deep:'#2b5560',lit:'#f4fbff',trunk:'#5a4332',accent:'#ffd166',accent2:'#ff8fa8',
+        ground:'#e6eef3',soil:'#cfe4ee',stone:'#8fa6b5',stone2:'#8fa6b5',shadow:'18,22,20',canopy:'pine',moss:0.95}},
+{id:'swamp',n:'Мангровое болото',ic:'🐸',
+ bias:{leaf:14,wood:12,rope:10,plastic:6,cloth:4,w_hat_straw:3,w_bot_rolled:4,w_shoes_boots:4,w_gloves_work:3},
+ fauna:['crab','scorpion','gull','tentacle'],
+ flora:{leaf:'#6f8a38',deep:'#2c3f22',lit:'#6f8a38',trunk:'#5a4332',accent:'#ffd166',accent2:'#ff8fa8',
+        ground:'#5e6a3c',soil:'#7d6b48',stone:'#7c7a62',stone2:'#7c7a62',shadow:'18,22,20',canopy:'palm',moss:0.9}},
+{id:'ruins',n:'Руины в джунглях',ic:'🗿',
+ bias:{stone:12,scrap:10,circuit:7,glass:6,crate:5,w_hat_cap:3,w_top_long:3,w_bot_shorts:3,w_shoes_sneakers:3},
+ fauna:['scorpion','gull','tentacle'],
+ flora:{leaf:'#3f9a45',deep:'#14522f',lit:'#3f9a45',trunk:'#5a4332',accent:'#ffd166',accent2:'#ff8fa8',
+        ground:'#6f9c45',soil:'#e3cf9c',stone:'#a8a38c',stone2:'#a8a38c',shadow:'18,22,20',canopy:'palm',moss:0.8}}
 ];
 const biomeOf=id=>BIOMES.find(b=>b.id===id)||BIOMES[0];
 function wpickD(b,seed,salt){let s=0;for(const k in b)s+=b[k];let r=hs(seed,salt)*s;for(const k in b){if((r-=b[k])<0)return k}return Object.keys(b)[0]}
@@ -385,11 +405,7 @@ return true;
 function clusterRightEdge(list){let m=-1e9;for(const i of list)m=Math.max(m,i.wx+islExtent(i));return m}
 function pickBiome(seed){
 const h=hs(seed,29);
-if(h<.30)return'sand';
-if(h<.52)return'rock';
-if(h<.70)return'coral';
-if(h<.84)return'trash';
-return'spider';
+return['sand','rock','coral','trash','spider','volcano','snow','swamp','ruins'][Math.min(8,h*9|0)];
 }
 function genIslands(){
 if(NET.on&&!NET.host){
@@ -454,7 +470,7 @@ if(changed)bumpIslVer();
 const ROCK_POOL=['boulder','boulder','boulder','mossStone','mossStone','cluster','cluster',
 'flatRock','flatRock','slab','slab','spire','crag','cairn','pebbles','pebbles',
 'splitRock','monolith','arch'];
-const STONE_KINDS=new Set(['boulder','splitRock','mossStone','flatRock','slab','spire',
+const STONE_KINDS=new Set(['column','idol','ice','boulder','splitRock','mossStone','flatRock','slab','spire',
 'monolith','crag','cairn','arch','cluster','pebbles']);
 
 function islandProps(isl){
@@ -464,8 +480,8 @@ const area=Math.PI*R*R*ISL_SQUASH/1e6;
 const push=(kind,x,y,o)=>props.push(Object.assign({kind,ox:x,oy:y,seed:hs(sd,props.length*2.9+7)*997,cr:0,sy:.6,_fade:1},o));
 const inside=(x,y,k)=>Math.hypot(x,y/ISL_SQUASH)<islR(isl,Math.atan2(y/ISL_SQUASH,x))*k;
 const clear=(x,y)=>!(isl.poi||[]).some(q=>Math.hypot(q.ox-x,q.oy-y)<130);
-const main=bio==='rock'?'pine':'tree';
-const palms=bio==='sand'||bio==='coral';
+const main=bio==='rock'||bio==='snow'?'pine':'tree';
+const palms=bio==='sand'||bio==='coral'||bio==='ruins';
 const tree=(kind,x,y,k)=>{
 if(!inside(x,y,.84)||!clear(x,y))return;
 if(props.some(p=>p.big&&Math.hypot(p.ox-x,p.oy-y)<p.r+62))return;
@@ -481,7 +497,7 @@ const x=Math.cos(a)*d,y=Math.sin(a)*d*ISL_SQUASH;
 if(inside(x,y,.95)&&clear(x,y))fn(x,y,k);
 }
 };
-if(bio==='rock')feature(Math.round(area*1.6)+3,20000,.15,.8,(x,y,k)=>{ // скальные гряды
+if(bio==='rock'||bio==='volcano'||bio==='snow')feature(Math.round(area*(bio==='rock'?1.6:.8))+2,20000,.15,.8,(x,y,k)=>{ // скальные гряды
 const dir=hs(sd,k+2)*TAU;
 for(let j=0;j<5;j++){
 const px=x+Math.cos(dir)*j*58,py=y+Math.sin(dir)*j*42,r=24+hs(sd,k+3+j)*42;
@@ -491,6 +507,25 @@ const tall=[1.4,2.6,2.2,1,2.8][shape]*(.7+hs(sd,k+j*3+60)*.7); // высота �
 push('crag',px,py,{big:true,shape,r,h:Math.min(230,r*tall),cr:r*.85,tone:hs(sd,k+j+2),peaks:4});
 }
 });
+/* новые биомы: лужи и лава — плоские, колонны, идолы и лёд — высокие */
+const flat=(kind,x,y,r,solid)=>{if(inside(x,y,.8)&&clear(x,y))push(kind,x,y,{flat:true,big:true,r,cr:solid?r*.85:0})};
+const tall=(kind,x,y,r,h)=>{if(inside(x,y,.85)&&clear(x,y))push(kind,x,y,{big:true,r,h,cr:r*.8})};
+if(bio==='volcano'){
+if(clear(0,0))flat('lava',0,0,R*.14,true); // кратер в центре
+feature(Math.round(area*2)+3,28000,.25,.75,(x,y,k)=>flat('lava',x,y,28+hs(sd,k+2)*40,true));
+}
+if(bio==='snow'){
+feature(Math.round(area*5)+4,28000,.1,.85,(x,y,k)=>flat('drift',x,y,30+hs(sd,k+2)*50));
+feature(Math.round(area*2)+3,29000,.2,.85,(x,y,k)=>{for(let j=0;j<3;j++)tall('ice',x+j*34-34,y+(j%2)*16,14+hs(sd,k+j+3)*12,45+hs(sd,k+j+6)*80)});
+}
+if(bio==='swamp')feature(Math.round(area*7)+6,28000,.05,.85,(x,y,k)=>flat('pool',x,y,35+hs(sd,k+2)*60));
+if(bio==='ruins'){
+feature(Math.round(area*1.2)+2,28000,.1,.6,(x,y,k)=>{
+flat('paving',x,y,100+hs(sd,k+2)*50);
+for(let j=0;j<6;j++){const t=j/6*TAU;tall('column',x+Math.cos(t)*105,y+Math.sin(t)*70,17,50+hs(sd,k+j+3)*110)}
+tall('idol',x,y,34,120+hs(sd,k+12)*50);
+});
+}
 if(bio==='coral'){ // рифы на пляже и яркие заросли внутри
 const reef=(x,y,k)=>{for(let j=0;j<4;j++){
 const r=16+hs(sd,k+j+4)*20,px=x+Math.cos(j*2.4)*j*24,py=y+Math.sin(j*2.4)*j*18;
@@ -506,11 +541,11 @@ if(inside(px,py,.93)&&clear(px,py))push('trashPile',px,py,{big:true,r,h:r*.95,cr
 }
 });
 /* рощи кольцом по краю, середина остаётся поляной */
-const n=Math.round(area*(bio==='trash'?1.4:bio==='coral'?1.8:2.4))+5;
+const n=Math.round(area*(bio==='trash'||bio==='volcano'?1.3:bio==='coral'?1.8:2.4))+5;
 for(let g=0;g<n;g++){
 const a=(g+hs(sd,g+1)*.7)/n*TAU,d=R*(g%4===3?.34+hs(sd,g+2)*.18:.66+hs(sd,g+3)*.16);
 const cx=Math.cos(a)*d,cy=Math.sin(a)*d*ISL_SQUASH;
-const count=Math.round((bio==='trash'?3+hs(sd,g+4)*5:bio==='coral'?4+hs(sd,g+4)*5:7+hs(sd,g+4)*9)*(.5+floraQ()*.5));
+const count=Math.round((bio==='trash'||bio==='volcano'?3+hs(sd,g+4)*5:bio==='coral'?4+hs(sd,g+4)*5:7+hs(sd,g+4)*9)*(.5+floraQ()*.5));
 for(let i=0;i<count;i++){
 const k=1000+g*97+i*7,t=i*2.4,rr=44*Math.sqrt(i)*(.9+hs(sd,k)*.3);
 tree(bio==='coral'?'palmTree':main,cx+Math.cos(t)*rr*1.25,cy+Math.sin(t)*rr*.8,k);
@@ -543,15 +578,15 @@ scatter(Math.round(area*1.5),17000,(x,y,k)=>push('cocoon',x,y,{r:11+hs(sd,k+2)*8
 props.sort((a,b)=>a.oy-b.oy);
 isl._props=props;isl._q=quality;
 isl._solids=props.filter(p=>p.cr>0);
-isl._ground=props.filter(p=>GROUND.has(p.kind));
+isl._ground=props.filter(p=>GROUND.has(p.kind)).sort((a,b)=>(b.flat?1:0)-(a.flat?1:0)||a.oy-b.oy);
 isl._canopy=props.filter(p=>TOP.has(p.kind));
 return props;
 }
-const GROUND=new Set(['grass','flower','scree','shroom','log','stump','bone','pebbles',
+const GROUND=new Set(['lava','drift','pool','paving','column','idol','ice','grass','flower','scree','shroom','log','stump','bone','pebbles',
 'bush','shrub','fern','tree','pine','palmTree','deadTree',
 'boulder','splitRock','mossStone','flatRock','slab','spire','monolith','crag','cairn','arch','cluster',
 'coralHead','trashPile','cocoon']);
-const TOP=new Set(['bush','shrub','fern','reed','tree','pine','palmTree','deadTree',
+const TOP=new Set(['column','idol','ice','bush','shrub','fern','reed','tree','pine','palmTree','deadTree',
 'boulder','splitRock','mossStone','slab','spire','monolith','crag','cairn','arch','cluster',
 'coralHead','trashPile','web','cocoon']);
 
@@ -580,11 +615,15 @@ rx+=nx*push;ry+=ny*push*syq;
 return{x:rx,y:ry};
 }
 /* земля определяется с тем же сплющиванием, что и отрисовка */
+/* суша = пляж с небольшим запасом; проверяем и центр, и ступни */
+const SHORE_PAD=10,FEET=12;
 function islandAt(x,y){
 for(const i of islands){
-const dx=x-i.x,dy=(y-i.y)/ISL_SQUASH;
+for(const fy of[0,FEET]){
+const dx=x-i.x,dy=(y+fy-i.y)/ISL_SQUASH;
 const d=Math.hypot(dx,dy);
-if(d<i.r*1.1&&d<islR(i,Math.atan2(dy,dx)))return i;
+if(d<i.r*1.1+SHORE_PAD&&d<islR(i,Math.atan2(dy,dx))+SHORE_PAD)return i;
+}
 }
 return null;
 }
@@ -894,13 +933,16 @@ const floraCache=new Map();
 const swayOf=p=>reduceMotion?0:Math.sin(tm*1.05+(p.sway||0))*.05;
 
 /* палитра в духе референса: тень, основной, свет */
-const PAL={sand:['#3f7d22','#62a62c','#9ccf3f','#93c23e'],rock:['#173d38','#235a4c','#477f66','#7d8a80'],
+const PAL={volcano:['#1c1416','#3a2628','#7a3424','#4a4246'],snow:['#2b5560','#4d7f86','#a9ccd4','#e6eef3'],
+swamp:['#2c3f22','#4d6330','#8a9a4a','#5e6a3c'],ruins:['#14522f','#237a3e','#62b84e','#6f9c45'],
+sand:['#3f7d22','#62a62c','#9ccf3f','#93c23e'],rock:['#173d38','#235a4c','#477f66','#7d8a80'],
 coral:['#177a64','#24a883','#6fe0b0','#c9dc86'],trash:['#5c5a22','#84802c','#b9a843','#a68d5a'],
 spider:['#2b2438','#453a58','#6a5a82','#55604f']};
 /* берег: цвет песка и доля острова под растительностью */
-const SHORE={sand:['#f1dfa6',.91],rock:['#aeb4b2',.93],coral:['#ffe6d2',.80],trash:['#c7b48c',.90],spider:['#9a9078',.91]};
+const SHORE={volcano:['#2f2a2e',.92],snow:['#cfe4ee',.90],swamp:['#7d6b48',.92],ruins:['#e3cf9c',.91],sand:['#f1dfa6',.91],rock:['#aeb4b2',.93],coral:['#ffe6d2',.80],trash:['#c7b48c',.90],spider:['#9a9078',.91]};
 /* крупные пятна земли: светлое, тёмное */
-const PATCH={rock:['rgba(190,198,196,.5)','rgba(40,70,58,.3)'],coral:['rgba(255,236,190,.45)','rgba(40,170,120,.2)'],
+const PATCH={volcano:['rgba(255,100,30,.2)','rgba(20,12,14,.42)'],snow:['rgba(255,255,255,.7)','rgba(150,185,210,.35)'],
+swamp:['rgba(150,150,70,.3)','rgba(40,45,20,.4)'],ruins:['rgba(215,200,140,.3)','rgba(20,80,40,.28)'],rock:['rgba(190,198,196,.5)','rgba(40,70,58,.3)'],coral:['rgba(255,236,190,.45)','rgba(40,170,120,.2)'],
 trash:['rgba(112,78,40,.34)','rgba(196,190,170,.3)']};
 const SPR=new Map();
 function sprite(bio,kind,v){
@@ -935,6 +977,19 @@ for(let i=0;i<26;i++){
 const a=hs(v+3,i)*TAU,d=Math.sqrt(hs(v+5,i))*68,x=110+Math.cos(a)*d,y=104+Math.sin(a)*d*.85;
 blob(x,y,12+hs(v,i+60)*8,md);blob(x-3,y-4,8+hs(v,i+80)*5,lt);
 }
+if(bio==='snow'){ // снежные шапки
+if(kind==='pine')for(let i=0;i<4;i++){const y=240-i*48,w=112-i*20,top=y-88+i*4;
+c.fillStyle='#f4fbff';c.beginPath();c.moveTo(128,top);c.lineTo(128+w*.55,y-38);c.lineTo(128+w*.2,y-44);c.lineTo(128,y-32);c.lineTo(128-w*.25,y-46);c.lineTo(128-w*.55,y-36);c.fill()}
+else{blob(108,88,34,'#f4fbff');blob(148,82,28,'#f4fbff');blob(82,116,20,'#f4fbff')}
+}
+if(bio==='swamp'&&kind!=='palmTree'){ // свисающие пряди
+c.strokeStyle=md;c.lineWidth=7;c.lineCap='round';
+for(let i=0;i<9;i++){const x=52+i*19;c.beginPath();c.moveTo(x,150);c.quadraticCurveTo(x+9,190,x-3,214+hs(v,i)*32);c.stroke()}
+}
+if(bio==='ruins'&&kind!=='palmTree'){ // цветущие лианы
+for(let i=0;i<12;i++)blob(70+hs(v,i)*116,80+hs(v,i+30)*100,6,i%3?'#b7e06a':'#ff8fa8');
+}
+if(bio==='volcano')for(let i=0;i<14;i++)blob(66+hs(v,i)*124,70+hs(v,i+30)*110,3+hs(v,i+60)*4,i%2?'#ff7a1f':'#ffc94a');
 if(bio==='spider'){ // паутина поверх кроны
 c.strokeStyle='rgba(232,236,244,.42)';c.lineWidth=2;
 const ox=92+v*30,oy=96;c.beginPath();
@@ -976,11 +1031,56 @@ c.restore();
 path();c.strokeStyle=shade(F.stone,-.45);c.lineWidth=3;c.stroke();
 SPR.set(key,cn);return cn;
 }
-const isCliff=p=>p.big&&(p.kind==='crag'||p.kind==='spire');
+const TALL=new Set(['crag','spire','column','idol','ice']);
+const isCliff=p=>p.big&&TALL.has(p.kind);
+function decoSprite(kind,v){
+const key='dc'+kind+v;let cn=SPR.get(key);if(cn)return cn;
+cn=document.createElement('canvas');cn.width=cn.height=256;
+const c=cn.getContext('2d');
+const poly=(col,pts)=>{c.fillStyle=col;c.beginPath();pts.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.closePath();c.fill()};
+if(kind==='ice'){
+const t=30+v*14;
+poly('#7fc4e0',[[40,220],[66,90],[128+v*12,t],[196,100],[216,220]]);
+poly('#b9e6f5',[[40,220],[66,90],[128+v*12,t],[116,220]]);
+poly('#eefbff',[[76,110],[128+v*12,t+10],[100,180]]);
+}else if(kind==='column'){
+const t=v?50+v*16:30;
+poly('#8f8a74',[[52,220],[64,t+20],[104,t],[140,t+26],[192,t+8],[204,220]]);
+poly('#bcb69b',[[52,220],[64,t+20],[104,t],[108,220]]);
+c.fillStyle='#77725e';for(let x=88;x<190;x+=32)c.fillRect(x,t+34,7,180-t);
+poly('#a8a38c',[[34,232],[40,204],[216,204],[222,232]]);
+poly('#3f8a3a',[[64,t+24],[104,t],[120,t+30],[96,t+70],[88,t+34]]);
+}else{ // идол
+poly('#8f8a74',[[44,226],[52,70],[84,34],[172,34],[204,70],[212,226]]);
+poly('#bcb69b',[[44,226],[52,70],[84,34],[112,34],[100,226]]);
+poly('#4a4638',[[70,88],[114,96],[108,116],[76,110]]);poly('#4a4638',[[186,88],[142,96],[148,116],[180,110]]);
+poly('#a8a38c',[[118,96],[140,96],[152,158],[106,158]]);
+poly('#4a4638',[[84,178],[172,178],[160,196],[96,196]]);
+poly('#3f8a3a',[[52,70],[84,34],[150,34],[120,56],[74,62],[64,120]]);
+}
+SPR.set(key,cn);return cn;
+}
+function drawFlat(g,p,X,Y){
+const r=p.r,oval=(col,dx,dy,k)=>{g.fillStyle=col;g.beginPath();g.ellipse(X+dx,Y+dy,r*k,r*k*.6,0,0,TAU);g.fill()};
+if(p.kind==='lava'){
+oval('#1d1618',0,0,1.15);oval('#c8381a',0,0,.95);oval('#ff7a1f',-r*.08,0,.68);
+oval('#ffc94a',r*.15*Math.sin(tm+p.seed),0,.28);
+}else if(p.kind==='pool'){
+oval('#4a4a2c',0,0,1.12);oval('#3d6458',0,0,1);oval('#5f8a78',-r*.2,-r*.08,.5);
+oval('#8fbf4a',r*.35,r*.12,.16);oval('#8fbf4a',-r*.3,r*.22,.12);
+}else if(p.kind==='drift'){
+oval('rgba(150,185,210,.55)',r*.12,r*.1,1);oval('#f7fbfd',0,0,.92);
+}else{ // мощёная площадка
+oval('#8f8a70',0,0,1.3);oval('#b5ae8e',0,-3,1.22);
+g.strokeStyle='rgba(70,66,50,.4)';g.lineWidth=2;
+for(const k of[.45,.85]){g.beginPath();g.ellipse(X,Y-3,r*k,r*k*.6,0,0,TAU);g.stroke()}
+}
+}
 function drawCliff(g,p,X,Y,F){
 const bio=Object.keys(PAL).find(b=>biomeOf(b).flora===F)||'rock';
-const w=256*p.r/100,h=256*p.h/190;
-g.drawImage(cliffSprite(bio,p.shape|0,(p.seed|0)%3,F),X-w/2,Y-h*220/256,w,h);
+const w=256*p.r/100,h=256*p.h/190,v=(p.seed|0)%3;
+const img=p.kind==='crag'||p.kind==='spire'?cliffSprite(bio,p.shape|0,v,F):decoSprite(p.kind,v);
+g.drawImage(img,X-w/2,Y-h*220/256,w,h);
 }
 function bakeGround(isl){
 const P=PAL[isl.bio]||PAL.sand,R=isl.r,px=quality==='low'?640:1024,k=px/(2*R*1.12);
@@ -1001,7 +1101,7 @@ const oval=(x,y,rx,ry)=>{h.beginPath();h.ellipse(x,y,rx,ry,0,0,TAU);h.fill()};
 for(const p of islandProps(isl)){
 if(p.trunk){oval(p.ox+p.h*.3,p.oy+p.h*.1,p.w*.75,p.w*.42);oval(p.ox+p.h*.1,p.oy+p.h*.03,p.w*.3,p.w*.17)}
 else if(isCliff(p))oval(p.ox+p.h*.25,p.oy+p.h*.06,p.r+p.h*.18,p.r*.55);
-else if(p.r&&p.kind!=='web')oval(p.ox+p.r*.45,p.oy+p.r*.15,p.r*1.15,p.r*.55);
+else if(p.r&&p.kind!=='web'&&!p.flat)oval(p.ox+p.r*.45,p.oy+p.r*.15,p.r*1.15,p.r*.55);
 }
 c.setTransform(1,0,0,1,0,0);c.globalAlpha=.34;c.drawImage(sn,0,0);c.globalAlpha=1;
 return cn;
@@ -1024,6 +1124,7 @@ i?g.lineTo(x,y):g.moveTo(x,y);
 g.closePath();
 }
 function drawBase(g,p,X,Y,F,q){
+if(p.flat){drawFlat(g,p,X,Y);return}
 if(isCliff(p)){drawCliff(g,p,X,Y,F);return}
 if(p.kind==='bush')return;
 const sw=swayOf(p);
@@ -1578,7 +1679,7 @@ drawGround(g,isl);
 }
 }catch(e){}
 if(held)for(let i=held.length-1;i>=0;i--)ES.mobs.splice(held[i][0],0,held[i][1]);
-try{if(isl)drawIslandMobs(g,isl)}catch(e){}
+try{if(isl&&!window.RaftRenderDrawsMobs)drawIslandMobs(g,isl)}catch(e){}
 return res;
 };
 w._flora=true;window.drawIslandGround=w;floraHooked=true;
@@ -1655,6 +1756,7 @@ faunaHooked=true;
 }
 
 function coreFrame(){
+unstickMobs(performance.now());
 sweepFauna();
 ensureFloraHooks();
 hookFauna();
@@ -1669,7 +1771,7 @@ const props=islandProps(isl);
 const ok=(x,y)=>Math.hypot(x,y/ISL_SQUASH)<islR(isl,Math.atan2(y/ISL_SQUASH,x))*.86&&!props.some(p=>{
 if(p.trunk)return Math.abs(x-p.ox)<p.w*.95+16&&y-p.oy>-p.h*1.15&&y-p.oy<34;
 if(isCliff(p)&&Math.abs(x-p.ox)<p.r+16&&y-p.oy>-p.h-16&&y-p.oy<p.r*.6+16)return true;
-return p.kind!=='web'&&p.r&&Math.hypot(x-p.ox,y-p.oy)<p.r*1.5+18;
+return p.kind!=='web'&&(!p.flat||p.cr>0)&&p.r&&Math.hypot(x-p.ox,y-p.oy)<p.r*1.5+18;
 });
 for(let i=0;i<600;i++){
 const a=i*2.4,d=12*Math.sqrt(i),x=ox+Math.cos(a)*d,y=oy+Math.sin(a)*d*ISL_SQUASH;
@@ -1677,7 +1779,53 @@ if(ok(x,y))return{ox:x,oy:y};
 }
 return{ox,oy};
 }
+/* свободная точка для существа: не в камне, не в стволе и не под кроной */
+function openSpot(isl,ox,oy,rad){
+const props=islandProps(isl);
+const land=(x,y,k)=>Math.hypot(x,y/ISL_SQUASH)<islR(isl,Math.atan2(y/ISL_SQUASH,x))*k;
+if(!land(ox,oy,.98))return{ox,oy}; // в воде (щупальца и т.п.) не трогаем
+const ok=(x,y)=>land(x,y,.86)&&!props.some(p=>{
+if(p.cr>0&&Math.hypot(x-p.ox,(y-p.oy)/(p.sy||.62))<p.cr+rad+10)return true;
+if(isCliff(p))return Math.abs(x-p.ox)<p.r+rad&&y-p.oy>-p.h-rad&&y-p.oy<p.r*.6+rad;
+return !!p.trunk&&Math.abs(x-p.ox)<p.w*.8&&y-p.oy>-p.h*1.1&&y-p.oy<20;
+});
+for(let i=0;i<700;i++){
+const a=i*2.4,d=12*Math.sqrt(i),x=ox+Math.cos(a)*d,y=oy+Math.sin(a)*d*ISL_SQUASH;
+if(ok(x,y))return{ox:x,oy:y};
+}
+return{ox,oy};
+}
+/* раз в секунду вызволяем тех, кто зажат между препятствиями */
+let unstickAt=0;
+function unstickMobs(now){
+const ES=window.EnemySystem;
+if(now<unstickAt||(NET.on&&!NET.host)||!ES||!Array.isArray(ES.mobs))return;
+unstickAt=now+1000;
+const by=new Map(islands.map(i=>[islKeyOf(i),i]));
+for(const m of ES.mobs){
+const isl=m&&!m.dead&&m.type!=='gull'&&m.type!=='tentacle'&&by.get(String(m.islandId));
+if(!isl)continue;
+const rad=m.radius||15;
+let deep=false,touch=false;
+for(const p of isl._solids||[]){
+const d=Math.hypot(m.lx-p.ox,(m.ly-p.oy)/(p.sy||.62))-p.cr-rad;
+if(d<-4)deep=true;
+if(d<3)touch=true;
+}
+const still=m._last&&Math.hypot(m.lx-m._last[0],m.ly-m._last[1])<6;
+m._last=[m.lx,m.ly];
+m._stuck=deep||(touch&&still)?(m._stuck||0)+1:0;
+if(m._stuck<(deep?2:5))continue;
+const q=openSpot(isl,m.lx,m.ly,rad);
+m.lx=m.homeLx=m.targetLx=q.ox;m.ly=m.homeLy=m.targetLy=q.oy;
+m.x=isl.x+q.ox;m.y=isl.y+q.oy;
+if(m._mind){m._mind.tx=m.x;m._mind.ty=m.y}
+m._stuck=0;
+}
+}
 window.RaftIslands={
+openSpot,
+at:islandAt,
 freeSpot,
 biomes:BIOMES,biomeOf,biomeAllows,
 radius:islandRadius,tier:islandTier,

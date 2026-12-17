@@ -217,21 +217,15 @@
     return best ? { player: best, dist: bestD } : null;
   }
 
-  function stepScMovement(mob, isl, dx, dy, speed, dt) {
+  function stepScMovement(mob, isl, dx, dy, speed, dt, turnRate = 0) {
     const crabDef = ES.types && ES.types.crab;
-    if (crabDef && typeof crabDef.stepMovement === 'function') {
-      return crabDef.stepMovement(mob, isl, dx, dy, speed, dt);
-    }
-    const nx = mob.x + dx * speed * dt;
-    const ny = mob.y + dy * speed * dt;
-    if (!ES.isPointOnLand(isl, nx, ny, 10)) return false;
-    const res = ES.resolveMobCollisions(isl, nx, ny, mob.radius);
-    const ip = ES.getIslandPos(isl);
-    mob.x = res.x;
-    mob.y = res.y;
-    mob.lx = mob.x - ip.x;
-    mob.ly = mob.y - ip.y;
-    return true;
+    return ES.moveMob(mob, isl, dx, dy, speed, dt, {
+      shoreMargin: crabDef ? 8 : 10,
+      turnRate,
+      customCheck: crabDef && typeof crabDef.crabOnLand === 'function'
+        ? (wx, wy) => crabDef.crabOnLand(isl, wx, wy)
+        : null
+    });
   }
 
   function pickScSpot(isl, a, frac) {
@@ -334,7 +328,7 @@
       const hitReach = def.stingRange + mob.radius + 9;
       const set = (state, time) => { mob.state = state; mob.stateTimer = time; };
       const face = (a, rate) => { mob.angle = stepAngle(mob.angle, a, rate * dt); };
-      const go = (speed) => stepScMovement(mob, isl, Math.cos(mob.angle), Math.sin(mob.angle), speed, dt);
+      const go = (speed, turnRate = 0) => stepScMovement(mob, isl, Math.cos(mob.angle), Math.sin(mob.angle), speed, dt, turnRate);
 
       if (mob.state === 'idle') {
         if (near && d <= def.detectRange) {
@@ -360,15 +354,19 @@
         }
       } else if (mob.state === 'chase') {
         if (!near) return set('idle', 0.8);
-        face(toPlayer, 7.5);
         if (d <= hitReach) {
+          face(toPlayer, 7.5);
           if (mob.attackCd > 0) return;
           c.aim = toPlayer;
           if ((c.hits || 0) < 1) set('grab', 0.24);
           else set('windup', 0.36);
           return;
         }
-        go(d < hitReach + 36 ? 96 : 84);
+        const desired = Math.atan2(target.y - mob.y, target.x - mob.x);
+        const moved = stepScMovement(mob, isl, Math.cos(desired), Math.sin(desired), d < hitReach + 36 ? 96 : 84, dt, 7.5);
+        if (!moved) {
+          face(toPlayer, 7.5);
+        }
       } else if (mob.state === 'grab') {
         face(toPlayer, 6);
         if (mob.stateTimer <= 0) {

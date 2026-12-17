@@ -187,21 +187,11 @@
     mob.targetLy = mob.homeLy;
   }
 
-  function stepMovement(mob, isl, dxWorld, dyWorld, speed, dt) {
-    const nx = mob.x + dxWorld * speed * dt;
-    const ny = mob.y + dyWorld * speed * dt;
-
-    if (!ES.isPointOnLand(isl, nx, ny, 8)) {
-      return false;
-    }
-
-    const resolved = ES.resolveMobCollisions(isl, nx, ny, mob.radius);
-    const ip = ES.getIslandPos(isl);
-    mob.x = resolved.x;
-    mob.y = resolved.y;
-    mob.lx = mob.x - ip.x;
-    mob.ly = mob.y - ip.y;
-    return true;
+  function stepMovement(mob, isl, dxWorld, dyWorld, speed, dt, turnRate = 0) {
+    return ES.moveMob(mob, isl, dxWorld, dyWorld, speed, dt, {
+      shoreMargin: 8,
+      turnRate
+    });
   }
 
   function getAllPlayersSafe() {
@@ -343,8 +333,7 @@
           mob.stateTimer = rand(0.5, 1.1);
         } else {
           const desired = Math.atan2(ty - mob.y, tx - mob.x);
-          mob.angle = stepAngle(mob.angle, desired, 5.5 * dt);
-          const moved = stepMovement(mob, isl, Math.cos(mob.angle), Math.sin(mob.angle), 58, dt);
+          const moved = stepMovement(mob, isl, Math.cos(desired), Math.sin(desired), 58, dt, 5.5);
           if (!moved) {
             mob.state = 'idle';
             mob.stateTimer = 0.5;
@@ -373,19 +362,10 @@
         }
 
         const desired = Math.atan2(target.y - mob.y, target.x - mob.x);
-        mob.angle = stepAngle(mob.angle, desired, 10.5 * dt);
-        const dirX = Math.cos(mob.angle);
-        const dirY = Math.sin(mob.angle);
-
-        const moved = stepMovement(mob, isl, dirX, dirY, 168, dt);
-
+        const moved = stepMovement(mob, isl, Math.cos(desired), Math.sin(desired), 168, dt, 10.5);
         if (!moved) {
-          const slideA = mob.angle + (Math.sin(performance.now() * 0.008) >= 0 ? 0.85 : -0.85);
-          const slid = stepMovement(mob, isl, Math.cos(slideA), Math.sin(slideA), 130, dt);
-          if (!slid) {
-            mob.state = 'idle';
-            mob.stateTimer = 0.35;
-          }
+          mob.state = 'idle';
+          mob.stateTimer = 0.35;
           return;
         }
 
@@ -399,7 +379,7 @@
         }
       } else if (mob.state === 'lunge') {
         mob.stateTimer -= dt;
-        const moved = stepMovement(mob, isl, c.lungeDirX, c.lungeDirY, 240, dt);
+        const moved = stepMovement(mob, isl, c.lungeDirX, c.lungeDirY, 240, dt, 0);
         if (canReachTarget && dist(mob.x, mob.y, target.x, target.y) <= biteReach && mob.attackCd <= 0) {
           mob.attackCd = 0.9;
           c.bite = 0.22;

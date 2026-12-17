@@ -377,6 +377,46 @@ function restoreIslandNode(id,idx){const isl=islandById(id);
 const ctxEl=document.getElementById('ctxMenu');
 let ctxOpen=false;
 function closeCtx(){ctxOpen=false;ctxEl.classList.remove('open');ctxEl.innerHTML=''}
+/* ---------- характеристики одежды (из wear.js) ----------
+   wearInfoEl годится и для всплывающей подсказки в инвентаре */
+function wearInfoEl(k,src){
+ const w=LOOT.WEAR[k],st=w&&LOOT.wearStats?LOOT.wearStats(w.slot,w.s):null;
+ if(!st)return null;
+ const box=document.createElement('div');
+ box.style.cssText='padding:0 7px 6px;font-size:11px;line-height:1.55;color:#dff2fb;max-width:240px';
+ const line=(label,text,color)=>{const d=document.createElement('div');
+  d.style.cssText='display:flex;justify-content:space-between;gap:12px';
+  const a=document.createElement('span'),b=document.createElement('span');
+  a.textContent=label;a.style.color='#9fd8e8';b.textContent=text;b.style.textAlign='right';
+  if(color)b.style.color=color;d.append(a,b);box.appendChild(d)};
+ const good='#7ee0a0',bad='#ff9a8a';
+ const sign=v=>(v>0?'+':'−')+Math.abs(v);
+ const pct=v=>Math.round((v||0)*100);
+ /* шкала тепла — относительно самой тёплой вещи этого слота */
+ const max=Math.max(1,...Object.values(LOOT.WEAR).filter(o=>o.slot===w.slot).map(o=>(o.stats&&o.stats.cold)||0));
+ const cold=st.cold||0,n=cold>0?Math.max(1,Math.round(cold/max*5)):0;
+ line('Тепло','●'.repeat(n)+'○'.repeat(5-n)+' '+cold);
+ const speed=(label,v)=>{const p=pct(v);if(p)line(label,sign(p)+'%',p>0?good:bad)};
+ speed('Скорость в воде',st.waterSpeed);speed('Скорость по суше',st.landSpeed);
+ if(st.seal)line('Защита в воде',pct(st.seal)+'%',good);
+ const soak=st.soak||0,dryK=st.dry!=null?st.dry:1;
+ if(!soak)line('Намокание','не промокает',good);
+ else{line('Намокание',soak>=.85?'быстрое':soak>=.6?'среднее':'медленное');
+  line('Сушка',dryK>=1.3?'быстрая':dryK>=.8?'средняя':'долгая')}
+ /* влажность известна только у надетой вещи или если инвентарь хранит w.wet */
+ const worn=src&&src.type==='eq'&&ME.look[w.slot];
+ if(worn){const wet=worn.wet||0;
+  line('Состояние',wet>LOOT.WET_MIN?'мокрая, '+Math.round(wet*100)+'%':'сухая',wet>LOOT.WET_MIN?bad:good)}
+ /* сравнение с тем, что сейчас на этом слоте */
+ else if(ME.look[w.slot]){
+  const on=LOOT.wearStats(w.slot,ME.look[w.slot].s)||{},diff=[];
+  const add=(v,unit,name)=>{if(v)diff.push({t:sign(v)+unit+' '+name,c:v>0?good:bad})};
+  add(cold-(on.cold||0),'','тепла');
+  add(pct(st.waterSpeed)-pct(on.waterSpeed),'%','в воде');
+  add(pct(st.landSpeed)-pct(on.landSpeed),'%','на суше');
+  diff.forEach((d,i)=>line(i?'':'К надетому',d.t,d.c))}
+ return box}
+
 function openCtx(x,y,src,item){
  if(!item)return;closeCtx();ctxOpen=true;
  const wear=LOOT.isWear(item.k),info=wear?LOOT.tearInfo(item.k):null;
@@ -389,6 +429,7 @@ function openCtx(x,y,src,item){
  ctxEl.appendChild(ttl);
  if(info){const s=document.createElement('div');s.className='sub';
   s.textContent='✂️ '+info.dur.toFixed(1)+' с · '+info.note;ctxEl.appendChild(s)}
+ if(wear){const el=wearInfoEl(item.k,src);if(el)ctxEl.appendChild(el)}
  const add=(label,cls,fn)=>{const b=document.createElement('button');b.type='button';b.className=cls||'';
   b.textContent=label;b.onclick=()=>{closeCtx();fn()};ctxEl.appendChild(b)};
  if(src.type==='world'){
@@ -410,3 +451,9 @@ function openCtx(x,y,src,item){
  sfx('pick','cloth')}
 addEventListener('pointerdown',e=>{if(ctxOpen&&!(e.target.closest&&e.target.closest('#ctxMenu')))closeCtx()},true);
 addEventListener('blur',()=>{closeCtx();keys={};joy=null;mouseDown=false;hold=null;if(tear)cancelTear(true)});
+
+/* шкалы намокания в инвентаре: перерисовываем, когда влажность надетого изменилась */
+let wetSig='';
+setInterval(()=>{
+ const sig=Object.entries((typeof ME!=='undefined'&&ME.wet)||{}).map(([s,v])=>s+Math.ceil(v*10)).join();
+ if(sig!==wetSig){wetSig=sig;if(INV&&INV.isReady())INV.render()}},500);
