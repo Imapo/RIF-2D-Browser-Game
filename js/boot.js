@@ -332,7 +332,6 @@ if(!introOK)introEl.classList.add('hide');
 /* ---------- старт ---------- */
 mode='intro';document.body.classList.add('in-intro');
 rs();resetLocalWorld();applyLook();applyHold();
-if(!narrow())tgBtn.classList.add('on');
 syncLook();stat();ui();refreshIntroHint();renderPick();
 syncPauseUi();
 

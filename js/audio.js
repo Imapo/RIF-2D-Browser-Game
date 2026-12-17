@@ -679,4 +679,15 @@ function playSfx(n,k,v,pan,src){
  else if(n==='up')[523,659,784,1047].forEach((f,i)=>tone(f,t+i*.08,.32,'triangle',.18,null,B));
  else if(n==='build'){T(150,.13,'triangle',.45,80);N(.09,1100,2,.26,'bandpass',420);
   tone(120,t+.12,.12,'triangle',.35,70,B)}
+ else if(n==='craftStart'){
+  [0,.14,.28].forEach((dl,idx)=>{
+   const f=210+idx*24;
+   tone(f,t+dl,.065,'triangle',.26,f*.45,B);
+   burst(t+dl,.045,950+idx*220,1.6,.18,'bandpass',320,B);
+  });
+  return}
+ else if(n==='craftCancel'){
+  T(240,.11,'triangle',.16,125);
+  N(.08,640,1.4,.1,'bandpass',260);
+  return}
  else if(n==='no')T(180,.22,'sawtooth',.1,120)}

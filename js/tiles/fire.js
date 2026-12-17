@@ -212,7 +212,6 @@ function refresh(force){
   }
   for(const k of avail){
     const row=document.createElement('div');row.className='fpRow';
-    row.appendChild(iconCv(k,26));
     const nm=document.createElement('div');nm.className='nm';nm.textContent=nameOf(k);row.appendChild(nm);
     const meta=document.createElement('div');meta.className='meta';
     meta.textContent=counts[k]+' шт · '+FUEL[k].burn+' с';row.appendChild(meta);

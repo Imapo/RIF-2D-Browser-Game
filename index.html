@@ -207,7 +207,7 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
 .ihint{font-size:10.5px;color:rgba(226,240,248,.8);text-align:center}
 @keyframes riseIn{from{opacity:0;transform:translateY(26px)}to{opacity:1;transform:none}}
 body.in-intro #leftcol,body.in-intro #topbtns,body.in-intro #shop,body.in-intro #alert,body.in-intro #hotbar,body.in-intro #bagModal,body.in-intro #scrim,body.in-intro #ctxMenu{display:none!important}
-@media (min-width:821px){#shop{top:calc(62px + env(safe-area-inset-top,0px));right:8px;width:292px;max-height:calc(100dvh - 104px)}#shop.hide{display:none}#scrim{display:none!important}}
+@media (min-width:821px){#shop{top:calc(62px + env(safe-area-inset-top,0px));right:8px;width:228px;max-height:calc(100dvh - 104px)}#shop.hide{display:none}#scrim{display:none!important}}
 @media (max-width:820px){:root{--colW:154px}#hud{padding:6px 8px}#stat,#drift,#suit{font-size:9.5px}
  #shop{left:8px;right:8px;top:auto;bottom:calc(var(--invH) + 14px);width:auto;max-height:52dvh;border-radius:18px;transform:translateY(120%);transition:transform .28s}
  #shop.open{transform:translateY(0)}
@@ -234,7 +234,7 @@ body.in-intro #leftcol,body.in-intro #topbtns,body.in-intro #shop,body.in-intro 
   <button class="fab" id="setBtn" type="button">⚙️</button>
 </div>
 <div id="alert"></div><div id="scrim"></div><div id="ctxMenu"></div>
-<div id="shop" class="p"><div id="shopHead"><h3>🛠 Мастерская и крафт</h3><button class="icon-btn" id="shopClose">✕</button></div><div id="ups"></div></div>
+<div id="shop" class="p hide"><div id="shopHead"><h3>🛠 Крафт</h3><button class="icon-btn" id="shopClose">✕</button></div><div id="ups"></div></div>
 <div id="pickModal"><div class="pickPanel">
  <div class="pickHead"><h2 id="pickTitle">💾 Выбор персонажа и мира</h2><button class="icon-btn" id="pickClose" type="button">✕</button></div>
  <div class="pickBody">
