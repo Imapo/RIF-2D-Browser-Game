@@ -260,7 +260,17 @@ function applyWorld(d){
  if(lReady())LOOT.reset();
  if(wReady())WORLD.restore();
  genIslands();
- if(lReady()){LOOT.seedFlow();if(!NET.on||NET.host)for(const s of islands)LOOT.seedIsland(s)}
+ const hasSavedWorld=!!(d.ts||(Array.isArray(d.tiles)&&d.tiles.length)||rawIsl.length);
+ const needFlowSeed=hasSavedWorld?!d.flowSeeded:true;
+ if(lReady()){
+  if(needFlowSeed&&(!NET.on||NET.host))LOOT.seedFlow();
+  if((!NET.on||NET.host)&&Array.isArray(d.dropped)&&d.dropped.length){
+   const restoreDrop=()=>LOOT.importDropped(d.dropped,travel);
+   if(LOOT.isCatalogReady())restoreDrop();
+   else if(LOOT.loadCatalogs)LOOT.loadCatalogs().then(restoreDrop,()=>{});
+  }
+  if(!NET.on||NET.host)for(const s of islands)LOOT.seedIsland(s);
+ }
  if(!solid(ME.x,ME.y)){const k=[...S.tiles][0];if(k){const[a,b]=k.split(',').map(Number);ME.x=a*TS;ME.y=b*TS}}
  dirty=true;ui();syncVitals()}
 function resetLocalWorld(){
@@ -283,6 +293,8 @@ function charSnap(){return{name:ME.name,look:PLR?PLR.pack(ME.look):null,skin:INV
  inv:{slots:INV.getSlots(),belt:INV.getBelt(),sel:INV.getSel()},lv:{...myLv()},ts:Date.now()}}
 function worldSnap(){return{name:curWorldName(),threat:wReady()?WORLD.difficulty():'normal',
  tiles:[...S.tiles],got:S.got,an:S.anchored?1:0,tr:Math.round(travel),nx:Math.round(nextIsl),sq:islSeq,iv:islVer,
+ flowSeeded:true,
+ dropped:(lReady()&&LOOT.exportDropped)?LOOT.exportDropped(80):[],
  isl:islands.map(i=>[i.id,Math.round(i.wx),Math.round(i.y),i.seed,i.taken|0,i.tier,Math.round(i.r),i.bio]),ts:Date.now()}}
 let noPrompt=false;
 function save(){
