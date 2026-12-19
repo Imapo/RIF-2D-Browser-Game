@@ -20,6 +20,9 @@
    КОЛЛИЗИИ
    Стволы, кусты, камни, брёвна и пни имеют радиус; земля
    определяется с тем же сплющиванием, что и отрисовка.
+   Для крупных скал (crag) используется форма основания
+   (горизонтальный отрезок с радиусом и поправкой по Y),
+   чтобы убрать невидимый овал снизу и щели по краям.
    ============================================================ */
 'use strict';
 const cv=document.getElementById('c'),g=cv.getContext('2d');
@@ -282,12 +285,12 @@ const BIOMES=[
         ground:'#3a4a40',soil:'#4a4238',stone:'#5a5a56',stone2:'#43433f',shadow:'14,16,14',canopy:'dead',moss:.55}},
 {id:'volcano',n:'Вулканический остров',ic:'🌋',
  bias:{stone:16,scrap:12,glass:8,circuit:5,can:4,w_top_vest:3,w_gloves_work:3,w_shoes_boots:3},
- fauna:['scorpion','gull','tentacle'],
+ fauna:['volcano_scorpion','magma_slug'],
  flora:{leaf:'#e8611f',deep:'#4a1c14',lit:'#e8611f',trunk:'#5a4332',accent:'#ffd166',accent2:'#ff8fa8',
         ground:'#4a4246',soil:'#2f2a2e',stone:'#4d444a',stone2:'#4d444a',shadow:'18,22,20',canopy:'palm',moss:0.8}},
 {id:'snow',n:'Снежный остров',ic:'❄',
  bias:{cloth:12,wood:10,stone:8,rope:6,glass:5,w_hat_beanie:4,w_top_hoodie:4,w_bot_pants:4,w_gloves_mittens:4,w_shoes_boots:3},
- fauna:['crab','gull','tentacle'],
+ fauna:['snow_golem'],
  flora:{leaf:'#f4fbff',deep:'#2b5560',lit:'#f4fbff',trunk:'#5a4332',accent:'#ffd166',accent2:'#ff8fa8',
         ground:'#e6eef3',soil:'#cfe4ee',stone:'#8fa6b5',stone2:'#8fa6b5',shadow:'18,22,20',canopy:'pine',moss:0.95}},
 {id:'swamp',n:'Мангровое болото',ic:'🐸',
@@ -489,7 +492,6 @@ if(props.some(p=>p.trunk&&Math.hypot(p.ox-x,(p.oy-y)/ISL_SQUASH)<58))return;
 const h=(kind==='palmTree'?165:150)+hs(sd,k)*55,w=h*(kind==='pine'?.5:.64),trunk=h*.075;
 push(kind,x,y,{h,w,trunk,cr:trunk*.55,tone:hs(sd,k+1),sway:hs(sd,k+2)*TAU,lean:(hs(sd,k+3)-.5)*.12,layers:5});
 };
-/* крупные объекты биома: ставятся первыми, деревья их обходят */
 const feature=(count,salt,d0,d1,fn)=>{
 for(let i=0;i<count;i++){
 const k=salt+i*13,a=hs(sd,k)*TAU,d=R*(d0+hs(sd,k+1)*(d1-d0));
@@ -497,21 +499,30 @@ const x=Math.cos(a)*d,y=Math.sin(a)*d*ISL_SQUASH;
 if(inside(x,y,.95)&&clear(x,y))fn(x,y,k);
 }
 };
-if(bio==='rock'||bio==='volcano'||bio==='snow')feature(Math.round(area*(bio==='rock'?1.6:.8))+2,20000,.15,.8,(x,y,k)=>{ // скальные гряды
+if(bio==='rock'||bio==='volcano'||bio==='snow')feature(Math.round(area*(bio==='rock'?1.4:.75))+2,20000,.16,.78,(x,y,k)=>{
 const dir=hs(sd,k+2)*TAU;
-for(let j=0;j<5;j++){
-const px=x+Math.cos(dir)*j*58,py=y+Math.sin(dir)*j*42,r=24+hs(sd,k+3+j)*42;
-if(!inside(px,py,.85)||!clear(px,py))continue;
+for(let j=0;j<4;j++){
+const px=x+Math.cos(dir)*j*76,py=y+Math.sin(dir)*j*52;
+const r=48+hs(sd,k+3+j)*44;
+if(!inside(px,py,.84)||!clear(px,py))continue;
 const shape=hs(sd,k+j*7+40)*5|0;
-const tall=[1.4,2.6,2.2,1,2.8][shape]*(.7+hs(sd,k+j*3+60)*.7); // высота зависит от формы
-push('crag',px,py,{big:true,shape,r,h:Math.min(230,r*tall),cr:r*.85,tone:hs(sd,k+j+2),peaks:4});
+const tall=[1.45,2.4,2.05,1.25,2.5][shape]*(.82+hs(sd,k+j*3+60)*.55);
+const h=Math.min(285,r*tall);
+const w=256*r/100;
+const baseHalfX=w*0.28; // сужено по краям (было 0.36)
+push('crag',px,py,{
+big:true,shape,r,h,
+cr:r*0.50,
+sy:0.52,
+cliffShape:{halfX:baseHalfX,yTop:-26,yBot:-8,yScale:0.50}, // сдвинуто вверх
+tone:hs(sd,k+j+2),peaks:4
+});
 }
 });
-/* новые биомы: лужи и лава — плоские, колонны, идолы и лёд — высокие */
 const flat=(kind,x,y,r,solid)=>{if(inside(x,y,.8)&&clear(x,y))push(kind,x,y,{flat:true,big:true,r,cr:solid?r*.85:0})};
 const tall=(kind,x,y,r,h)=>{if(inside(x,y,.85)&&clear(x,y))push(kind,x,y,{big:true,r,h,cr:r*.8})};
 if(bio==='volcano'){
-if(clear(0,0))flat('lava',0,0,R*.14,true); // кратер в центре
+if(clear(0,0))flat('lava',0,0,R*.14,true);
 feature(Math.round(area*2)+3,28000,.25,.75,(x,y,k)=>flat('lava',x,y,28+hs(sd,k+2)*40,true));
 }
 if(bio==='snow'){
@@ -526,7 +537,7 @@ for(let j=0;j<6;j++){const t=j/6*TAU;tall('column',x+Math.cos(t)*105,y+Math.sin(
 tall('idol',x,y,34,120+hs(sd,k+12)*50);
 });
 }
-if(bio==='coral'){ // рифы на пляже и яркие заросли внутри
+if(bio==='coral'){
 const reef=(x,y,k)=>{for(let j=0;j<4;j++){
 const r=16+hs(sd,k+j+4)*20,px=x+Math.cos(j*2.4)*j*24,py=y+Math.sin(j*2.4)*j*18;
 if(inside(px,py,.97))push('coralHead',px,py,{big:true,r,h:r*1.3,cr:r*.55,pick:hs(sd,k+j),tone:hs(sd,k+j+9)});
@@ -534,13 +545,12 @@ if(inside(px,py,.97))push('coralHead',px,py,{big:true,r,h:r*1.3,cr:r*.55,pick:hs
 feature(Math.round(area*5)+8,22000,.82,.9,reef);
 feature(Math.round(area*1.2),24000,.2,.6,reef);
 }
-if(bio==='trash')feature(Math.round(area*3.5)+5,26000,.15,.9,(x,y,k)=>{ // мусорные кучи
+if(bio==='trash')feature(Math.round(area*3.5)+5,26000,.15,.9,(x,y,k)=>{
 for(let j=0;j<5;j++){
 const r=(j?15:34)+hs(sd,k+j+4)*16,px=x+Math.cos(j*2.4)*(j?52:0),py=y+Math.sin(j*2.4)*(j?34:0);
 if(inside(px,py,.93)&&clear(px,py))push('trashPile',px,py,{big:true,r,h:r*.95,cr:r*.7,pick:hs(sd,k+j),tone:hs(sd,k+j+9)});
 }
 });
-/* рощи кольцом по краю, середина остаётся поляной */
 const n=Math.round(area*(bio==='trash'||bio==='volcano'?1.3:bio==='coral'?1.8:2.4))+5;
 for(let g=0;g<n;g++){
 const a=(g+hs(sd,g+1)*.7)/n*TAU,d=R*(g%4===3?.34+hs(sd,g+2)*.18:.66+hs(sd,g+3)*.16);
@@ -556,7 +566,6 @@ const x=cx+Math.cos(t)*rr,y=cy+Math.sin(t)*rr*.75;
 if(inside(x,y,.85)&&clear(x,y))push('bush',x,y,{r:16+hs(sd,k+2)*12,tone:hs(sd,k+3),sway:0});
 }
 }
-/* одиночные пальмы и небольшие группы камней */
 const scatter=(count,salt,fn)=>{
 for(let i=0;i<count;i++){
 const k=salt+i*11,a=hs(sd,k)*TAU,d=R*(.3+hs(sd,k+1)*.55);
@@ -590,20 +599,50 @@ const TOP=new Set(['column','idol','ice','bush','shrub','fern','reed','tree','pi
 'boulder','splitRock','mossStone','slab','spire','monolith','crag','cairn','arch','cluster',
 'coralHead','trashPile','web','cocoon']);
 
+/* ---------- коллизии по форме скалы ---------- */
+function resolveCragCollision(rx,ry,pr,cx,cy,p){
+const cs=p.cliffShape||{halfX:p.r*0.62,yTop:-26,yBot:-8,yScale:0.50};
+const edgeTrim=p.cr*0.30; // лёгкое сужение по краям сегмента
+const segX=Math.max(0,cs.halfX-edgeTrim);
+const closestX=clamp(rx,cx-segX,cx+segX);
+const dx=rx-closestX;
+const refY=cy+(ry<cy?cs.yTop:cs.yBot);
+let dy=ry-refY;
+if(ry<cy+cs.yTop)dy=(ry-(cy+cs.yTop))/cs.yScale;
+else if(ry>cy+cs.yBot)dy=(ry-(cy+cs.yBot))/cs.yScale;
+else dy=0;
+const minD=p.cr*0.9+pr; // слегка поджатый радиус по краям
+const d=Math.hypot(dx,dy);
+if(d>=minD)return null;
+const nx=d>0.001?dx/d:0;
+const ny=d>0.001?dy/d:(ry<cy?-1:1);
+const push=minD-d;
+const yPushScale=(ry<cy)?cs.yScale*0.85:cs.yScale;
+return{x:rx+nx*push,y:ry+ny*push*yPushScale};
+}
+
 function resolveIslandCollisions(x,y,bodyR){
 const pr=bodyR||9;
 let rx=x,ry=y;
 for(const isl of islands){
-if(Math.abs(rx-isl.x)>isl.r*1.3||Math.abs(ry-isl.y)>isl.r*1.15)continue;
+if(Math.abs(rx-isl.x)>isl.r*1.35||Math.abs(ry-isl.y)>isl.r*1.2)continue;
 islandProps(isl);
 const solids=isl._solids||isl._props.filter(p=>p.cr>0);
 for(let pass=0;pass<2;pass++)for(const p of solids){
 const cx=isl.x+p.ox,cy=isl.y+p.oy;
-const dx0=rx-cx;if(dx0>72||dx0<-72)continue;
+if(p.kind==='crag'&&p.cliffShape){
+const padX=p.cliffShape.halfX+p.cr+pr+12;
+if(Math.abs(rx-cx)>padX)continue;
+const res=resolveCragCollision(rx,ry,pr,cx,cy,p);
+if(res){rx=res.x;ry=res.y}
+continue;
+}
 const syq=p.sy||0.62;
-const dy=(ry-cy)/syq;
 const minD=p.cr+pr;
-if(Math.abs(dy)>minD+2)continue;
+const dx0=rx-cx;
+if(Math.abs(dx0)>minD+12)continue;
+const dy=(ry-cy)/syq;
+if(Math.abs(dy)>minD+6)continue;
 const d=Math.hypot(dx0,dy);
 if(d<minD){
 const nx=d>0.001?dx0/d:1,ny=d>0.001?dy/d:0;
@@ -614,8 +653,71 @@ rx+=nx*push;ry+=ny*push*syq;
 }
 return{x:rx,y:ry};
 }
-/* земля определяется с тем же сплющиванием, что и отрисовка */
-/* суша = пляж с небольшим запасом; проверяем и центр, и ступни */
+
+function projectileHit(x,y,rad,opts){
+const pr=rad==null?6:rad;
+const o=opts||{};
+const z=typeof o.z==='number'?o.z:0;
+const hitLava=!!o.lava;
+const checkHeights=!!o.checkHeights;
+for(const isl of islands){
+if(Math.abs(x-isl.x)>isl.r*1.35||Math.abs(y-isl.y)>isl.r*1.2)continue;
+islandProps(isl);
+const solids=isl._solids||isl._props.filter(p=>p.cr>0);
+for(const p of solids){
+if(p.kind==='lava'&&!hitLava)continue;
+if(checkHeights&&p.flat)continue;
+const cx=isl.x+p.ox,cy=isl.y+p.oy;
+if(p.kind==='crag'&&p.cliffShape){
+if(checkHeights&&z>(p.h||140)*0.65)continue;
+const padX=p.cliffShape.halfX+p.cr+pr+12;
+if(Math.abs(x-cx)>padX)continue;
+if(resolveCragCollision(x,y,pr,cx,cy,p)){
+return{hit:true,kind:p.kind,island:isl,x,y,ox:cx,oy:cy,h:p.h||140};
+}
+continue;
+}
+const syq=p.sy||0.62;
+const dx=x-cx;
+const dy=(y-cy)/syq;
+if(Math.hypot(dx,dy)<p.cr+pr){
+const topH=p.h||(p.r?p.r*1.1:28);
+if(checkHeights&&z>topH*0.72)continue;
+return{hit:true,kind:p.kind,island:isl,x,y,ox:cx,oy:cy,h:topH};
+}
+}
+}
+return null;
+}
+
+function segmentHit(x0,y0,x1,y1,rad,opts){
+const pr=rad==null?6:rad;
+const o=opts||{};
+const z0=typeof o.z0==='number'?o.z0:(typeof o.z==='number'?o.z:0);
+const z1=typeof o.z1==='number'?o.z1:z0;
+const distSeg=Math.hypot(x1-x0,y1-y0);
+const step=Math.max(4,pr*0.75);
+const steps=Math.max(1,Math.ceil(distSeg/step));
+for(let i=1;i<=steps;i++){
+const t=i/steps;
+const px=x0+(x1-x0)*t;
+const py=y0+(y1-y0)*t;
+const pz=z0+(z1-z0)*t;
+const hit=projectileHit(px,py,pr,{
+lava:!!o.lava,
+checkHeights:!!o.checkHeights,
+z:pz
+});
+if(hit){
+hit.t=t;
+hit.x=px;
+hit.y=py;
+hit.z=pz;
+return hit;
+}
+}
+return null;
+}
 const SHORE_PAD=10,FEET=12;
 function islandAt(x,y){
 for(const i of islands){
@@ -661,7 +763,7 @@ case 'cluster':return{w:p.r*1.4,h:p.h,d:.9};
 case 'log':return{w:p.len*.5,h:p.w*.9,d:.9,rot:(p.ang||0)*.35};
 case 'stump':return{w:p.r,h:p.r*.9,d:.9};
 case 'coralHead':return{w:p.r,h:p.h,d:.7};
-case 'trashPile':return{w:p.r,h:p.h,d:.85};
+case 'trashPile':return{w:p.r,h:p.r*.95,d:.85};
 case 'web':return{w:p.r,h:p.r*.3,d:.22};
 case 'cocoon':return{w:p.r*.8,h:p.r*2.6,d:.5};
 case 'bone':return{w:p.r,h:p.r*.3,d:.5};
@@ -698,10 +800,8 @@ softEllipse(g,X,Y+1.5,sp.w*.82,sp.w*.32,0,.32*sp.d,col);
 }
 function tinyShadow(g,X,Y,sp,F){
 g.fillStyle='rgba('+F.shadow+','+(.24*sp.d).toFixed(3)+')';
-g.beginPath();
-g.ellipse(X+sp.h*LIGHT.x*.7,Y+1.2+sp.h*LIGHT.y*.7,
-sp.w*.86+sp.h*.22,sp.w*.32+sp.h*.06,.3,0,TAU);
-g.fill();
+g.beginPath();g.ellipse(X+sp.h*LIGHT.x*.7,Y+1.2+sp.h*LIGHT.y*.7,
+sp.w*.86+sp.h*.22,sp.w*.32+sp.h*.06,.3,0,TAU);g.fill();
 }
 
 /* ============================================================
@@ -786,8 +886,7 @@ g.lineTo(w*.3+lean*h,-h);g.lineTo(-w*.18+lean*h,-h*.96);g.closePath();g.fill();
 g.strokeStyle='rgba(14,18,16,.55)';g.lineWidth=.8;g.stroke();
 if(mono){
 g.fillStyle='rgba(236,244,250,.18)';
-g.beginPath();g.moveTo(-w*.18+lean*h,-h*.96);g.lineTo(w*.3+lean*h,-h);
-g.lineTo(w*.22+lean*h,-h*.86);g.lineTo(-w*.12+lean*h,-h*.82);g.closePath();g.fill();
+g.beginPath();g.moveTo(-w*.18+lean*h,-h*.96);g.lineTo(w*.3+lean*h,-h);g.lineTo(w*.22+lean*h,-h*.86);g.lineTo(-w*.12+lean*h,-h*.82);g.closePath();g.fill();
 }
 g.strokeStyle='rgba(20,24,22,.36)';g.lineWidth=.6;
 for(let i=1;i<4;i++){const yy=-h*i/4;
@@ -842,8 +941,7 @@ g.beginPath();g.roundRect(r-legW*.95,-h,legW*1.15,h+2,3);g.fill();
 g.fillStyle=stoneGrad(g,0,-h*.5,r,h,F,p.tone);
 g.beginPath();g.roundRect(-r-legW*.3,-h,legW,h,3);g.fill();
 g.beginPath();g.roundRect(r-legW*.7,-h,legW,h,3);g.fill();
-g.beginPath();
-g.moveTo(-r-legW*.3,-h*.86);
+g.beginPath();g.moveTo(-r-legW*.3,-h*.86);
 g.quadraticCurveTo(0,-h*1.32,r+legW*.3,-h*.86);
 g.lineTo(r+legW*.3,-h*.62);
 g.quadraticCurveTo(0,-h*1.02,-r-legW*.3,-h*.62);
@@ -932,15 +1030,12 @@ lichen(g,X,Y,r,h,sd,3);
 const floraCache=new Map();
 const swayOf=p=>reduceMotion?0:Math.sin(tm*1.05+(p.sway||0))*.05;
 
-/* палитра в духе референса: тень, основной, свет */
 const PAL={volcano:['#1c1416','#3a2628','#7a3424','#4a4246'],snow:['#2b5560','#4d7f86','#a9ccd4','#e6eef3'],
 swamp:['#2c3f22','#4d6330','#8a9a4a','#5e6a3c'],ruins:['#14522f','#237a3e','#62b84e','#6f9c45'],
 sand:['#3f7d22','#62a62c','#9ccf3f','#93c23e'],rock:['#173d38','#235a4c','#477f66','#7d8a80'],
 coral:['#177a64','#24a883','#6fe0b0','#c9dc86'],trash:['#5c5a22','#84802c','#b9a843','#a68d5a'],
 spider:['#2b2438','#453a58','#6a5a82','#55604f']};
-/* берег: цвет песка и доля острова под растительностью */
 const SHORE={volcano:['#2f2a2e',.92],snow:['#cfe4ee',.90],swamp:['#7d6b48',.92],ruins:['#e3cf9c',.91],sand:['#f1dfa6',.91],rock:['#aeb4b2',.93],coral:['#ffe6d2',.80],trash:['#c7b48c',.90],spider:['#9a9078',.91]};
-/* крупные пятна земли: светлое, тёмное */
 const PATCH={volcano:['rgba(255,100,30,.2)','rgba(20,12,14,.42)'],snow:['rgba(255,255,255,.7)','rgba(150,185,210,.35)'],
 swamp:['rgba(150,150,70,.3)','rgba(40,45,20,.4)'],ruins:['rgba(215,200,140,.3)','rgba(20,80,40,.28)'],rock:['rgba(190,198,196,.5)','rgba(40,70,58,.3)'],coral:['rgba(255,236,190,.45)','rgba(40,170,120,.2)'],
 trash:['rgba(112,78,40,.34)','rgba(196,190,170,.3)']};
@@ -977,20 +1072,20 @@ for(let i=0;i<26;i++){
 const a=hs(v+3,i)*TAU,d=Math.sqrt(hs(v+5,i))*68,x=110+Math.cos(a)*d,y=104+Math.sin(a)*d*.85;
 blob(x,y,12+hs(v,i+60)*8,md);blob(x-3,y-4,8+hs(v,i+80)*5,lt);
 }
-if(bio==='snow'){ // снежные шапки
+if(bio==='snow'){
 if(kind==='pine')for(let i=0;i<4;i++){const y=240-i*48,w=112-i*20,top=y-88+i*4;
 c.fillStyle='#f4fbff';c.beginPath();c.moveTo(128,top);c.lineTo(128+w*.55,y-38);c.lineTo(128+w*.2,y-44);c.lineTo(128,y-32);c.lineTo(128-w*.25,y-46);c.lineTo(128-w*.55,y-36);c.fill()}
 else{blob(108,88,34,'#f4fbff');blob(148,82,28,'#f4fbff');blob(82,116,20,'#f4fbff')}
 }
-if(bio==='swamp'&&kind!=='palmTree'){ // свисающие пряди
+if(bio==='swamp'&&kind!=='palmTree'){
 c.strokeStyle=md;c.lineWidth=7;c.lineCap='round';
 for(let i=0;i<9;i++){const x=52+i*19;c.beginPath();c.moveTo(x,150);c.quadraticCurveTo(x+9,190,x-3,214+hs(v,i)*32);c.stroke()}
 }
-if(bio==='ruins'&&kind!=='palmTree'){ // цветущие лианы
+if(bio==='ruins'&&kind!=='palmTree'){
 for(let i=0;i<12;i++)blob(70+hs(v,i)*116,80+hs(v,i+30)*100,6,i%3?'#b7e06a':'#ff8fa8');
 }
 if(bio==='volcano')for(let i=0;i<14;i++)blob(66+hs(v,i)*124,70+hs(v,i+30)*110,3+hs(v,i+60)*4,i%2?'#ff7a1f':'#ffc94a');
-if(bio==='spider'){ // паутина поверх кроны
+if(bio==='spider'){
 c.strokeStyle='rgba(232,236,244,.42)';c.lineWidth=2;
 const ox=92+v*30,oy=96;c.beginPath();
 for(let i=0;i<7;i++){const a=i/7*TAU;c.moveTo(ox,oy);c.lineTo(ox+Math.cos(a)*52,oy+Math.sin(a)*52)}
@@ -1000,13 +1095,12 @@ c.stroke();
 }
 SPR.set(key,cn);return cn;
 }
-/* утёсы: 5 форм, каждый рисуется цельной картинкой (основание в 128,220) */
 const CLIFF=[
-[[-100,0],[-92,110],[-70,172],[-15,180],[45,176],[80,160],[94,80],[100,0]], // столовая гора
-[[-100,0],[-70,70],[-42,96],[-8,190],[22,128],[48,112],[76,52],[100,0]],     // пик
-[[-100,0],[-78,120],[-48,184],[-18,92],[10,104],[46,150],[82,96],[100,0]],   // две вершины
-[[-100,0],[-90,66],[-58,116],[-8,138],[44,122],[84,76],[100,0]],             // купол
-[[-90,0],[-54,62],[-28,124],[30,192],[46,178],[44,110],[68,54],[100,0]]      // наклонный клык
+[[-100,0],[-92,110],[-70,172],[-15,180],[45,176],[80,160],[94,80],[100,0]],
+[[-100,0],[-70,70],[-42,96],[-8,190],[22,128],[48,112],[76,52],[100,0]],
+[[-100,0],[-78,120],[-48,184],[-18,92],[10,104],[46,150],[82,96],[100,0]],
+[[-100,0],[-90,66],[-58,116],[-8,138],[44,122],[84,76],[100,0]],
+[[-90,0],[-54,62],[-28,124],[30,192],[46,178],[44,110],[68,54],[100,0]]
 ];
 function cliffSprite(bio,shape,v,F){
 const key='cl'+bio+shape+v;let cn=SPR.get(key);if(cn)return cn;
@@ -1024,7 +1118,7 @@ for(let i=0;i<6;i++){
 let x=50+hs(v+i,shape+3)*156,y=60+hs(v+i,shape+5)*120;
 c.beginPath();c.moveTo(x,y);for(let j=0;j<3;j++){x+=(hs(i,j+v)-.5)*26;y+=14+hs(j,i)*14;c.lineTo(x,y)}c.stroke();
 }
-c.fillStyle=F.leaf;c.globalAlpha=.85; // мох на уступах и у подножия
+c.fillStyle=F.leaf;c.globalAlpha=.85;
 for(let i=1;i<pts.length-1;i++)if(hs(v+i,shape)>.4){c.beginPath();c.ellipse(pts[i][0],pts[i][1]+6,22+hs(i,v)*16,9,0,0,TAU);c.fill()}
 for(let i=0;i<5;i++){c.beginPath();c.ellipse(40+i*44,226+hs(i,v)*8,20+hs(v,i)*16,11,0,0,TAU);c.fill()}
 c.restore();
@@ -1050,7 +1144,7 @@ poly('#bcb69b',[[52,220],[64,t+20],[104,t],[108,220]]);
 c.fillStyle='#77725e';for(let x=88;x<190;x+=32)c.fillRect(x,t+34,7,180-t);
 poly('#a8a38c',[[34,232],[40,204],[216,204],[222,232]]);
 poly('#3f8a3a',[[64,t+24],[104,t],[120,t+30],[96,t+70],[88,t+34]]);
-}else{ // идол
+}else{
 poly('#8f8a74',[[44,226],[52,70],[84,34],[172,34],[204,70],[212,226]]);
 poly('#bcb69b',[[44,226],[52,70],[84,34],[112,34],[100,226]]);
 poly('#4a4638',[[70,88],[114,96],[108,116],[76,110]]);poly('#4a4638',[[186,88],[142,96],[148,116],[180,110]]);
@@ -1070,7 +1164,7 @@ oval('#4a4a2c',0,0,1.12);oval('#3d6458',0,0,1);oval('#5f8a78',-r*.2,-r*.08,.5);
 oval('#8fbf4a',r*.35,r*.12,.16);oval('#8fbf4a',-r*.3,r*.22,.12);
 }else if(p.kind==='drift'){
 oval('rgba(150,185,210,.55)',r*.12,r*.1,1);oval('#f7fbfd',0,0,.92);
-}else{ // мощёная площадка
+}else{
 oval('#8f8a70',0,0,1.3);oval('#b5ae8e',0,-3,1.22);
 g.strokeStyle='rgba(70,66,50,.4)';g.lineWidth=2;
 for(const k of[.45,.85]){g.beginPath();g.ellipse(X,Y-3,r*k,r*k*.6,0,0,TAU);g.stroke()}
@@ -1087,7 +1181,6 @@ const P=PAL[isl.bio]||PAL.sand,R=isl.r,px=quality==='low'?640:1024,k=px/(2*R*1.1
 const mk=()=>{const n=document.createElement('canvas');n.width=n.height=px;const x=n.getContext('2d');x.translate(px/2,px/2);x.scale(k,k);return[n,x]};
 const[cn,c]=mk();
 c.fillStyle=P[3];c.fillRect(-R*1.2,-R*1.2,R*2.4,R*2.4);
-/* редкие крупные мягкие пятна вместо крапинки */
 for(let i=0;i<40;i++){
 const a=hs(isl.seed,200+i)*TAU,d=R*Math.sqrt(hs(isl.seed,300+i))*.9,x=Math.cos(a)*d,y=Math.sin(a)*d*ISL_SQUASH,r=R*(.1+hs(isl.seed,400+i)*.14);
 const gr=c.createRadialGradient(x,y,0,x,y,r);
@@ -1095,7 +1188,6 @@ gr.addColorStop(0,(PATCH[isl.bio]||['rgba(255,240,110,.16)','rgba(40,110,30,.13)
 if(PATCH[isl.bio])gr.addColorStop(.7,PATCH[isl.bio][i%2]);gr.addColorStop(1,'rgba(0,0,0,0)');
 c.fillStyle=gr;c.fillRect(x-r,y-r,r*2,r*2);
 }
-/* все тени на одном слое: не темнеют при наложении */
 const[sn,h]=mk();h.fillStyle='#14401c';
 const oval=(x,y,rx,ry)=>{h.beginPath();h.ellipse(x,y,rx,ry,0,0,TAU);h.fill()};
 for(const p of islandProps(isl)){
@@ -1452,8 +1544,7 @@ g.beginPath();
 g.moveTo(X+Math.cos(a)*L*.4,Y-L*.6);
 g.lineTo(X+Math.cos(a)*L*.4-r*.24,Y-L*.86);
 g.moveTo(X+Math.cos(a)*L*.4,Y-L*.6);
-g.lineTo(X+Math.cos(a)*L*.4+r*.24,Y-L*.9);
-g.stroke();
+g.lineTo(X+Math.cos(a)*L*.4+r*.24,Y-L*.9);g.stroke();
 }
 g.fillStyle='rgba(255,255,255,.4)';
 for(let i=0;i<4;i++){
@@ -1528,7 +1619,7 @@ g.restore();
 
 /* ---------- перекрытие: точные силуэты ---------- */
 function topBox(p){
-if(isCliff(p))return{x:p.r*.9,y0:-p.h,y1:p.r*.2};
+if(isCliff(p))return{x:p.r*1.15,y0:-p.h,y1:p.r*.18};
 switch(p.kind){
 case 'bush':return{x:p.r*1.3,y0:-p.r*1.5,y1:p.r*.4};
 case 'shrub':return{x:p.r*1.25,y0:-p.r*1.8,y1:-p.r*.05};
@@ -1611,16 +1702,12 @@ const p=it.p,tb=topBox(p);
 const stone=STONE_KINDS.has(p.kind);
 const tree=p.kind==='tree'||p.kind==='pine'||p.kind==='palmTree'||p.kind==='deadTree';
 let target=1,inFront=false;
-const holes=[];
 for(const s of pl){
-const dx=Math.abs(s.x-it.wx),pTop=s.y+PLAYER_BOX.y0,pBot=s.y+PLAYER_BOX.y1;
+const dx=Math.abs(s.x-it.wx),pTop=s.y+PLAYER_BOX.y0-28,pBot=s.y+PLAYER_BOX.y1;
 const front=s.y>it.wy;
-/* кто-то перед утёсом: утёс остаётся в своём порядке, но с окном под силуэт */
-if(front&&isCliff(p)){if(dx<p.r*1.4+34)holes.push(s);continue}
-/* кто-то стоит перед стволом: ствол поверх него не перерисовываем */
 if(front&&tree&&dx<p.trunk+PLAYER_BOX.x+Math.abs(p.lean*p.h)&&pTop<it.wy&&pBot>it.wy-p.h*.8)inFront=true;
 if(dx>tb.x+PLAYER_BOX.x||pTop>=it.wy+tb.y1||pBot<=it.wy+tb.y0)continue;
-target=Math.min(target,front?(stone?0:.3):(stone?(isCliff(p)?.55:1):.45));
+target=Math.min(target,front?(stone?0.22:.3):(stone?(isCliff(p)?.38:.85):.45));
 }
 if(p._fade==null)p._fade=1;
 p._fade+=(target-p._fade)*Math.min(1,dt*10);
@@ -1628,13 +1715,7 @@ if(target===1&&p._fade>.995)p._fade=1;
 if(target===0&&p._fade<.006)p._fade=0;
 if(p._fade<=.02)continue;
 if(tree&&!inFront){g.globalAlpha=p._fade;drawBase(g,p,it.X,it.Y,it.F,q);g.globalAlpha=1}
-g.save();
-for(const s of holes){
-const hx=it.X+s.x-it.wx,hy=it.Y+s.y-it.wy;
-g.beginPath();g.rect(-1e5,-1e5,2e5,2e5);g.rect(hx-30,hy-58,60,72);g.clip('evenodd');
-}
 drawTop(g,p,it.X,it.Y,it.F,q,p._fade);
-g.restore();
 }
 g.restore();
 }
@@ -1676,6 +1757,12 @@ try{
 if(isl&&typeof g!=='undefined'&&g){
 if(!worldMat&&typeof g.getTransform==='function')worldMat=g.getTransform();
 drawGround(g,isl);
+if(window.RaftMagmaSlug&&typeof window.RaftMagmaSlug.drawTrails==='function'){
+window.RaftMagmaSlug.drawTrails(g,isl,sx,sy);
+}
+if(window.RaftVolcanoScorpion&&typeof window.RaftVolcanoScorpion.drawPrints==='function'){
+window.RaftVolcanoScorpion.drawPrints(g,isl,sx,sy);
+}
 }
 }catch(e){}
 if(held)for(let i=held.length-1;i>=0;i--)ES.mobs.splice(held[i][0],0,held[i][1]);
@@ -1688,7 +1775,14 @@ if(!overlayHooked&&typeof window.drawOverlay==='function'&&!window.drawOverlay._
 const base=window.drawOverlay;
 const w=function(){
 const res=base.apply(this,arguments);
-try{if(typeof g!=='undefined'&&g&&playing())drawCanopy(g)}catch(e){}
+try{
+if(typeof g!=='undefined'&&g&&playing()){
+drawCanopy(g);
+if(window.RaftGull&&typeof window.RaftGull.drawAir==='function'){
+window.RaftGull.drawAir(g,sx,sy);
+}
+}
+}catch(e){}
 worldMat=null;
 return res;
 };
@@ -1765,7 +1859,6 @@ requestAnimationFrame(coreFrame);
 }
 requestAnimationFrame(coreFrame);
 
-/* ближайшая к (ox,oy) точка, не занятая стволом, кроной, кустом или камнем */
 function freeSpot(isl,ox,oy){
 const props=islandProps(isl);
 const ok=(x,y)=>Math.hypot(x,y/ISL_SQUASH)<islR(isl,Math.atan2(y/ISL_SQUASH,x))*.86&&!props.some(p=>{
@@ -1779,12 +1872,15 @@ if(ok(x,y))return{ox:x,oy:y};
 }
 return{ox,oy};
 }
-/* свободная точка для существа: не в камне, не в стволе и не под кроной */
 function openSpot(isl,ox,oy,rad){
 const props=islandProps(isl);
 const land=(x,y,k)=>Math.hypot(x,y/ISL_SQUASH)<islR(isl,Math.atan2(y/ISL_SQUASH,x))*k;
-if(!land(ox,oy,.98))return{ox,oy}; // в воде (щупальца и т.п.) не трогаем
+if(!land(ox,oy,.98))return{ox,oy};
 const ok=(x,y)=>land(x,y,.86)&&!props.some(p=>{
+if(p.kind==='crag'&&p.cliffShape){
+const res=resolveCragCollision(x,y,rad,p.ox,p.oy,p);
+if(res)return true;
+}
 if(p.cr>0&&Math.hypot(x-p.ox,(y-p.oy)/(p.sy||.62))<p.cr+rad+10)return true;
 if(isCliff(p))return Math.abs(x-p.ox)<p.r+rad&&y-p.oy>-p.h-rad&&y-p.oy<p.r*.6+rad;
 return !!p.trunk&&Math.abs(x-p.ox)<p.w*.8&&y-p.oy>-p.h*1.1&&y-p.oy<20;
@@ -1795,7 +1891,6 @@ if(ok(x,y))return{ox:x,oy:y};
 }
 return{ox,oy};
 }
-/* раз в секунду вызволяем тех, кто зажат между препятствиями */
 let unstickAt=0;
 function unstickMobs(now){
 const ES=window.EnemySystem;
@@ -1808,6 +1903,11 @@ if(!isl)continue;
 const rad=m.radius||15;
 let deep=false,touch=false;
 for(const p of isl._solids||[]){
+if(p.kind==='crag'&&p.cliffShape){
+const res=resolveCragCollision(m.lx,m.ly,rad,p.ox,p.oy,p);
+if(res){deep=true;touch=true}
+continue;
+}
 const d=Math.hypot(m.lx-p.ox,(m.ly-p.oy)/(p.sy||.62))-p.cr-rad;
 if(d<-4)deep=true;
 if(d<3)touch=true;
@@ -1827,6 +1927,9 @@ window.RaftIslands={
 openSpot,
 at:islandAt,
 freeSpot,
+projectileHit,
+segmentHit,
+resolveCollisions:resolveIslandCollisions,
 biomes:BIOMES,biomeOf,biomeAllows,
 radius:islandRadius,tier:islandTier,
 props:islandProps,clearanceOk,separate:separateIsland,

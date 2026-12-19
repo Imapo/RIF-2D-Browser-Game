@@ -494,14 +494,14 @@ function funnyCall(){
  if(typeof fx!=='undefined')fx.push({x:ME.x,y:ME.y-22,t:0,txt:'📣'})}
 
 /* ---------- панические звуки при захвате кальмаром и получении урона ---------- */
-const PANIC_MAX = 0.5; // предел длины крика, с
-const panicVoices = new Map(); // id игрока -> { src, gain }: у каждого не больше одного крика
+const PANIC_MAX = 0.5;
+const panicVoices = new Map();
 
 function stopPanicVoice(id) {
  const v = panicVoices.get(id);
  if (!v) return;
  panicVoices.delete(id);
- try { v.src.stop(); } catch(e) {} // обрываем сразу, без затухания
+ try { v.src.stop(); } catch(e) {}
 }
 let currentPanicAudio = null;
 
@@ -509,7 +509,7 @@ function playPanicClip(offset, duration, pan, vol, pitch, id) {
  if (gamePaused||!AC || AC.state !== 'running' || !callBuf || !MG || !(vol > 0)) return;
  pitch=pitch||voicePitch;
  try {
-  stopPanicVoice(id); // прерываем прошлый крик этого же игрока
+  stopPanicVoice(id);
   const t0 = AC.currentTime;
   const bus = voiceBus(pan, vol);
   const src = AC.createBufferSource();
@@ -522,7 +522,7 @@ function playPanicClip(offset, duration, pan, vol, pitch, id) {
    if (v && v.src === src) panicVoices.delete(id);
   };
   src.start(t0, offset);
-  src.stop(t0 + Math.min(duration, PANIC_MAX)); // реальное время, не зависит от высоты голоса
+  src.stop(t0 + Math.min(duration, PANIC_MAX));
   panicVoices.set(id, { src });
  } catch(e) {}
 }
@@ -556,7 +556,6 @@ function playPanicClipEl(offset, duration, vol, pitch) {
 
 function stopPanicWithFade() {
   for (const id of [...panicVoices.keys()]) stopPanicVoice(id);
-  
   if (currentPanicAudio) {
     clearTimeout(currentPanicAudio._pt);
     try { currentPanicAudio.pause(); } catch(e) {}
@@ -580,7 +579,7 @@ function playHurtShout(opts = {}) {
   if (NET.on) NET.send('snd', { n: 'panicfile', o: off, d: clipDur, q: 1, p: voicePitch, x: Math.round(ME.x), y: Math.round(ME.y), id: ME.id });
  } else {
   const idx = Math.floor(Math.random() * CALL_VARIANTS.length);
-  sfxMe('call', idx + 1, 1); // файла нет: синтез подзыва
+  sfxMe('call', idx + 1, 1);
  }
  if (opts.emoji && typeof fx !== 'undefined' && Array.isArray(fx)) {
   fx.push({ x: ME.x, y: ME.y - 22, t: 0, txt: opts.emoji });
@@ -592,7 +591,7 @@ function playPanicSound() {
 }
 
 function triggerPanicBite() {
-  playPanicSound(); // прошлый крик прерывается внутри, чужие не трогаем
+  playPanicSound();
 }
 
 /* ---------- библиотека эффектов ---------- */
@@ -600,8 +599,8 @@ function playSfx(n,k,v,pan,src){
  if(gamePaused&&src!=='ui')return;
  if(!AC||muted||volume<=0||AC.state!=='running'||!(v>0))return;
  const t=AC.currentTime,key=n+'|'+(src||'');
- const gate=(n==='step'||n==='slap'||n==='squelch'||n==='stroke')?.055:
-  (n==='nibble'?.12:(n==='tear'?.08:(n==='swing'?.12:(n==='hammer'?.1:(n==='no'?.8:.06)))));
+ const gate=(n==='step'||n==='slap'||n==='squelch'||n==='stroke'||n==='golem_step')?.055:
+  (n==='nibble'?.12:(n==='tear'?.08:(n==='swing'?.12:(n==='hammer'?.1:(n==='no'?.8:(n==='golem_slam'?.18:(n==='golem_throw'?.14:.06)))))));
  if(lastS[key]&&t-lastS[key]<gate)return;lastS[key]=t;
  const B=voiceBus(pan,v);
  if(n==='call'){
@@ -664,6 +663,27 @@ function playSfx(n,k,v,pan,src){
   else if(k==='rock'){N(.05,1700,2.8,.24,'bandpass',800);T(180,.06,'triangle',.16,120)}
   else{N(.07,1100,1.8,.22,'bandpass',520);T(140,.06,'triangle',.14,90)}
   return}
+ else if(n==='golem_step'){
+  T(78,.22,'sine',.36,34);
+  tone(54,t+.02,.26,'triangle',.22,26,B);
+  N(.14,520,1.2,.2,'bandpass',190);
+  N(.08,2100,2.4,.09,'bandpass',900,.02);
+  return}
+ else if(n==='golem_windup'){
+  T(190,.36,'triangle',.16,540);
+  N(.34,1400,2.2,.14,'bandpass',3200);
+  return}
+ else if(n==='golem_throw'){
+  N(.22,680,1.1,.3,'bandpass',220);
+  T(140,.18,'sine',.26,52);
+  tone(920,t+.03,.12,'triangle',.12,340,B);
+  return}
+ else if(n==='golem_slam'){
+  T(68,.42,'sine',.48,24);
+  tone(110,t,.24,'square',.16,38,B);
+  N(.34,950,.9,.34,'bandpass',180);
+  N(.22,3200,1.5,.2,'highpass',1100,.04);
+  return}
  if(n==='splash'){N(.4,900,.8,.3,'bandpass',300);N(.2,3500,1,.07,'highpass',null,.03)}
  else if(n==='throw')N(.3,400,1.2,.25,'bandpass',2400);
  else if(n==='warn'){T(120,.5,'sine',.22,86);N(.5,240,1.4,.1)}
@@ -689,5 +709,37 @@ function playSfx(n,k,v,pan,src){
  else if(n==='craftCancel'){
   T(240,.11,'triangle',.16,125);
   N(.08,640,1.4,.1,'bandpass',260);
+  return}
+ else if(n==='slug_step'){
+  T(85,.14,'sine',.22,34);
+  N(.11,480,1.4,.14,'lowpass',150);
+  return}
+ else if(n==='scorp_step'){
+  T(170,.06,'triangle',.16,68);
+  N(.04,1950,2.6,.12,'bandpass',950);
+  return}
+ else if(n==='spit'){
+  T(220,.18,'sawtooth',.16,640);
+  N(.14,1200,1.8,.14,'bandpass',420);
+  return}
+ else if(n==='pool'){
+  T(120,.28,'sine',.32,38);
+  N(.22,620,1.1,.22,'lowpass',160);
+  return}
+ else if(n==='lunge'){
+  T(150,.22,'square',.16,48);
+  N(.16,880,1.2,.18,'bandpass',240);
+  return}
+ else if(n==='claw'){
+  T(135,.24,'sawtooth',.24,38);
+  N(.12,1400,1.6,.16,'bandpass',420);
+  return}
+ else if(n==='volley'){
+  T(840,.16,'triangle',.2,210);
+  N(.09,2600,2.2,.14,'bandpass',900);
+  return}
+ else if(n==='nova'){
+  T(95,.42,'sawtooth',.32,26);
+  N(.34,540,.9,.28,'lowpass',120);
   return}
  else if(n==='no')T(180,.22,'sawtooth',.1,120)}

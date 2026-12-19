@@ -15,6 +15,7 @@ const ES = window.EnemySystem;
 if (!ES || typeof ES.registerType !== 'function') return;
 
 const { rand, clamp, dist, stepAngle } = ES.utils;
+const AIR_ALT_THRESHOLD = 8;
 
 const GULL = {
   count: 2,                 // чаек одновременно (на узком экране — одна)
@@ -185,8 +186,22 @@ function gullPlan(mob) {
   mob.stateTimer = rand(6, 12);
 }
 
-function drawGull(ctx, mob, X, Y) {
-  const c = mob.custom;
+function drawGullShadow(ctx, mob, X, Y) {
+  const c = mob.custom || {};
+  const alt = typeof c.alt === 'number' ? c.alt : 0;
+  const air = clamp(alt / 14, 0, 1);
+
+  ctx.save();
+  ctx.translate(X, Y);
+  ctx.fillStyle = `rgba(0,0,0,${Math.max(0, 0.28 - alt / 500)})`;
+  ctx.beginPath();
+  ctx.ellipse(0, 2, 10 + air * 5, 5, mob.angle || 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawGullBody(ctx, mob, X, Y) {
+  const c = mob.custom || {};
   const alt = typeof c.alt === 'number' ? c.alt : 0;
   const air = clamp(alt / 14, 0, 1);
   const ca = Math.cos(mob.angle), sa = Math.sin(mob.angle);
@@ -203,7 +218,6 @@ function drawGull(ctx, mob, X, Y) {
     ctx.closePath(); ctx.fill();
   };
 
-  oval(0, 2, 10 + air * 5, 5, `rgba(0,0,0,${Math.max(0, 0.28 - alt / 500)})`, mob.angle);
   const moving = !!c.moving && air === 0;
   const step = moving ? Math.sin(t * 14) : 0;
   ctx.translate(0, -alt - (1 - air) * 6 - Math.abs(step));
@@ -244,6 +258,29 @@ function drawGull(ctx, mob, X, Y) {
   for (const s2 of [-1, 1]) oval(head + 1.4, s2 * 2, 0.8, 0.8, '#14100d');
   ctx.restore();
 }
+
+function drawGull(ctx, mob, X, Y) {
+  const c = mob.custom || {};
+  const alt = typeof c.alt === 'number' ? c.alt : 0;
+  drawGullShadow(ctx, mob, X, Y);
+  if (alt < AIR_ALT_THRESHOLD) drawGullBody(ctx, mob, X, Y);
+}
+
+function drawAirGulls(ctx, sxFn, syFn) {
+  if (!ctx || !Array.isArray(ES.mobs)) return;
+  const toX = typeof sxFn === 'function' ? sxFn : (v) => v;
+  const toY = typeof syFn === 'function' ? syFn : (v) => v;
+  for (const mob of ES.mobs) {
+    if (!mob || mob.dead || mob._predDead || mob.type !== 'gull') continue;
+    const alt = mob.custom && typeof mob.custom.alt === 'number' ? mob.custom.alt : 0;
+    if (alt < AIR_ALT_THRESHOLD) continue;
+    drawGullBody(ctx, mob, toX(mob.x), toY(mob.y));
+  }
+}
+
+window.RaftGull = Object.assign(window.RaftGull || {}, {
+  drawAir: drawAirGulls
+});
 
 ES.registerType('gull', {
   hp: 1,
