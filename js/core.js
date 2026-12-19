@@ -264,7 +264,7 @@ const BIOMES=[
         ground:'#6fae55',soil:'#c9a86a',stone:'#9a9384',stone2:'#7d766a',shadow:'26,34,20',canopy:'palm',moss:.85}},
 {id:'rock',n:'Мшистые скалы',ic:'🪨',
  bias:{stone:16,scrap:14,glass:10,can:6,rope:5,wood:5,circuit:4,w_shoes_boots:5,w_top_jacket:4,w_gloves_work:4},
- fauna:['scorpion','crab','gull','tentacle'],
+ fauna:['gull','tentacle','moss_stalker'],
  flora:{leaf:'#3f8a55',deep:'#1f4d38',lit:'#79c07a',trunk:'#5a4a3a',accent:'#9fd8e8',accent2:'#e8f0f4',
         ground:'#4f8f5c',soil:'#8b8578',stone:'#8b949c',stone2:'#6a737b',shadow:'20,26,22',canopy:'pine',moss:1}},
 {id:'coral',n:'Коралловый атолл',ic:'🪸',
@@ -295,7 +295,7 @@ const BIOMES=[
         ground:'#e6eef3',soil:'#cfe4ee',stone:'#8fa6b5',stone2:'#8fa6b5',shadow:'18,22,20',canopy:'pine',moss:0.95}},
 {id:'swamp',n:'Мангровое болото',ic:'🐸',
  bias:{leaf:14,wood:12,rope:10,plastic:6,cloth:4,w_hat_straw:3,w_bot_rolled:4,w_shoes_boots:4,w_gloves_work:3},
- fauna:['crab','scorpion','gull','tentacle'],
+ fauna:['gull','tentacle','swamp_slug','leecher'],
  flora:{leaf:'#6f8a38',deep:'#2c3f22',lit:'#6f8a38',trunk:'#5a4332',accent:'#ffd166',accent2:'#ff8fa8',
         ground:'#5e6a3c',soil:'#7d6b48',stone:'#7c7a62',stone2:'#7c7a62',shadow:'18,22,20',canopy:'palm',moss:0.9}},
 {id:'ruins',n:'Руины в джунглях',ic:'🗿',
@@ -1901,7 +1901,7 @@ if(now<unstickAt||(NET.on&&!NET.host)||!ES||!Array.isArray(ES.mobs))return;
 unstickAt=now+1000;
 const by=new Map(islands.map(i=>[islKeyOf(i),i]));
 for(const m of ES.mobs){
-const isl=m&&!m.dead&&m.type!=='gull'&&m.type!=='tentacle'&&by.get(String(m.islandId));
+const isl=m&&!m.dead&&m.type!=='gull'&&m.type!=='tentacle'&&m.type!=='leecher'&&by.get(String(m.islandId));
 if(!isl)continue;
 const rad=m.radius||15;
 let deep=false,touch=false;

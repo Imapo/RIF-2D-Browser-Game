@@ -742,4 +742,36 @@ function playSfx(n,k,v,pan,src){
   T(95,.42,'sawtooth',.32,26);
   N(.34,540,.9,.28,'lowpass',120);
   return}
+  // Вставить внутрь playSfx(n, k, v, pan, src) в audio.js:
+else if (n === 'slime_hop') {
+  T(130, .14, 'sine', .24, 290);
+  N(.08, 900, 1.8, .08, 'bandpass', 420);
+  return;
+}
+else if (n === 'slime_slam') {
+  T(82, .30, 'sine', .40, 28);
+  N(.24, 520, 1.0, .28, 'lowpass', 130);
+  N(.14, 1800, 1.6, .14, 'bandpass', 500, .03);
+  return;
+}
+else if (n === 'slime_glob') {
+  T(340, .09, 'triangle', .14, 140);
+  N(.07, 1600, 2.0, .10, 'bandpass', 700);
+  return;
+}
+else if (n === 'leech_grab') {
+  T(210, .16, 'sawtooth', .18, 95);
+  N(.12, 1100, 1.5, .16, 'bandpass', 360);
+  return;
+}
+else if (n === 'leech_suck') {
+  T(150, .11, 'sine', .20, 72);
+  N(.08, 850, 2.2, .12, 'bandpass', 280);
+  return;
+}
+else if (n === 'leech_detach') {
+  T(480, .12, 'triangle', .14, 190);
+  N(.09, 2200, 1.7, .09, 'bandpass', 900);
+  return;
+}
  else if(n==='no')T(180,.22,'sawtooth',.1,120)}
