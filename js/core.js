@@ -274,7 +274,7 @@ const BIOMES=[
         ground:'#5cbfa0',soil:'#d8c79a',stone:'#c2b39a',stone2:'#a2937c',shadow:'24,38,32',canopy:'palm',moss:.8}},
 {id:'trash',n:'Нанос, заросший травой',ic:'🗑',
  bias:{plastic:14,cloth:12,scrap:11,stone:5,crate:6,can:5,wood:5,w_top_hoodie:4,w_top_vest:4,w_bot_pants:4,w_gloves_mittens:3,w_hat_beanie:3},
- fauna:['crab','scorpion','gull','tentacle'],
+ fauna:['gull','tentacle','moss_stalker'],
  flora:{leaf:'#74a83f',deep:'#3d6b28',lit:'#b6d95c',trunk:'#5a4a2a',accent:'#e8c24a',accent2:'#ff9a3c',
         ground:'#7fae4f',soil:'#9a8a6a',stone:'#8a8578',stone2:'#6b665c',shadow:'26,30,18',canopy:'broad',moss:.9}},
 {id:'spider',n:'Паучий остров',ic:'🕷',
@@ -1762,6 +1762,9 @@ window.RaftMagmaSlug.drawTrails(g,isl,sx,sy);
 }
 if(window.RaftVolcanoScorpion&&typeof window.RaftVolcanoScorpion.drawPrints==='function'){
 window.RaftVolcanoScorpion.drawPrints(g,isl,sx,sy);
+}
+if(window.RaftMossStalker&&typeof window.RaftMossStalker.drawCraters==='function'){
+  window.RaftMossStalker.drawCraters(g,isl,sx,sy);
 }
 }
 }catch(e){}
