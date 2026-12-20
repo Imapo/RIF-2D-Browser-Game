@@ -37,6 +37,7 @@ let CUR_DRIFT=0,ACT_SEQ=0,DEATH_SEQ=0;
 const STRIDE_RAFT=22,STRIDE_ISLE=25,PH_CAP=100;
 const rnd=(s,i)=>{const h=Math.sin(s*91.7+i*47.3)*43758.5453;return h-Math.floor(h)};
 const swimRate=sp=>2.3+Math.min(1,sp/85)*5.0;
+const isGuestNet=()=>!!(typeof window!=='undefined'&&window.RaftNet&&typeof window.RaftNet.isOn==='function'&&window.RaftNet.isOn()&&typeof window.RaftNet.isHost==='function'&&!window.RaftNet.isHost());
 
 none('hair','Лысый');
 const cap=g=>{g.beginPath();g.moveTo(-6.7,HY+.4);g.bezierCurveTo(-8,HY-9.6,8,HY-9.6,6.7,HY+.4);g.lineTo(5.7,HY-2);g.quadraticCurveTo(1.6,HY-4.6,-4.6,HY-2.2);g.quadraticCurveTo(-5.9,HY-1,-5.9,HY+1.4);g.closePath()};
@@ -353,10 +354,11 @@ p.tear.u+=(p.tear.tgt-p.tear.u)*Math.min(1,dt*4);
 if(p.act){p.act.t+=dt;if(p.act.t>=p.act.dur)p.act=null}}
 
 function update(p,dt,env){
+const isGuest=isGuestNet();
 if(p.dead){
 const dr=typeof env.raftSpeed==='function'?env.raftSpeed():CUR_DRIFT;
 p.vx=0;p.vy=0;
-if(!p.dead.onRaft)p.x-=dr*dt;
+if(!p.dead.onRaft&&!isGuest)p.x-=dr*dt;
 tickDeath(p,dt,env);animate(p,dt,false);
 return{onRaft:false,isl:null,sw:false,spd:0,mv:false,foot:0,stroke:0,bare:false,fins:false,
 cold:p.cold||0,diver:diverCount(p),dead:true}}
@@ -379,7 +381,7 @@ if(held){p.vx=0;p.vy=0}
 else{
 p.vx+=((moving?dx*inv*sp*mag:0)-p.vx)*a;p.vy+=((moving?dy*inv*sp*mag:0)-p.vy)*a;
 p.x+=p.vx*dt;p.y+=p.vy*dt;
-if(!onRaft)p.x-=CUR_DRIFT*dt;
+if(!onRaft&&!isGuest)p.x-=CUR_DRIFT*dt;
 if(isl&&typeof env.resolveIslandCollisions==='function'){
 const prevX=p.x,prevY=p.y;
 const res=env.resolveIslandCollisions(p.x,p.y,9);
@@ -477,8 +479,9 @@ let dt=t-p._tt;p._tt=t;if(!(dt>0)||dt>.5)dt=.016;
 if(!p.trail)p.trail=[];
 const dx=p.x-(p._px==null?p.x:p._px),dy=p.y-(p._py==null?p.y:p._py);
 p._px=p.x;p._py=p.y;
+const drift=isGuestNet()?0:CUR_DRIFT;
 for(let i=p.trail.length-1;i>=0;i--){const q=p.trail[i];
-q.x-=(CUR_DRIFT+q.slip)*dt;q.y+=q.vdy*dt;q.a-=dt*.5;q.r+=dt*5;if(q.a<=0)p.trail.splice(i,1)}
+q.x-=(drift+q.slip)*dt;q.y+=q.vdy*dt;q.a-=dt*.5;q.r+=dt*5;if(q.a<=0)p.trail.splice(i,1)}
 if(p.sw&&!p.dead){p._td=(p._td||0)+Math.hypot(dx,dy);
 while(p._td>6){p._td-=6;p.trail.push({x:p.x,y:p.y,a:.85,r:2+Math.random()*1.4,s:Math.random()*TAU,slip:1.5+Math.random()*3,vdy:(Math.random()-.5)*2.5})}}
 if(p.trail.length>70)p.trail.splice(0,p.trail.length-70)}
@@ -782,8 +785,7 @@ const w=t*(11+s*2.3)+(s>0?D.armA:D.armB);
 const hx=s*(6.5+Math.sin(w)*5.2),hy=-6-Math.abs(Math.cos(w*.8))*11+u*7;
 const ex=s*7.2,ey=1.5+sink*.25;
 g.globalAlpha=clamp(fl,0,1);
-g.lineCap='round';g.strokeStyle=L.skin;g.lineWidth=3.2;
-g.beginPath();g.moveTo(ex,ey);g.lineTo((ex+hx)/2+s*2.4,(ey+hy)/2);g.lineTo(hx,hy);g.stroke();
+g.lineCap='round';g.strokeStyle=L.skin;g.lineWidth=3.2;g.beginPath();g.moveTo(ex,ey);g.lineTo((ex+hx)/2+s*2.4,(ey+hy)/2);g.lineTo(hx,hy);g.stroke();
 if(T.sl!=='none'){g.strokeStyle=L.top.c;g.lineWidth=4;
 g.beginPath();g.moveTo(ex,ey);g.lineTo(ex+(hx-ex)*(T.sl==='long'?.72:.45),ey+(hy-ey)*(T.sl==='long'?.72:.45));g.stroke()}
 g.fillStyle=L.gloves.s!=='none'?(styleOf('gloves',L.gloves.s)==='divergloves'?'#16323f':L.gloves.c):L.skin;

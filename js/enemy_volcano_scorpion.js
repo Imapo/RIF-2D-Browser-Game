@@ -30,6 +30,53 @@
   const burnByPlayer = new Map();
   let boltSeq = 0;
 
+  function isFiniteNum(v) {
+    return typeof v === 'number' && isFinite(v);
+  }
+
+  function findNearestIsland(wx, wy, maxExtra = 160) {
+    if (typeof islands === 'undefined' || !Array.isArray(islands)) return null;
+    let best = null, bestD = Infinity;
+    for (const isl of islands) {
+      if (!isl) continue;
+      const ip = ES.getIslandPos(isl);
+      const d = dist(wx, wy, ip.x, ip.y);
+      const limit = (isl.r || 180) + maxExtra;
+      if (d <= limit && d < bestD) { bestD = d; best = isl; }
+    }
+    return best;
+  }
+
+  function resolveIslandSafe(islId, wx, wy) {
+    if (islId != null && typeof ES.findIslandById === 'function') {
+      const byId = ES.findIslandById(islId);
+      if (byId) return byId;
+    }
+    if (isFiniteNum(wx) && isFiniteNum(wy)) return findNearestIsland(wx, wy);
+    return null;
+  }
+
+  function resolveWorldPos(item) {
+    const isl = resolveIslandSafe(item.islId, item.x, item.y);
+    if (isl && isFiniteNum(item.lx) && isFiniteNum(item.ly)) {
+      const ip = ES.getIslandPos(isl);
+      return { x: ip.x + item.lx, y: ip.y + item.ly };
+    }
+    return { x: item.x, y: item.y };
+  }
+
+  function withWorldTransform(ctx, fn) {
+    const cw = typeof W === 'number' && isFinite(W) ? W : ctx.canvas.width;
+    const ch = typeof H === 'number' && isFinite(H) ? H : ctx.canvas.height;
+    const zoom = typeof ZOOM === 'number' && isFinite(ZOOM) ? ZOOM : 1;
+    const sh = typeof shake === 'number' && shake > 0 ? shake : 0;
+    ctx.save();
+    ctx.translate(cw / 2 + (Math.random() - 0.5) * sh, ch / 2 + (Math.random() - 0.5) * sh);
+    ctx.scale(zoom, zoom);
+    ctx.translate(-cw / 2, -ch / 2);
+    try { fn(); } finally { ctx.restore(); }
+  }
+
   function playSfxPos(name, kind, vol, x, y, relay) {
     if (typeof sfxAt === 'function') sfxAt(name, kind, vol, x, y, 'volcano_scorp', !!relay);
     else if (typeof sfx === 'function') sfx(name, kind, vol);
@@ -238,14 +285,22 @@
     }
   }
 
-  function spawnVolleyLocal(x, y, baseA, volleyId) {
+  function spawnVolleyLocal(x, y, baseA, volleyId, islId) {
     const vid = volleyId != null ? volleyId : ++boltSeq;
+    const isl = resolveIslandSafe(islId, x, y);
+    const ip = isl ? ES.getIslandPos(isl) : null;
+    const key = isl && ES.islandKey ? String(ES.islandKey(isl)) : (islId != null ? String(islId) : null);
     [-0.24, 0, 0.24].forEach((off, idx) => {
       const a = baseA + off;
+      const bx = x + Math.cos(a) * 24;
+      const by = y + Math.sin(a) * 24;
       bolts.push({
         id: `${vid}_${idx}`,
-        x: x + Math.cos(a) * 24,
-        y: y + Math.sin(a) * 24,
+        islId: key,
+        lx: ip ? bx - ip.x : undefined,
+        ly: ip ? by - ip.y : undefined,
+        x: bx,
+        y: by,
         vx: Math.cos(a) * 410,
         vy: Math.sin(a) * 410,
         angle: a,
@@ -299,7 +354,19 @@
       const RI = window.RaftIslands;
       for (let i = bolts.length - 1; i >= 0; i--) {
         let b = bolts[i];
-        b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
+        const isl = resolveIslandSafe(b.islId, b.x, b.y);
+        const ip = isl ? ES.getIslandPos(isl) : null;
+        if (ip && isFiniteNum(b.lx) && isFiniteNum(b.ly)) {
+          b.lx += b.vx * dt;
+          b.ly += b.vy * dt;
+          b.x = ip.x + b.lx;
+          b.y = ip.y + b.ly;
+        } else {
+          b.x += b.vx * dt;
+          b.y += b.vy * dt;
+          if (ip) { b.lx = b.x - ip.x; b.ly = b.y - ip.y; }
+        }
+        b.life -= dt;
         const wall = RI && typeof RI.projectileHit === 'function'
           ? RI.projectileHit(b.x, b.y, b.r || 6.5, { lava: false })
           : null;
@@ -339,6 +406,7 @@
       if (!isl) { mob.dead = true; return; }
       const c = mob.custom;
       const ip = ES.getIslandPos(isl);
+      const islId = ES.islandKey ? String(ES.islandKey(isl)) : String(mob.islandId);
       mob.x = ip.x + mob.lx; mob.y = ip.y + mob.ly;
       mob.attackCd = Math.max(0, mob.attackCd - dt);
       c.volleyCd = Math.max(0, (c.volleyCd || 0) - dt);
@@ -372,8 +440,8 @@
         if (!near) return set('idle', 0.8);
         if (enraged && d <= 128 && c.novaCd <= 0) {
           c.novaCd = 5.4;
-          telegraphs.push({ x: mob.x, y: mob.y, r: 128, life: 0.85, maxLife: 0.85 });
-          ES.pushEvent({ e: 'vsc_nova_tg', x: Math.round(mob.x), y: Math.round(mob.y), r: 128 });
+          telegraphs.push({ islId, lx: mob.lx, ly: mob.ly, x: mob.x, y: mob.y, r: 128, life: 0.85, maxLife: 0.85 });
+          ES.pushEvent({ e: 'vsc_nova_tg', islId, lx: Math.round(mob.lx * 10) / 10, ly: Math.round(mob.ly * 10) / 10, x: Math.round(mob.x), y: Math.round(mob.y), r: 128 });
           return set('nova_windup', 0.85);
         }
         if (d <= hitReach) {
@@ -403,8 +471,8 @@
         if (mob.stateTimer <= 0) {
           const baseA = c.aim || toPlayer;
           const vid = ++boltSeq;
-          spawnVolleyLocal(mob.x, mob.y, baseA, vid);
-          ES.pushEvent({ e: 'vsc_volley', vid, x: Math.round(mob.x), y: Math.round(mob.y), a: +baseA.toFixed(3) });
+          spawnVolleyLocal(mob.x, mob.y, baseA, vid, islId);
+          ES.pushEvent({ e: 'vsc_volley', islId, vid, x: Math.round(mob.x), y: Math.round(mob.y), a: +baseA.toFixed(3) });
           set('sting', 0.24);
         }
       } else if (mob.state === 'sting') {
@@ -413,8 +481,8 @@
       } else if (mob.state === 'nova_windup') {
         if (mob.stateTimer <= 0) {
           playSfxPos('nova', null, 1.0, mob.x, mob.y, true);
-          waves.push({ x: mob.x, y: mob.y, r: 12, maxR: 132, life: 0.45, maxLife: 0.45 });
-          ES.pushEvent({ e: 'vsc_nova', x: Math.round(mob.x), y: Math.round(mob.y) });
+          waves.push({ islId, lx: mob.lx, ly: mob.ly, x: mob.x, y: mob.y, r: 12, maxR: 132, life: 0.45, maxLife: 0.45 });
+          ES.pushEvent({ e: 'vsc_nova', islId, lx: Math.round(mob.lx * 10) / 10, ly: Math.round(mob.ly * 10) / 10, x: Math.round(mob.x), y: Math.round(mob.y) });
           for (const p of getPlayersSafe()) {
             if (!p || p.dead || p.eaten) continue;
             if (dist(mob.x, mob.y, p.x, p.y) <= 132) {
@@ -443,15 +511,40 @@
   const _applyEvent = ES.applyEvent;
   ES.applyEvent = function (ev) {
     if (ev && ev._mob) {
-      if (ev.e === 'vsc_volley') { spawnVolleyLocal(ev.x, ev.y, ev.a, ev.vid); playSfxPos('volley', null, 0.8, ev.x, ev.y, false); return true; }
+      if (ev.e === 'vsc_volley') {
+        spawnVolleyLocal(ev.x, ev.y, ev.a, ev.vid, ev.islId);
+        playSfxPos('volley', null, 0.8, ev.x, ev.y, false);
+        return true;
+      }
       if (ev.e === 'vsc_bolt_hit') {
         const idx = bolts.findIndex((b) => b && b.id === ev.id);
         if (idx !== -1) bolts.splice(idx, 1);
         if (typeof burstAt === 'function') burstAt(ev.x, ev.y - 4, '#fb923c', 7, 90, 0.28);
         return true;
       }
-      if (ev.e === 'vsc_nova_tg') { telegraphs.push({ x: ev.x, y: ev.y, r: ev.r || 128, life: 0.85, maxLife: 0.85 }); return true; }
-      if (ev.e === 'vsc_nova') { waves.push({ x: ev.x, y: ev.y, r: 12, maxR: 132, life: 0.45, maxLife: 0.45 }); playSfxPos('nova', null, 1.0, ev.x, ev.y, false); return true; }
+      if (ev.e === 'vsc_nova_tg') {
+        const isl = resolveIslandSafe(ev.islId, ev.x, ev.y);
+        const ip = isl ? ES.getIslandPos(isl) : null;
+        telegraphs.push({
+          islId: ev.islId,
+          lx: isFiniteNum(ev.lx) ? ev.lx : (ip ? ev.x - ip.x : undefined),
+          ly: isFiniteNum(ev.ly) ? ev.ly : (ip ? ev.y - ip.y : undefined),
+          x: ev.x, y: ev.y, r: ev.r || 128, life: 0.85, maxLife: 0.85
+        });
+        return true;
+      }
+      if (ev.e === 'vsc_nova') {
+        const isl = resolveIslandSafe(ev.islId, ev.x, ev.y);
+        const ip = isl ? ES.getIslandPos(isl) : null;
+        waves.push({
+          islId: ev.islId,
+          lx: isFiniteNum(ev.lx) ? ev.lx : (ip ? ev.x - ip.x : undefined),
+          ly: isFiniteNum(ev.ly) ? ev.ly : (ip ? ev.y - ip.y : undefined),
+          x: ev.x, y: ev.y, r: 12, maxR: 132, life: 0.45, maxLife: 0.45
+        });
+        playSfxPos('nova', null, 1.0, ev.x, ev.y, false);
+        return true;
+      }
     }
     return _applyEvent ? _applyEvent.apply(this, arguments) : false;
   };
@@ -461,18 +554,23 @@
     window.drawOverlay = function () {
       const res = _drawOverlay.apply(this, arguments);
       if (typeof g === 'undefined' || !g || typeof sx !== 'function' || typeof sy !== 'function') return res;
-      for (const tg of telegraphs) {
-        g.save(); g.strokeStyle = 'rgba(253,224,71,0.75)'; g.lineWidth = 2.5; g.setLineDash([9, 6]);
-        g.beginPath(); g.arc(sx(tg.x), sy(tg.y), tg.r, 0, TAU); g.stroke(); g.restore();
-      }
-      for (const wv of waves) {
-        g.strokeStyle = `rgba(251,146,60,${clamp(wv.life / wv.maxLife, 0, 1) * 0.9})`; g.lineWidth = 5;
-        g.beginPath(); g.arc(sx(wv.x), sy(wv.y), wv.r, 0, TAU); g.stroke();
-      }
-      for (const b of bolts) {
-        g.save(); g.translate(sx(b.x), sy(b.y)); g.rotate(b.angle); g.fillStyle = '#fde047';
-        g.beginPath(); g.moveTo(12, 0); g.lineTo(-8, -4.5); g.lineTo(-4, 0); g.lineTo(-8, 4.5); g.closePath(); g.fill(); g.restore();
-      }
+      withWorldTransform(g, () => {
+        for (const tg of telegraphs) {
+          const p = resolveWorldPos(tg);
+          g.save(); g.strokeStyle = 'rgba(253,224,71,0.75)'; g.lineWidth = 2.5; g.setLineDash([9, 6]);
+          g.beginPath(); g.arc(sx(p.x), sy(p.y), tg.r, 0, TAU); g.stroke(); g.restore();
+        }
+        for (const wv of waves) {
+          const p = resolveWorldPos(wv);
+          g.strokeStyle = `rgba(251,146,60,${clamp(wv.life / wv.maxLife, 0, 1) * 0.9})`; g.lineWidth = 5;
+          g.beginPath(); g.arc(sx(p.x), sy(p.y), wv.r, 0, TAU); g.stroke();
+        }
+        for (const b of bolts) {
+          const p = resolveWorldPos(b);
+          g.save(); g.translate(sx(p.x), sy(p.y)); g.rotate(b.angle); g.fillStyle = '#fde047';
+          g.beginPath(); g.moveTo(12, 0); g.lineTo(-8, -4.5); g.lineTo(-4, 0); g.lineTo(-8, 4.5); g.closePath(); g.fill(); g.restore();
+        }
+      });
       return res;
     };
   }

@@ -1797,13 +1797,13 @@ w._floraTop=true;window.drawOverlay=w;overlayHooked=true;
    ФАУНА ПО БИОМАМ
    ============================================================ */
 function sweepFauna(){
-const ES=window.EnemySystem;
-if(!ES||!Array.isArray(ES.mobs))return;
-const by=new Map(islands.map(i=>[islKeyOf(i),i]));
-for(let i=ES.mobs.length-1;i>=0;i--){
-const m=ES.mobs[i],isl=m&&by.get(String(m.islandId));
-if(isl&&!biomeAllows(isl.bio,m.type))ES.mobs.splice(i,1);
-}
+  const ES=window.EnemySystem;
+  if(!ES||!Array.isArray(ES.mobs)||!ES.types||!Object.keys(ES.types).length)return;
+  const by=new Map(islands.map(i=>[islKeyOf(i),i]));
+  for(let i=ES.mobs.length-1;i>=0;i--){
+    const m=ES.mobs[i],isl=m&&by.get(String(m.islandId));
+    if(isl&&ES.types[m.type]&&!biomeAllows(isl.bio,m.type))ES.mobs.splice(i,1);
+  }
 }
 function biomeAllows(bio,type){
 if(bio==='spider')return biomeOf(bio).fauna.includes(type)||/spider/i.test(type);

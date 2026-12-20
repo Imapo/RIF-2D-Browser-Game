@@ -105,7 +105,6 @@ function unpackSt(d) {
   if (fin(d.sq)) islSeq = Math.max(1, d.sq | 0);
   if (Array.isArray(d.isl)) applyHostIslands(d.isl, d.iv);
   if (d.rf) applyRaftNet(d.rf, false);
-  /* клетки плит — только когда мир гостя уже согласован зеркалом */
   if (Array.isArray(d.rtiles) && tilesMirrorOK() &&
       window.RaftTiles && typeof window.RaftTiles.apply === 'function') {
     window.RaftTiles.apply(d.rtiles, false);
@@ -142,7 +141,6 @@ function unpackSy(d) {
   if (fin(d.sq)) islSeq = Math.max(1, d.sq | 0);
   if (Array.isArray(d.isl)) applyHostIslands(d.isl, d.iv);
   if (d.rf) applyRaftNet(d.rf, hard);
-  /* первое зеркало: клетки плит ставятся жёстко и целиком */
   if (window.RaftTiles && typeof window.RaftTiles.clearCells === 'function') {
     window.RaftTiles.clearCells();
     if (Array.isArray(d.rtiles) && typeof window.RaftTiles.apply === 'function') {
@@ -263,6 +261,19 @@ function towTick(dt, onRaft) {
   });
   if (towFoam.length > 80) towFoam.shift();
 }
+function applyGuestMobHolds(dt) {
+  if (!NET || !NET.on || NET.host) return;
+  const ES = window.EnemySystem;
+  if (!ES || !Array.isArray(ES.mobs) || typeof ME === 'undefined' || !ME) return;
+  const types = ES.types || {};
+  for (const m of ES.mobs) {
+    if (!m || m.dead || !m.custom || !m.custom.holding || m.custom.holdTargetId !== ME.id) continue;
+    const def = types[m.type];
+    if (def && typeof def.applyElasticHold === 'function') {
+      def.applyElasticHold(m, dt, ME);
+    }
+  }
+}
 function update(dt) {
   syncVitals();
   playAcc += dt * 1000;
@@ -302,7 +313,9 @@ function update(dt) {
   }
   const onRaftNow = !ME.eaten && raftAt(ME.x, ME.y);
   const dY = (R && R.tickMotion) ? R.tickMotion(dt, !isGuest) : 0;
-  if (dY && !onRaftNow) ME.y -= dY;
+  /* Не смещаем гостя по Y на dY при сходе с плота — иначе у него
+     появляется паразитный дрейф вне плота. */
+  if (dY && !onRaftNow && !isGuest) ME.y -= dY;
   if (!isGuest) {
     travel += rs * dt;
     if (travelBias) { const c = clamp(travelBias, -3.5 * dt, 3.5 * dt); travel += c; travelBias -= c; }
@@ -436,13 +449,7 @@ function update(dt) {
   cam.y += (ME.y - tow.y - cam.y) * Math.min(1, dt * 5);
   if (!fin(cam.x) || !fin(cam.y)) { cam.x = ME.x; cam.y = ME.y; }
   if (RNET) RNET.tick(dt);
-  if (NET && NET.on && !NET.host && window.EnemySystem && Array.isArray(window.EnemySystem.mobs) && typeof ME !== 'undefined' && ME) {
-    const tDef = window.EnemySystem.types && window.EnemySystem.types.tentacle;
-    if (tDef && typeof tDef.applyElasticHold === 'function') {
-      const heldMob = window.EnemySystem.mobs.find(m => m && !m.dead && m.type === 'tentacle' && m.custom && m.custom.holding && m.custom.holdTargetId === ME.id);
-      if (heldMob) tDef.applyElasticHold(heldMob, dt, ME);
-    }
-  }
+  applyGuestMobHolds(dt);
   if (lReady()) {
     if (!NET.on || NET.host) LOOT.simTick(dt, rs, travel, actualDY);
     else tickGuestLoot(dt, rs, travel, actualDY, curDriftY);

@@ -176,9 +176,6 @@ function ensurePeer(id){
   if(D.upg&&typeof D.upg.ensure==='function')D.upg.ensure(id);
 }
 
-/* Гребок гостя: сначала реестр инструментов — он владеет ходом плота.
-   Прямой вызов не зависит от того, успел ли enemy_core обернуть
-   свой applyNetMessage, и работает даже если врагов в мире нет. */
 function routeRow(d){
   const T=window.RaftTools;
   if(T&&typeof T.applyNetMessage==='function'&&T.applyNetMessage(d))return;
