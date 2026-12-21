@@ -23,6 +23,36 @@ function faceCanvas(d,size){
  PLR.draw(x,p,{x:0,y:0,t:0,names:false,icon:ICON});x.restore();
  return c}
 
+/* ---------- биомы мира ---------- */
+const BIOME_LABELS={
+ sand:'Песок',rock:'Скалы',coral:'Кораллы',trash:'Свалка',
+ spider:'Паутина',volcano:'Вулкан',snow:'Лёд',swamp:'Болото',ruins:'Руины'
+};
+function syncStartBiomeSelect(selected){
+ const sel=document.getElementById('wStartBiome');
+ if(!sel)return;
+ const mods=(window.RaftBiomes&&typeof window.RaftBiomes.all==='function')?window.RaftBiomes.all():[];
+ const prev=selected!=null?selected:(sel.value||'auto');
+ sel.textContent='';
+ const oAuto=document.createElement('option');
+ oAuto.value='auto';oAuto.textContent='Авто (все биомы)';
+ sel.appendChild(oAuto);
+ const list=mods.length?mods:Object.keys(BIOME_LABELS).map(id=>({id}));
+ list.forEach(m=>{
+  const op=document.createElement('option');
+  op.value=m.id;
+  op.textContent=BIOME_LABELS[m.id]||m.id;
+  sel.appendChild(op);
+ });
+ sel.value=[...sel.options].some(o=>o.value===prev)?prev:'auto';
+}
+function applyWorldStartBiome(w){
+ if(!window.RaftIslands||typeof window.RaftIslands.setStartBiomes!=='function')return;
+ const d=w||{};
+ const biomes=Array.isArray(d.startBiomes)&&d.startBiomes.length?d.startBiomes:null;
+ window.RaftIslands.setStartBiomes(biomes,d.worldSeed||d.created||0,3);
+}
+
 /* ---------- экран выбора ---------- */
 const pickEl=document.getElementById('pickModal');
 let pick={mode:'solo',role:null,charId:null,worldId:null,net:{state:'idle',code:'',isHost:false,players:0}};
@@ -133,6 +163,7 @@ function openWorldEdit(id){
  const d=getWorld(id)||{};
  document.getElementById('wName').value=d.name||'';
  document.getElementById('wThreat').value=d.threat||'normal';
+ syncStartBiomeSelect((Array.isArray(d.startBiomes)&&d.startBiomes[0])||'auto');
  document.getElementById('wCreate').textContent='Сохранить мир';
  renderPick()}
 document.getElementById('crCancel').onclick=()=>{
@@ -165,6 +196,7 @@ document.getElementById('charNew').onclick=()=>{
 document.getElementById('worldNew').onclick=()=>{
  editWorldId=null;wOpen=true;crOpen=false;crPreviewStop();
  document.getElementById('wName').value='';document.getElementById('wThreat').value='normal';
+ syncStartBiomeSelect('auto');
  document.getElementById('wCreate').textContent='Создать мир';renderPick()};
 document.getElementById('wCancel').onclick=()=>{
  wOpen=false;editWorldId=null;
@@ -172,15 +204,20 @@ document.getElementById('wCancel').onclick=()=>{
 document.getElementById('wCreate').onclick=()=>{
  const name=(document.getElementById('wName').value||'').trim()||('Мир '+(worlds.list.length+1));
  const threat=document.getElementById('wThreat').value;
+ const sbEl=document.getElementById('wStartBiome');
+ const sb=sbEl?sbEl.value:'auto';
+ const startBiomes=(sb&&sb!=='auto')?[sb]:null;
  if(editWorldId){
   const base=getWorld(editWorldId)||{};
-  setWorld(editWorldId,Object.assign(base,{name,threat,ts:Date.now()}));
+  setWorld(editWorldId,Object.assign(base,{name,threat,startBiomes,ts:Date.now()}));
   const rec=worlds.list.find(w=>w.id===editWorldId);if(rec)rec.name=name;
   saveReg(WORLDS,worlds);
   toast('🗺 Мир обновлён: '+name);
  }else{
   const id='w'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
-  const d={id,name,created:Date.now(),ts:Date.now(),threat,tiles:[...startTiles()],got:0,tr:0,nx:1150,sq:1,an:0,isl:[]};
+  const worldSeed=(Date.now()^((Math.random()*1e6)|0))|0;
+  const d={id,name,created:Date.now(),ts:Date.now(),threat,startBiomes,worldSeed,
+   tiles:[...startTiles()],got:0,tr:0,nx:1150,sq:1,an:0,isl:[]};
   worlds.list.push({id,name,created:d.created});saveReg(WORLDS,worlds);setWorld(id,d);
   pick.worldId=id;toast('🗺 Мир создан: '+name)}
  editWorldId=null;wOpen=false;
@@ -196,6 +233,7 @@ function openPick(mode){
  pick.charId=pick.charId&&chars.list.some(c=>c.id===pick.charId)?pick.charId:(chars.list[0]?chars.list[0].id:null);
  pick.worldId=pick.worldId&&worlds.list.some(w=>w.id===pick.worldId)?pick.worldId:(worlds.list[0]?worlds.list[0].id:null);
  crOpen=false;wOpen=false;editCharId=null;editWorldId=null;crPreviewStop();
+ syncStartBiomeSelect('auto');
  document.getElementById('pickTitle').textContent=mode==='net'
   ?'👥 Сетевая игра: выбор персонажа':'💾 Локальная игра: персонаж и мир';
  renderPick();pickEl.classList.add('open')}
@@ -246,12 +284,13 @@ function renderPick(){
    e.textContent='Миров нет — создайте первый: плот, острова и дрейф живут здесь.';wl.appendChild(e)}
   worlds.list.forEach(w=>{
    const d=getWorld(w.id);
+   const sb=(d&&Array.isArray(d.startBiomes)&&d.startBiomes[0])?(' · старт: '+(BIOME_LABELS[d.startBiomes[0]]||d.startBiomes[0])):'';
    const row=document.createElement('div');row.className='pickRow'+(pick.worldId===w.id?' on':'');
    row.innerHTML='<span class="ava">🗺</span>';
    const meta=document.createElement('span');meta.className='meta';
    meta.innerHTML='<span class="nm">'+esc(w.name)+'</span><span class="sub">создан '+
     fmtDate(w.created||(d&&d.ts))+' · пройдено '+((d&&d.tr)|0)+' м · плит '+
-    (((d&&d.tiles)||[]).length)+'</span>';
+    (((d&&d.tiles)||[]).length)+esc(sb)+'</span>';
    row.appendChild(meta);
    const acts=document.createElement('span');acts.className='acts';
    const ed=document.createElement('button');ed.type='button';ed.className='edit';ed.textContent='✎';
@@ -317,7 +356,9 @@ function startSolo(charId,worldId){
  CUR={char:charId,world:worldId,mode:'solo'};playAcc=0;
  try{localStorage.setItem(LASTK,JSON.stringify({char:charId,world:worldId,mode:'solo'}))}catch(e){}
  applyChar(getChar(charId)||{});
- applyWorld(getWorld(worldId)||{});
+ const w=getWorld(worldId)||{};
+ applyWorld(w);
+ applyWorldStartBiome(w);
  enterPlay()}
 function enterNet(){
  const isHost=pick.net.isHost,code=pick.net.code;
@@ -326,11 +367,14 @@ function enterNet(){
   CUR={char:pick.charId,world:pick.worldId,mode:'host'};
   try{localStorage.setItem(LASTK,JSON.stringify({char:pick.charId,world:pick.worldId,mode:'host'}))}catch(e){}
   applyChar(getChar(pick.charId)||{});
-  applyWorld(getWorld(pick.worldId)||{});
+  const w=getWorld(pick.worldId)||{};
+  applyWorld(w);
+  applyWorldStartBiome(w);
  }else{
   CUR={char:pick.charId,world:null,mode:'guest'};
   try{localStorage.setItem(LASTK,JSON.stringify({char:pick.charId,world:null,mode:'guest'}))}catch(e){}
   applyChar(getChar(pick.charId)||{});
+  applyWorldStartBiome(null);
   resetLocalWorld()}
  const sc=document.getElementById('code');if(sc&&code)sc.value=code;
  pick.net={state:'idle',code:'',isHost:false,players:0};
