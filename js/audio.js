@@ -774,4 +774,30 @@ else if (n === 'leech_detach') {
   N(.09, 2200, 1.7, .09, 'bandpass', 900);
   return;
 }
+else if(n==='ice_windup'){
+  T(420,.26,'triangle',.14,980);
+  tone(840,t+.06,.20,'sine',.09,1520,B);
+  N(.24,2600,2.8,.10,'highpass',4200);
+  return}
+ else if(n==='ice_hop'){
+  T(165,.13,'sine',.22,360);
+  N(.09,2800,2.2,.14,'bandpass',1400);
+  N(.05,5200,3.2,.08,'highpass',3000,.02);
+  return}
+ else if(n==='ice_slam'){
+  T(74,.34,'sine',.42,24);
+  tone(190,t,.14,'triangle',.20,62,B);
+  N(.26,640,1.0,.28,'lowpass',140);
+  N(.18,3400,1.6,.22,'highpass',1600,.02);
+  N(.12,6200,2.6,.12,'bandpass',2800,.05);
+  return}
+ else if(n==='ice_glob'){
+  T(1180,.08,'triangle',.14,520);
+  tone(1760,t+.02,.07,'sine',.09,2400,B);
+  N(.08,4600,2.4,.13,'highpass',2400);
+  return}
+ else if(n==='ice_bite'){
+  N(.09,3200,1.8,.22,'highpass',1500);
+  T(260,.08,'square',.11,110);
+  return}
  else if(n==='no')T(180,.22,'sawtooth',.1,120)}

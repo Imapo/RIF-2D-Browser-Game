@@ -290,7 +290,7 @@ const BIOMES=[
         ground:'#4a4246',soil:'#2f2a2e',stone:'#4d444a',stone2:'#4d444a',shadow:'18,22,20',canopy:'palm',moss:0.8}},
 {id:'snow',n:'Снежный остров',ic:'❄',
  bias:{cloth:12,wood:10,stone:8,rope:6,glass:5,w_hat_beanie:4,w_top_hoodie:4,w_bot_pants:4,w_gloves_mittens:4,w_shoes_boots:3},
- fauna:['snow_golem'],
+ fauna:['snow_golem','ice_slug'],
  flora:{leaf:'#f4fbff',deep:'#2b5560',lit:'#f4fbff',trunk:'#5a4332',accent:'#ffd166',accent2:'#ff8fa8',
         ground:'#e6eef3',soil:'#cfe4ee',stone:'#8fa6b5',stone2:'#8fa6b5',shadow:'18,22,20',canopy:'pine',moss:0.95}},
 {id:'swamp',n:'Мангровое болото',ic:'🐸',
