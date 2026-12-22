@@ -259,7 +259,7 @@ body.in-intro #leftcol,body.in-intro #topbtns,body.in-intro #shop,body.in-intro 
    <div class="editBox hidden" id="worldEdit">
     <div class="crRow"><label>Название</label><input class="fld grow" id="wName" maxlength="24" placeholder="Например: Тихий риф"></div>
     <div class="crRow"><label>Угроза</label><select id="wThreat"><option value="calm">Спокойно</option><option value="normal" selected>Обычно</option><option value="storm">Шторм</option></select></div>
-    <div class="crRow"><label>Старт биом</label><select id="wStartBiome"><option value="auto" selected>Авто (все биомы)</option><option value="sand">Песок</option><option value="rock">Скалы</option><option value="coral">Кораллы</option><option value="trash">Свалка</option><option value="spider">Паутина</option><option value="volcano">Вулкан</option><option value="snow">Лёд</option><option value="swamp">Болото</option><option value="ruins">Руины</option></select></div>
+    <div class="crRow"><label>Острова</label><select id="wStartBiome"><option value="auto" selected>Случайно (как обычно)</option><option value="sand">🏝 Зелёная коса</option><option value="rock">🪨 Мшистые скалы</option><option value="coral">🪸 Коралловый атолл</option><option value="trash">🗑 Нанос, заросший травой</option><option value="spider">🕷 Паучий остров</option><option value="volcano">🌋 Вулканический остров</option><option value="snow">❄ Снежный остров</option><option value="swamp">🐸 Мангровое болото</option><option value="ruins">🗿 Руины в джунглях</option></select></div>
     <div class="row tight"><button class="btn primary grow" id="wCreate" type="button">Создать мир</button><button class="btn ghost" id="wCancel" type="button">Отмена</button></div>
    </div>
    <div class="pickNote" id="worldNote" style="display:none">Вы гость: мир принадлежит хосту. Ваши собственные миры не затрагиваются и не перезаписываются.</div>
@@ -349,9 +349,8 @@ body.in-intro #leftcol,body.in-intro #topbtns,body.in-intro #shop,body.in-intro 
 <script src="js/loot.js"></script>
 <script src="js/net.js"></script>
 
-<!-- модули биомов / островов (порядок важен: registry → биомы → index → core) -->
 <script src="js/biomes/registry.js"></script>
-<script src="js/boimes/props.js"></script>
+<script src="js/biomes/shapes.js"></script>
 <script src="js/biomes/sand.js"></script>
 <script src="js/biomes/rock.js"></script>
 <script src="js/biomes/coral.js"></script>
@@ -361,7 +360,10 @@ body.in-intro #leftcol,body.in-intro #topbtns,body.in-intro #shop,body.in-intro 
 <script src="js/biomes/snow.js"></script>
 <script src="js/biomes/swamp.js"></script>
 <script src="js/biomes/ruins.js"></script>
-<script src="js/biomes/index.js"></script>
+<script src="js/biomes/atoll.js"></script>
+<script src="js/biomes/glacier.js"></script>
+<script src="js/biomes/island_packs.js"></script>
+<script src="js/biomes/islands/lighthouse.js"></script>
 
 <!-- приложение (порядок важен: каждый следующий файл опирается на предыдущие) -->
 <script src="js/type.js"></script>
