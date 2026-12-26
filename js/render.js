@@ -6,7 +6,7 @@ RIF · РЕНДЕР: океан, острова, точки интереса (PO
 ============================================================ */
 'use strict';
 function water(){
-if(window.RaftWater&&RaftWater.draw({cam:cam,travel:travel,driftY:(window.Raft&&Raft.driftY)?Raft.driftY():0,W:W,H:H,ZOOM:ZOOM,tm:tm,quality:quality,islands:islands,islR:(typeof islR==='function'?islR:null)})){g.clearRect(-W*2,-H*2,W*5,H*5);return;}
+if(window.RaftWater&&(!window.RaftPerf||window.RaftPerf.water)&&RaftWater.draw({cam:cam,travel:travel,driftY:(window.Raft&&Raft.driftY)?Raft.driftY():0,W:W,H:H,ZOOM:ZOOM,tm:tm,quality:quality,islands:islands,islR:(typeof islR==='function'?islR:null)})){g.clearRect(-W*2,-H*2,W*5,H*5);return;}
 const q=QP[quality]||QP.high,ox=cam.x+travel,wsx=wx=>wx-travel-cam.x+W/2;
 // вода едет вместе с миром и поперёк: oy — камера в «водных» координатах
 const dy=(window.Raft&&Raft.driftY)?Raft.driftY():0,oy=cam.y+dy,wsy=wy=>sy(wy-dy);
@@ -269,26 +269,31 @@ g.restore();
 }else if(p.kind==='coral'){
 drawCoralCluster(g,p.ox,p.oy,p.sc,p.col[0],p.col[1],p.seed);
 }else if(propQueue&&(p.kind==='palm'||p.kind==='rock'||p.kind==='trash')){
-propQueue.push({y:isl.y+p.oy,draw:()=>{
-g.save();g.translate(X,Y);
+const wx=X+p.ox,wy=Y+p.oy;
+const hw=p.kind==='palm'?Math.abs(p.lean)+p.fl*1.4+10:p.r*1.5;
+const up=p.kind==='palm'?p.hgt+p.fl*1.2:p.kind==='rock'?p.r*1.5:p.r*(p.landmark?2.6:1);
+const down=p.kind==='palm'?p.fl:p.r;
+propQueue.push({y:isl.y+p.oy,box:{x0:wx-hw,x1:wx+hw,y0:wy-up,y1:wy+down},draw:(c=g)=>{
+c.save();c.translate(X,Y);
 if(p.kind==='palm'){
 const sway=Math.sin(tm*.9+p.idx)*0.22;
-drawPalm(g,p.ox,p.oy,p.hgt,p.lean,p.fl,sway,p.seed,p.idx);
+drawPalm(c,p.ox,p.oy,p.hgt,p.lean,p.fl,sway,p.seed,p.idx);
 }else if(p.kind==='rock'){
-drawRockFormation(g,p.ox,p.oy,p.r,p.tall,p.seed);
+drawRockFormation(c,p.ox,p.oy,p.r,p.tall,p.seed);
 }else if(p.kind==='trash'){
-drawTrashDebris(g,p.ox,p.oy,p.r,p.seed,p.landmark);
+drawTrashDebris(c,p.ox,p.oy,p.r,p.seed,p.landmark);
 }
-g.restore();
+c.restore();
 }});
 }
 }
 if(propQueue&&Array.isArray(isl.poi)){
 for(const poi of isl.poi){
-propQueue.push({y:isl.y+poi.oy,draw:()=>{
-g.save();g.translate(X+poi.ox,Y+poi.oy);
-if(typeof poi.draw==='function')poi.draw(g,poi);else drawSpiderPoi(g,poi);
-g.restore();
+const wx=X+poi.ox,wy=Y+poi.oy;
+propQueue.push({y:isl.y+poi.oy,box:{x0:wx-30,x1:wx+30,y0:wy-35,y1:wy+25},draw:(c=g)=>{
+c.save();c.translate(X+poi.ox,Y+poi.oy);
+if(typeof poi.draw==='function')poi.draw(c,poi);else drawSpiderPoi(c,poi);
+c.restore();
 }});
 }
 }
@@ -379,56 +384,273 @@ grabbed:wReady()&&WORLD.isGrabbed&&WORLD.isGrabbed()===p.id})}}
 window.RaftRenderDrawsMobs=true;
 window.RaftRenderDrawsCanopy=true;
 
-/* контур только там, где объект перекрыли объекты перед ним.
-   Без getImageData: вызовы отрисовки дублируются белым в маски. */
-const _occCv=document.createElement('canvas'),_occRing=document.createElement('canvas');
-const _occMasks=[document.createElement('canvas'),document.createElement('canvas')];
-let _occSaved=null,_occActive=[];
-function occMaskInit(mask,box){
-if(mask.width!==cv.width||mask.height!==cv.height){mask.width=cv.width;mask.height=cv.height}
-const mg=mask.getContext('2d');
-mg.setTransform(1,0,0,1,0,0);mg.clearRect(box.x,box.y,box.w,box.h);
-return mg;
+/* Контур только там, где объект перекрыт объектами перед ним.
+   Перекрытие проверяется по габаритам (дёшево); маска и силуэт рисуются
+   только для перекрытых объектов и только из тех, кто их перекрывает.
+   Перекрывать могут элементы depthItems с полем box и draw(ctx). */
+/* Объекты из других файлов (RaftIslands) рисуют в глобальный g и не знают габаритов.
+   Габариты снимаем во время обычной отрисовки, а в маску перерисовываем,
+   временно перенаправив все методы и свойства g в контекст маски. */
+function occOwn(keys){const o={};
+for(const k of keys){const d=Object.getOwnPropertyDescriptor(g,k);if(d)o[k]=d}
+return o}
+function occMeasureDraw(it){
+let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+const add=(pts)=>{const m=g.getTransform(),v=_occView;
+for(const [x,y] of pts){ // локальные → пиксели → координаты sx/sy
+const U=(m.a*x+m.c*y+m.e-v.e)/v.a,V=(m.b*x+m.d*y+m.f-v.f)/v.d;
+const p=g.lineWidth/2||0; // запас на толщину линии
+if(U-p<x0)x0=U-p;if(U+p>x1)x1=U+p;if(V-p<y0)y0=V-p;if(V+p>y1)y1=V+p}};
+const rect=(x,y,w,h)=>[[x,y],[x+w,y],[x,y+h],[x+w,y+h]];
+const round=(x,y,rx,ry)=>rect(x-rx,y-ry,rx*2,ry*2);
+const path=a=>typeof Path2D==='function'&&a[0]instanceof Path2D?[[-1e6,-1e6],[1e6,1e6]]:[];
+const spy={moveTo:a=>[[a[0],a[1]]],lineTo:a=>[[a[0],a[1]]],
+quadraticCurveTo:a=>[[a[0],a[1]],[a[2],a[3]]],
+bezierCurveTo:a=>[[a[0],a[1]],[a[2],a[3]],[a[4],a[5]]],
+arc:a=>round(a[0],a[1],a[2],a[2]),ellipse:a=>round(a[0],a[1],Math.max(a[2],a[3]),Math.max(a[2],a[3])),
+rect:a=>rect(...a),strokeRect:a=>rect(...a),
+fill:a=>path(a),stroke:a=>path(a),roundRect:a=>rect(a[0],a[1],a[2],a[3]),fillRect:a=>rect(...a),
+drawImage:a=>a.length<5?rect(a[1],a[2],a[0].width,a[0].height):rect(...a.slice(-4))};
+const names=Object.keys(spy),own=occOwn(names);
+for(const n of names){const orig=g[n];g[n]=(...a)=>{add(spy[n](a));return orig.apply(g,a)}}
+try{it.draw()}finally{for(const n of names)delete g[n];Object.defineProperties(g,own)}
+// ничего не нарисовал (например, за экраном): значит, никого и не закрывает
+it.occBounds=x0<=x1?{x0,y0,x1,y1}:null;
 }
-function occDupStart(){
-if(_occSaved)return;_occSaved=[];
-for(const name of ['drawImage','fill','stroke','fillRect']){
-const orig=g[name].bind(g);_occSaved.push([name,g[name]]);
-g[name]=(...a)=>{const r=orig(...a);
-for(const mg of _occActive){try{mg.setTransform(g.getTransform());mg.globalAlpha=1;
-mg.fillStyle='#fff';mg.strokeStyle='#fff';mg[name](...a)}catch(e){}}
-return r}};
+let _occView=null;
+let _occProps=null,_occTo=null;
+function occRedirect(to,fn){
+if(!_occProps){_occProps={};
+const proto=CanvasRenderingContext2D.prototype;
+for(const k of Object.getOwnPropertyNames(proto)){
+if(k==='constructor'||k==='canvas')continue;
+const d=Object.getOwnPropertyDescriptor(proto,k);
+if(typeof d.value==='function'){const f=d.value;_occProps[k]={configurable:true,writable:true,value:(...a)=>f.apply(_occTo,a)}}
+else if(d.get)_occProps[k]={configurable:true,get:()=>_occTo[k],set:v=>{_occTo[k]=v}};
+}}
+_occTo=to;const own=occOwn(Object.keys(_occProps));
+Object.defineProperties(g,_occProps);
+try{fn()}finally{for(const k in _occProps)delete g[k];Object.defineProperties(g,own)}
 }
-function occDupEnd(){if(_occSaved)for(const [n,f] of _occSaved)g[n]=f;_occSaved=null;_occActive=[]}
-function occBoxAt(wx,wy,R){
-const m=g.getTransform(),px=sx(wx)*m.a+m.e,py=sy(wy)*m.d+m.f;
-const ratio=cv.width/Math.max(1,W),r=R*ratio;
-const box={x:Math.max(0,Math.floor(px-r)),y:Math.max(0,Math.floor(py-r*1.5)),px,py,ratio};
-box.w=Math.min(Math.ceil(r*2),cv.width-box.x);box.h=Math.min(Math.ceil(r*2.3),cv.height-box.y);
-return box;
+/* кэш неподвижных объектов (деревья, камни): габариты и картинка для маски.
+   Ключ — мировая y; если она не уникальна в кадре, объект не кэшируется. */
+const OCC_TTL=30; // раз в сколько кадров обновлять кэш
+const _occStatic=new Map();
+function occMarkStatic(items){
+if(_occStatic.size>300&&_occFrame%120===0)
+for(const [k,e] of _occStatic)if(_occFrame-(e.used||0)>120)_occStatic.delete(k);
+const seen=new Map();
+for(const d of items){d.occKey=null;if(d.me||d.enemy)continue;
+const prev=seen.get(d.y);
+if(prev===undefined){seen.set(d.y,d);d.occKey=d.y}else if(prev)prev.occKey=null;}
 }
-function drawOccludedOutline(box,mask,drawSil){
+// обычная отрисовка внешнего объекта; габариты берём из кэша, пока он свежий
+function occDrawExternal(it){
+let e=it.occKey==null?null:_occStatic.get(it.occKey);
+const ox=sx(0),oy=sy(0);
+if(e)e.used=_occFrame;
+if(e&&e.b&&_occFrame-e.measured<OCC_TTL){it.draw();
+it.occBounds={x0:e.b.x0+ox,x1:e.b.x1+ox,y0:e.b.y0+oy,y1:e.b.y1+oy};return}
+occMeasureDraw(it);
+if(it.occKey==null)return;
+if(!it.occBounds){if(e)e.b=null;return}
+if(!e){e={};_occStatic.set(it.occKey,e)}
+const b=it.occBounds;
+e.b={x0:b.x0-ox,x1:b.x1-ox,y0:b.y0-oy,y1:b.y1-oy};
+e.used=_occFrame;e.measured=_occFrame-(_occSeq++%8); // чтобы не перемерять всё в один кадр
+}
+// рисует перекрывающий объект в маску: неподвижные — готовой картинкой
+function occPaint(d,mg,m,q,bx,by){
+const b=d.box||d.occBounds,s=m.a*q,pad=6;
+const direct=()=>{mg.save();mg.setTransform(s,m.b*q,m.c*q,m.d*q,(m.e-bx)*q,(m.f-by)*q);
+if(d.external)occRedirect(mg,()=>d.draw());else d.draw(mg);mg.restore()};
+if(d.occKey==null||!isFinite(b.x0))return direct();
+let e=_occStatic.get(d.occKey);
+if(!e){e={};_occStatic.set(d.occKey,e)}
+e.used=_occFrame;
+const w=Math.ceil((b.x1-b.x0+pad*2)*s),h=Math.ceil((b.y1-b.y0+pad*2)*m.d*q);
+if(w>2048||h>2048)return direct();
+const X0=((b.x0-pad)*m.a+m.e)*q,Y0=((b.y0-pad)*m.d+m.f)*q;
+if(!e.c||e.scale!==s||_occFrame-e.painted>=OCC_TTL){
+const t=e.c||(e.c=occCanvas());
+t.c.width=w;t.c.height=h;
+t.x.setTransform(s,0,0,m.d*q,m.e*q-X0,m.f*q-Y0);
+if(d.external)occRedirect(t.x,()=>d.draw());else d.draw(t.x);
+e.scale=s;e.painted=_occFrame-(_occSeq++%8);
+}
+mg.drawImage(e.c.c,X0-bx*q,Y0-by*q);
+}
+function occCanvas(){const c=document.createElement('canvas');return{c,x:c.getContext('2d')}}
+const _occMask=occCanvas(),_occSil=occCanvas();
+// холст только растёт: переаллокация на каждый объект дорогая
+function occPrep(o,w,h){
+const c=o.c,x=o.x;
+if(c.width<w||c.height<h){c.width=Math.max(c.width,w);c.height=Math.max(c.height,h)}
+x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.globalCompositeOperation='source-over';
+x.clearRect(0,0,w+4,h+4);return x;
+}
+const OCC_RADIUS=220;  // лут и мобы обводятся только в этом радиусе от игрока (в единицах мира)
+const OCC_FADE=80;     // ширина кольца у края радиуса, где обводка плавно проявляется
+// 0 за радиусом, 1 вблизи, между ними плавный переход
+const occFade=(x,y)=>{const t=Math.max(0,Math.min(1,(OCC_RADIUS-Math.hypot(x-ME.x,y-ME.y))/OCC_FADE));return t*t*(3-2*t)};
+const OCC_RES=.5;      // разрешение расчёта: меньше — быстрее, но контур мягче
+const OCC_EVERY=3;     // обрезку по перекрытию пересчитываем раз в N кадров
+const OCC_RING_TTL=10; // форму контура игрока и мобов перестраиваем раз в N кадров
+const _occSaved=new WeakMap(),_occLootRings=new Map();let _occFrame=0,_occSeq=0;
+function occBlit(c,w,h,x,y,a=1){
+g.save();g.setTransform(1,0,0,1,0,0);g.globalAlpha=.55*a;
+g.drawImage(c,0,0,w,h,x,y,w/OCC_RES,h/OCC_RES);g.restore();
+}
+/* готовый контур объекта: строится редко, дальше только выводится через drawImage */
+function occBuildRing(t,R,sX,sY,drawSil,color){
+const ax=Math.ceil(R*sX),ay=Math.ceil(R*1.5*sY),w=ax*2+2,h=Math.ceil(R*2.3*sY)+2;
+const sg=occPrep(_occSil,w,h),sil=_occSil.c;
+sg.save();sg.setTransform(sX,0,0,sY,ax,ay);drawSil(sg);sg.restore();
+sg.drawImage(sil,0,0,w,h,0,0,w,h);sg.drawImage(sil,0,0,w,h,0,0,w,h); // уплотняем полупрозрачное
+sg.globalCompositeOperation='source-in';sg.fillStyle=color;sg.fillRect(0,0,w,h);
+t.c.width=w;t.c.height=h;
+const rg=t.x,off=Math.max(1,Math.round(1.2*sX));
+for(const [dx,dy] of [[off,0],[-off,0],[0,off],[0,-off]])rg.drawImage(sil,0,0,w,h,dx,dy,w,h);
+rg.globalCompositeOperation='destination-out';rg.drawImage(sil,0,0,w,h,0,0,w,h);
+rg.globalCompositeOperation='source-over';
+t.ax=ax;t.ay=ay;
+}
+/* items: отсортированный список, from: с какого индекса начинаются объекты «впереди» */
+function occOutline(items,from,wx,wy,R,drawSil,color,key,alpha=1){
+const X=sx(wx),Y=sy(wy),x0=X-R,x1=X+R,y0=Y-R*1.5,y1=Y+R*.8;
+let front=null;
+for(let i=from;i<items.length;i++){
+const it=items[i],b=it.box||it.occBounds;
+if(color==='#ff3b30'&&it.enemy)continue; // враги не закрывают друг друга
+if(!b||b.x1<x0||b.x0>x1||b.y1<y0||b.y0>y1)continue;
+(front||(front=[])).push(it);
+}
+if(!front){const o=_occSaved.get(key);if(o)o.w=0;return} // никто не закрывает
+const m=g.getTransform(),px=X*m.a+m.e,py=Y*m.d+m.f;
+if(x1*m.a+m.e<0||x0*m.a+m.e>cv.width||y1*m.d+m.f<0||y0*m.d+m.f>cv.height)return; // за экраном
+_stat.hidden++;
+let slot=_occSaved.get(key);
+if(slot&&slot.w&&_occFrame-slot.frame<OCC_EVERY){occBlit(slot.out.c,slot.w,slot.h,px+slot.dx,py+slot.dy,alpha);return}
+const q=OCC_RES,bx=Math.floor(x0*m.a+m.e),by=Math.floor(y0*m.d+m.f);
+const w=Math.ceil((x1-x0)*m.a*q),h=Math.ceil((y1-y0)*m.d*q);
+if(w<=0||h<=0)return;
 try{
-const sil=_occCv;sil.width=box.w;sil.height=box.h;
-const sg=sil.getContext('2d');
-sg.setTransform(box.ratio*ZOOM,0,0,box.ratio*ZOOM,box.px-box.x,box.py-box.y);
-drawSil(sg);
-sg.setTransform(1,0,0,1,0,0);
-sg.globalCompositeOperation='source-in';sg.fillStyle='#ffd60a';sg.fillRect(0,0,box.w,box.h);
-const ring=_occRing;ring.width=box.w;ring.height=box.h;
-const rg=ring.getContext('2d'),off=Math.max(1,Math.round(1.2*box.ratio*ZOOM));
-for(let a=0;a<8;a++){const t=a/8*TAU;rg.drawImage(sil,Math.cos(t)*off,Math.sin(t)*off)}
-rg.globalCompositeOperation='destination-out';rg.drawImage(sil,0,0);
-rg.globalCompositeOperation='destination-in';
-rg.shadowColor='rgba(255,255,255,1)';rg.shadowBlur=off*2.2;
-rg.drawImage(mask,box.x,box.y,box.w,box.h,0,0,box.w,box.h);
-rg.drawImage(mask,box.x,box.y,box.w,box.h,0,0,box.w,box.h);
-g.save();g.setTransform(1,0,0,1,0,0);
-g.shadowColor='rgba(255,214,10,.55)';g.shadowBlur=off*2;g.globalAlpha=.55;
-g.drawImage(ring,box.x,box.y);
-g.restore();
-}catch(e){}}
+if(!slot){slot={ring:occCanvas(),out:occCanvas(),ringAt:-999,scale:0,w:0};_occSaved.set(key,slot)}
+if(slot.scale!==m.a*q||_occFrame-slot.ringAt>=OCC_RING_TTL){
+occBuildRing(slot.ring,R,m.a*q,m.d*q,drawSil,color);
+slot.scale=m.a*q;slot.ringAt=_occFrame-(_occSeq++%3);
+}
+const mg=occPrep(_occMask,w,h);
+for(const it of front)occPaint(it,mg,m,q,bx,by);
+const og=occPrep(slot.out,w,h),r=slot.ring;
+og.drawImage(r.c,(px-bx)*q-r.ax,(py-by)*q-r.ay);
+og.globalCompositeOperation='destination-in';og.drawImage(_occMask.c,0,0,w,h,0,0,w,h);
+occBlit(slot.out.c,w,h,bx,by,alpha);
+slot.frame=slot.w?_occFrame:_occFrame-(_occSeq++%OCC_EVERY); // разносим пересчёты по кадрам
+slot.w=w;slot.h=h;slot.dx=bx-px;slot.dy=by-py;
+}catch(e){console.warn('outline',e)}
+}
+/* контур предмета общий для всех одинаковых предметов и строится один раз */
+function occLootRing(it,sX,sY){
+const rot=Math.round((it.r||0)*4)/4,k=it.k+'|'+it.w+'|'+rot+'|'+sX;
+let t=_occLootRings.get(k);
+if(!t){if(_occLootRings.size>150)_occLootRings.clear();
+t=occCanvas();occBuildRing(t,24,sX,sY,sg=>{sg.rotate(rot);ICON(sg,it.k,14,it.w,true)},'#34d399');
+_occLootRings.set(k,t)}
+return t;
+}
+/* весь лут лежит под всеми depthItems, поэтому обводим его одним проходом */
+const _loot={mask:occCanvas(),out:occCanvas(),frame:-9,w:0,h:0,dx:0,dy:0};
+function occLoot(items){
+const m=g.getTransform(),L=_loot,q=OCC_RES;
+// привязка к миру, а не к экрану: картинка едет вместе с камерой
+const ax=sx(0)*m.a+m.e,ay=sy(0)*m.d+m.f;
+if(L.w&&_occFrame-L.frame<OCC_EVERY){_stat.hidden+=L.n;occBlit(L.out.c,L.w,L.h,ax+L.dx,ay+L.dy);return}
+L.w=0;L.n=0;
+const hit=[],front=new Set();
+let ux0=Infinity,uy0=Infinity,ux1=-Infinity,uy1=-Infinity;
+for(const it of LOOT.restItems()){
+const alpha=occFade(it.x,it.y);
+if(!alpha)continue;
+const X=sx(it.x),Y=sy(it.y),x0=X-24,x1=X+24,y0=Y-36,y1=Y+20;
+if(x1*m.a+m.e<0||x0*m.a+m.e>cv.width||y1*m.d+m.f<0||y0*m.d+m.f>cv.height)continue;
+let covered=false;
+for(const d of items){const b=d.box||d.occBounds;
+if(!b||b.x1<x0||b.x0>x1||b.y1<y0||b.y0>y1)continue;
+covered=true;front.add(d)}
+if(!covered)continue;
+hit.push({it,X,Y,alpha});
+ux0=Math.min(ux0,x0);uy0=Math.min(uy0,y0);ux1=Math.max(ux1,x1);uy1=Math.max(uy1,y1);
+}
+if(!hit.length)return;
+L.n=hit.length;_stat.hidden+=L.n;
+const bx=Math.max(0,Math.floor(ux0*m.a+m.e)),by=Math.max(0,Math.floor(uy0*m.d+m.f));
+const w=Math.ceil((Math.min(cv.width,ux1*m.a+m.e)-bx)*q),h=Math.ceil((Math.min(cv.height,uy1*m.d+m.f)-by)*q);
+if(w<=0||h<=0)return;
+try{
+const rings=hit.map(o=>occLootRing(o.it,m.a*q,m.d*q));
+const mg=occPrep(L.mask,w,h);
+for(const d of items)if(front.has(d))occPaint(d,mg,m,q,bx,by);
+const og=occPrep(L.out,w,h);
+hit.forEach(({X,Y,alpha},i)=>{const r=rings[i];
+og.globalAlpha=alpha;
+og.drawImage(r.c,(X*m.a+m.e-bx)*q-r.ax,(Y*m.d+m.f-by)*q-r.ay)});
+og.globalAlpha=1;
+og.globalCompositeOperation='destination-in';og.drawImage(L.mask.c,0,0,w,h,0,0,w,h);
+occBlit(L.out.c,w,h,bx,by);
+L.frame=_occFrame;L.w=w;L.h=h;L.dx=bx-ax;L.dy=by-ay;
+}catch(e){console.warn('outline loot',e)}
+}
+function drawOutlines(items){
+_occFrame++;_stat.hidden=0;
+const P=window.RaftPerf||{outlinePlayer:true,outlineEnemy:true,outlineLoot:true};
+if(P.outlineLoot&&lReady()&&LOOT.restItems&&ICON)occLoot(items);
+for(let i=0;i<items.length;i++){
+const d=items[i];
+if(d.me&&P.outlinePlayer&&PLR)
+occOutline(items,i+1,ME.x,ME.y,60,sg=>
+PLR.draw(sg,ME,{x:0,y:0,t:tm,names:false,bars:false,deck:false,name:'',icon:ICON,grabbed:false}),'#ffd60a',ME);
+else if(d.enemy&&P.outlineEnemy){const e=d.enemy,alpha=occFade(e.x,e.y);
+if(!alpha)continue;
+occOutline(items,i+1,e.x,e.y,55,sg=>{
+const of=sg.fill;
+sg.fill=(...a)=>{const fs=String(sg.fillStyle); // тени в силуэт не берём
+if(fs.startsWith('rgba(0')||fs.startsWith('rgba(16')||fs.startsWith('rgba(20'))return;
+return of.apply(sg,a)};
+try{e.def.draw(sg,e.m,0,0)}finally{sg.fill=of}
+},'#ff3b30',e.m,alpha);}
+}
+}
+/* счётчики кадров: обновляются 2 раза в секунду */
+const _stat={hidden:0,el:null,from:0,n:0,sum:0,max:0};
+function P_on(){const P=window.RaftPerf;return !P||P.outlinePlayer||P.outlineEnemy||P.outlineLoot}
+function statFrame(t0){
+const now=performance.now(),ms=now-t0,s=_stat;
+if(!s.from)s.from=t0;
+s.n++;s.sum+=ms;if(ms>s.max)s.max=ms;
+const span=now-s.from;
+if(span<500)return;
+if(s.el)s.el.textContent=span>2000?'измеряю…': // после паузы вкладки цифры неверны
+'Обводок в работе: '+(P_on()?s.hidden:0)+'\nFPS: '+Math.round(s.n*1000/span)+
+'\nОтрисовка: '+(s.sum/s.n).toFixed(1)+' мс (пик '+s.max.toFixed(1)+')'+
+'\nПоток занят отрисовкой: '+Math.min(100,Math.round(s.sum/span*100))+'%';
+s.from=now;s.n=0;s.sum=0;s.max=0;
+}
+
+const _vigCache={};
+function vignetteImg(key,inner,outer,c0,c1){
+const k=key+'_'+W+'x'+H;let c=_vigCache[k];
+if(c)return c;
+c=document.createElement('canvas');c.width=Math.max(2,W);c.height=Math.max(2,H);
+const cg=c.getContext('2d');
+const gr=cg.createRadialGradient(W/2,H/2,Math.min(W,H)*inner,W/2,H/2,Math.max(W,H)*outer);
+gr.addColorStop(0,c0);gr.addColorStop(1,c1);
+cg.fillStyle=gr;cg.fillRect(0,0,W,H);
+for(const old in _vigCache)if(old.startsWith(key+'_'))delete _vigCache[old];
+_vigCache[k]=c;return c;
+}
 function draw(){
+const t0=performance.now();
 if(!fin(W)||!fin(H)||W<2||H<2){rs();return}
 const sh=shake>0?shake:0;
 g.save();
@@ -454,12 +676,15 @@ if(lReady()){LOOT.drawDeck(g);LOOT.drawHooked(g)}
 effectsUnder(false);
 const depthItems=[...propQueue];
 if(window.RaftIslands&&typeof window.RaftIslands.collectDepthItems==='function'){
+const own=depthItems.length;
 window.RaftIslands.collectDepthItems(depthItems);
+for(let i=own;i<depthItems.length;i++)depthItems[i].external=true;
 }
 for(const p of allP()){
 if(p.eaten)continue;
-depthItems.push({y:p.y,me:p===ME,draw:()=>{
-if(PLR)PLR.draw(g,p,{x:sx(p.x),y:sy(p.y),t:tm,names:showNames,
+const X=sx(p.x),Y=sy(p.y);
+depthItems.push({y:p.y,me:p===ME,box:{x0:X-45,x1:X+45,y0:Y-90,y1:Y+25},draw:(c=g)=>{
+if(PLR)PLR.draw(c,p,{x:sx(p.x),y:sy(p.y),t:tm,names:showNames,
 name:p===ME?(ME.name||'Вы'):(p.name||'Друг'),icon:ICON,
 grabbed:wReady()&&WORLD.isGrabbed&&WORLD.isGrabbed()===p.id});
 }});
@@ -472,45 +697,61 @@ for(const m of ES.mobs){
 const isl=m&&!m.dead&&!m._predDead&&byId.get(String(m.islandId));
 const def=isl&&ES.types&&ES.types[m.type];
 if(!def||typeof def.draw!=='function')continue;
-depthItems.push({y:isl.y+m.ly,draw:()=>def.draw(g,m,sx(isl.x+m.lx),sy(isl.y+m.ly))});
+const X=sx(isl.x+m.lx),Y=sy(isl.y+m.ly);
+depthItems.push({y:isl.y+m.ly,enemy:{m,def,x:isl.x+m.lx,y:isl.y+m.ly},box:{x0:X-50,x1:X+50,y0:Y-70,y1:Y+30},draw:(c=g)=>def.draw(c,m,X,Y)});
 }
 }
 depthItems.sort((a,b)=>a.y-b.y);
-const lootOcc=[];
-if(lReady()&&LOOT.restItems&&ICON){
-for(const it of LOOT.restItems()){
-const X=sx(it.x),Y=sy(it.y);
-if(X<-60||X>W+60||Y<-60||Y>H+60)continue;
-lootOcc.push({it,box:occBoxAt(it.x,it.y,36)});
-}
-if(lootOcc.length){
-const mg=occMaskInit(_occMasks[1],{x:0,y:0,w:cv.width,h:cv.height});
-_occActive.push(mg);occDupStart();
-}}
-let meBox=null;
-for(const it of depthItems){it.draw();
-if(it.me&&PLR){meBox=occBoxAt(ME.x,ME.y,95);
-_occActive.push(occMaskInit(_occMasks[0],meBox));occDupStart();}}
-occDupEnd();
-if(meBox)drawOccludedOutline(meBox,_occMasks[0],sg=>
-PLR.draw(sg,ME,{x:0,y:0,t:tm,names:false,bars:false,deck:false,name:'',icon:ICON,grabbed:false}));
-for(const {it,box} of lootOcc){
-const r=14;
-drawOccludedOutline(box,_occMasks[1],sg=>{sg.rotate(it.r||0);ICON(sg,it.k,r,it.w,true)});
-}
+const P=window.RaftPerf,occOn=!P||P.outlinePlayer||P.outlineEnemy||P.outlineLoot;
+_occView=g.getTransform();
+if(occOn)occMarkStatic(depthItems);
+for(const it of depthItems){if(occOn&&it.external)occDrawExternal(it);else it.draw()}
+if(occOn)drawOutlines(depthItems);
 try{if(wReady())WORLD.drawTop(g)}catch(e){}
 drawParts();
 effects();
-const v=g.createRadialGradient(W/2,H/2,Math.min(W,H)*.35,W/2,H/2,Math.max(W,H)*.75);
-v.addColorStop(0,'rgba(0,0,0,0)');v.addColorStop(1,'rgba(0,15,30,.5)');
-g.fillStyle=v;g.fillRect(-W,-H,W*3,H*3);
 let dz=wReady()?WORLD.danger():0;const dR=Math.hypot(ME.x,ME.y);
 if(!ME.eaten&&!ME.dead&&!(typeof window.raftAt==='function'&&window.raftAt(ME.x,ME.y))&&!islandAt(ME.x,ME.y)&&dR>LOST_WARN)dz=Math.max(dz,Math.min(.85,(dR-LOST_WARN)/600));
 const cf=clamp((ME.cold||0)/100,0,1);if(cf>.5)dz=Math.max(dz,(cf-.5)*1.2);
 if(ME.dead)dz=Math.max(dz,.32+.22*Math.sin(tm*3));
-if(dz>.01){
-const rg=g.createRadialGradient(W/2,H/2,Math.min(W,H)*.3,W/2,H/2,Math.max(W,H)*.72);
-rg.addColorStop(0,'rgba(217,72,60,0)');rg.addColorStop(1,'rgba(217,72,60,'+(dz*.42).toFixed(3)+')');
-g.fillStyle=rg;g.fillRect(-W,-H,W*3,H*3)}
-if(cf>.35){g.fillStyle='rgba(140,205,240,'+((cf-.35)*.22).toFixed(3)+')';g.fillRect(-W,-H,W*3,H*3)}
-g.restore();drawOverlay()}
+g.restore();
+g.drawImage(vignetteImg('dark',.35,.75,'rgba(0,0,0,0)','rgba(0,15,30,.5)'),0,0,W,H);
+if(dz>.01){g.save();g.globalAlpha=Math.min(1,dz);
+g.drawImage(vignetteImg('danger',.3,.72,'rgba(217,72,60,0)','rgba(217,72,60,.42)'),0,0,W,H);
+g.restore()}
+if(cf>.35){g.fillStyle='rgba(140,205,240,'+((cf-.35)*.22).toFixed(3)+')';g.fillRect(0,0,W,H)}
+drawOverlay();statFrame(t0)}
+
+/* панель производительности: шейдер воды и обводки, для поиска тормозов */
+(function(){
+const KEY='rif_perf_toggles';
+let st={water:true,outlinePlayer:true,outlineEnemy:true,outlineLoot:true};
+try{Object.assign(st,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
+window.RaftPerf=st;
+function save(){try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}}
+function build(){
+if(document.getElementById('rifPerfPanel')||!document.body)return;
+const d=document.createElement('div');d.id='rifPerfPanel';
+d.style.cssText='position:fixed;right:10px;top:64px;z-index:9999;background:rgba(10,25,38,.72);'+
+'backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.18);border-radius:12px;'+
+'padding:8px 10px;color:#eaf6fb;font:12px system-ui;display:flex;flex-direction:column;gap:5px';
+const title=document.createElement('div');title.textContent='⚙ Производительность';
+title.style.cssText='font-weight:700;cursor:pointer;user-select:none';
+const body=document.createElement('div');body.style.cssText='display:flex;flex-direction:column;gap:5px';
+title.onclick=()=>{body.style.display=body.style.display==='none'?'flex':'none'};
+d.appendChild(title);d.appendChild(body);
+[['water','Шейдер воды'],['outlinePlayer','Обводка игрока'],
+ ['outlineEnemy','Обводка врагов'],['outlineLoot','Обводка лута']].forEach(([k,label])=>{
+const row=document.createElement('label');
+row.style.cssText='display:flex;gap:7px;align-items:center;cursor:pointer';
+const cb=document.createElement('input');cb.type='checkbox';cb.checked=!!st[k];
+cb.onchange=()=>{st[k]=cb.checked;save()};
+row.appendChild(cb);row.appendChild(document.createTextNode(label));
+body.appendChild(row)});
+const info=document.createElement('div');
+info.style.cssText='white-space:pre;font-variant-numeric:tabular-nums;border-top:1px solid rgba(255,255,255,.18);padding-top:5px';
+info.textContent='измеряю…';_stat.el=info;body.appendChild(info);
+document.body.appendChild(d);
+}
+if(document.body)build();else addEventListener('DOMContentLoaded',build);
+})();
