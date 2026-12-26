@@ -379,39 +379,40 @@ grabbed:wReady()&&WORLD.isGrabbed&&WORLD.isGrabbed()===p.id})}}
 window.RaftRenderDrawsMobs=true;
 window.RaftRenderDrawsCanopy=true;
 
-/* контур игрока только там, где его перекрыли объекты перед ним.
-   Без getImageData: пока рисуются объекты после игрока, их вызовы
-   дублируются белым в маску, контур пересекается с маской. */
-const _occCv=document.createElement('canvas'),_occMask=document.createElement('canvas'),_occRing=document.createElement('canvas');
-let _occSaved=null;
-function occBegin(){
-const m=g.getTransform(),px=sx(ME.x)*m.a+m.e,py=sy(ME.y)*m.d+m.f;
-const ratio=cv.width/Math.max(1,W),R=95*ratio;
-const box={x:Math.max(0,Math.floor(px-R)),y:Math.max(0,Math.floor(py-R*1.5)),px,py,ratio};
-box.w=Math.min(Math.ceil(R*2),cv.width-box.x);box.h=Math.min(Math.ceil(R*2.3),cv.height-box.y);
-const mask=_occMask;if(mask.width!==cv.width||mask.height!==cv.height){mask.width=cv.width;mask.height=cv.height}
+/* контур только там, где объект перекрыли объекты перед ним.
+   Без getImageData: вызовы отрисовки дублируются белым в маски. */
+const _occCv=document.createElement('canvas'),_occRing=document.createElement('canvas');
+const _occMasks=[document.createElement('canvas'),document.createElement('canvas')];
+let _occSaved=null,_occActive=[];
+function occMaskInit(mask,box){
+if(mask.width!==cv.width||mask.height!==cv.height){mask.width=cv.width;mask.height=cv.height}
 const mg=mask.getContext('2d');
 mg.setTransform(1,0,0,1,0,0);mg.clearRect(box.x,box.y,box.w,box.h);
-mg.fillStyle='#fff';mg.strokeStyle='#fff';
-const dup=(name)=>{const orig=g[name].bind(g);_occSaved.push([name,g[name]]);
+return mg;
+}
+function occDupStart(){
+if(_occSaved)return;_occSaved=[];
+for(const name of ['drawImage','fill','stroke','fillRect']){
+const orig=g[name].bind(g);_occSaved.push([name,g[name]]);
 g[name]=(...a)=>{const r=orig(...a);
-try{mg.setTransform(g.getTransform());mg.globalAlpha=1;
-if(name==='fill'||name==='stroke'){mg.fillStyle='#fff';mg.strokeStyle='#fff'}
-mg[name](...a)}catch(e){}
+for(const mg of _occActive){try{mg.setTransform(g.getTransform());mg.globalAlpha=1;
+mg.fillStyle='#fff';mg.strokeStyle='#fff';mg[name](...a)}catch(e){}}
 return r}};
-_occSaved=[];
-['drawImage','fill','stroke','fillRect'].forEach(dup);
-box.mg=mg;
+}
+function occDupEnd(){if(_occSaved)for(const [n,f] of _occSaved)g[n]=f;_occSaved=null;_occActive=[]}
+function occBoxAt(wx,wy,R){
+const m=g.getTransform(),px=sx(wx)*m.a+m.e,py=sy(wy)*m.d+m.f;
+const ratio=cv.width/Math.max(1,W),r=R*ratio;
+const box={x:Math.max(0,Math.floor(px-r)),y:Math.max(0,Math.floor(py-r*1.5)),px,py,ratio};
+box.w=Math.min(Math.ceil(r*2),cv.width-box.x);box.h=Math.min(Math.ceil(r*2.3),cv.height-box.y);
 return box;
 }
-function occEnd(){if(_occSaved)for(const [n,f] of _occSaved)g[n]=f;_occSaved=null}
-function drawOccludedOutline(box){
-occEnd();
+function drawOccludedOutline(box,mask,drawSil){
 try{
 const sil=_occCv;sil.width=box.w;sil.height=box.h;
 const sg=sil.getContext('2d');
 sg.setTransform(box.ratio*ZOOM,0,0,box.ratio*ZOOM,box.px-box.x,box.py-box.y);
-PLR.draw(sg,ME,{x:0,y:0,t:tm,names:false,bars:false,deck:false,name:'',icon:ICON,grabbed:false});
+drawSil(sg);
 sg.setTransform(1,0,0,1,0,0);
 sg.globalCompositeOperation='source-in';sg.fillStyle='#ffd60a';sg.fillRect(0,0,box.w,box.h);
 const ring=_occRing;ring.width=box.w;ring.height=box.h;
@@ -420,8 +421,8 @@ for(let a=0;a<8;a++){const t=a/8*TAU;rg.drawImage(sil,Math.cos(t)*off,Math.sin(t
 rg.globalCompositeOperation='destination-out';rg.drawImage(sil,0,0);
 rg.globalCompositeOperation='destination-in';
 rg.shadowColor='rgba(255,255,255,1)';rg.shadowBlur=off*2.2;
-rg.drawImage(_occMask,box.x,box.y,box.w,box.h,0,0,box.w,box.h);
-rg.drawImage(_occMask,box.x,box.y,box.w,box.h,0,0,box.w,box.h);
+rg.drawImage(mask,box.x,box.y,box.w,box.h,0,0,box.w,box.h);
+rg.drawImage(mask,box.x,box.y,box.w,box.h,0,0,box.w,box.h);
 g.save();g.setTransform(1,0,0,1,0,0);
 g.shadowColor='rgba(255,214,10,.55)';g.shadowBlur=off*2;g.globalAlpha=.55;
 g.drawImage(ring,box.x,box.y);
@@ -475,10 +476,28 @@ depthItems.push({y:isl.y+m.ly,draw:()=>def.draw(g,m,sx(isl.x+m.lx),sy(isl.y+m.ly
 }
 }
 depthItems.sort((a,b)=>a.y-b.y);
-let occBox=null;
+const lootOcc=[];
+if(lReady()&&LOOT.restItems&&ICON){
+for(const it of LOOT.restItems()){
+const X=sx(it.x),Y=sy(it.y);
+if(X<-60||X>W+60||Y<-60||Y>H+60)continue;
+lootOcc.push({it,box:occBoxAt(it.x,it.y,36)});
+}
+if(lootOcc.length){
+const mg=occMaskInit(_occMasks[1],{x:0,y:0,w:cv.width,h:cv.height});
+_occActive.push(mg);occDupStart();
+}}
+let meBox=null;
 for(const it of depthItems){it.draw();
-if(it.me&&PLR)occBox=occBegin();}
-if(occBox)drawOccludedOutline(occBox);
+if(it.me&&PLR){meBox=occBoxAt(ME.x,ME.y,95);
+_occActive.push(occMaskInit(_occMasks[0],meBox));occDupStart();}}
+occDupEnd();
+if(meBox)drawOccludedOutline(meBox,_occMasks[0],sg=>
+PLR.draw(sg,ME,{x:0,y:0,t:tm,names:false,bars:false,deck:false,name:'',icon:ICON,grabbed:false}));
+for(const {it,box} of lootOcc){
+const r=14;
+drawOccludedOutline(box,_occMasks[1],sg=>{sg.rotate(it.r||0);ICON(sg,it.k,r,it.w,true)});
+}
 try{if(wReady())WORLD.drawTop(g)}catch(e){}
 drawParts();
 effects();

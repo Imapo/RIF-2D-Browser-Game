@@ -1931,5 +1931,6 @@ persistInfo:()=>({key:sessionKey||worldKey(),allowed:persistAllowed(),pending:re
 collect,collectById,consumeById,take,takeWithId,takeById,restore,nearestWear,tearInfo,
 itemAt,hookItem,netHook,applyHook,hasActiveHook,hookedFor,lockHook,
 isWear,isTool,isUnique,rollWear,rollWearSeeded,toolOf:k=>TOOL[k]?TOOL[k].tool:null,
-drawTrail,drawFloating,drawDeck,drawThrown,drawHooked,drawHooks,count:()=>items.length};
+drawTrail,drawFloating,drawDeck,drawThrown,drawHooked,drawHooks,count:()=>items.length,
+restItems:()=>items.filter(it=>it.rest&&!it.hook&&!it.throw&&!(it.dying>0))};
 })();
