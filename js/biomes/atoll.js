@@ -30,6 +30,11 @@ function env() {
 const time = () => env().t;
 const Q = () => env().q;
 const qk = () => (Q() === 2 ? 1 : Q() === 1 ? 0.7 : 0.45);
+/* флора на Three.js (atoll-three.js): кадр покачивания 0..1, null = старый 2D спрайт */
+const threeImg = (kind, variant, phase, extra) => {
+  try { return window.RaftAtollThree ? RaftAtollThree.img(kind, variant, phase, extra) : null; }
+  catch (e) { return null; }
+};
 function soft(g, x, y, rx, ry, rot, a, col) {
   if (!(a > 0.004) || !(rx > 0.2) || !(ry > 0.2)) return;
   g.save(); g.translate(x, y); g.rotate(rot || 0); g.scale(1, Math.max(0.08, ry / rx));
@@ -620,7 +625,11 @@ function palmBase(g, p, X, Y) {
   const mid = [X + p.lean * p.h * 0.12, Y - p.h * 0.42];
   const at = t => [(1 - t) * (1 - t) * X + 2 * t * (1 - t) * mid[0] + t * t * (tip[0] + sway),
     (1 - t) * (1 - t) * Y + 2 * t * (1 - t) * mid[1] + t * t * tip[1]];
-  for (let i = 0; i < seg; i++) {
+  const tTrunk = threeImg('palmTrunk', p.variant, 0, { lean: p.lean });
+  if (tTrunk) {
+    const tw = p.h * 0.62, th = p.h * 0.84;
+    g.drawImage(tTrunk, X - tw / 2 + sway * 0.4, Y - th + p.h * 0.04, tw, th);
+  } else for (let i = 0; i < seg; i++) {
     const a = at(i / seg), b = at((i + 1.15) / seg), wa = p.h * (0.036 - i / seg * 0.018), wb = wa * 0.86;
     poly(g, [[a[0] - wa, a[1]], [b[0] - wb * 1.1, b[1]], [b[0], b[1] + 2], [a[0], a[1] + 3]], '#b08a57');
     poly(g, [[a[0], a[1] + 3], [b[0], b[1] + 2], [b[0] + wb * 1.1, b[1]], [a[0] + wa, a[1]]], '#6f4f33');
@@ -636,7 +645,7 @@ function palmBase(g, p, X, Y) {
 }
 function palmTop(g, p, X, Y) {
   const t = time(), sway = Math.sin(t * 0.9 + p.sway) * p.h * 0.012, tip = palmTip(p, X, Y), s = p.w / 340;
-  const img = sprite('atoll|palm|' + p.variant, 400, 300, c => paintCrown(c, p.variant));
+  const img = threeImg('palmCrown', p.variant, (t * 0.14 + p.sway / TAU) % 1) || sprite('atoll|palm|' + p.variant, 400, 300, c => paintCrown(c, p.variant));
   g.save(); g.translate(tip[0] + sway, tip[1]); g.rotate(Math.sin(t * 1.3 + p.sway) * 0.025);
   g.drawImage(img, -200 * s, -150 * s, 400 * s, 300 * s);
   g.restore();
@@ -779,8 +788,12 @@ const DEF = {
         big: true, ground: true, depth: true, top: true, r: c.r, h: c.h, cr: c.r * 0.5, sy: 0.5,
         fall: c.fall, seed: c.seed, drawBase() { }, drawTop: (g, p, X, Y) => {
           const w = p.r * 2.6, h = p.h * 1.4 + p.r * 1.2;
-          const img = sprite('atoll|cliff|' + p.seed + '|' + Math.round(p.r), w, h, cc => paintCliff(cc, p));
-          g.drawImage(img, X - img.width / 2, Y - img.height + p.r * 0.62);
+          const tImg = threeImg('cliff', 0, 0, { seed: p.seed });
+          if (tImg) g.drawImage(tImg, X - w / 2, Y - h + p.r * 0.62, w, h);
+          else {
+            const img = sprite('atoll|cliff|' + p.seed + '|' + Math.round(p.r), w, h, cc => paintCliff(cc, p));
+            g.drawImage(img, X - img.width / 2, Y - img.height + p.r * 0.62);
+          }
           if (p.fall) drawFall(g, p, X, Y);
         }
       });
@@ -821,7 +834,7 @@ const DEF = {
           g.drawImage(img, X - 150 * s, Y - 28 * s, 300 * s, 48 * s);
         },
         drawTop: (g, p, X, Y) => {
-          const img = sprite('atoll|coral|' + p.variant, 300, 300, c => paintCoral(c, p.variant)), s = p.r / 90;
+          const img = threeImg('coral', p.variant, (time() * 0.1 + p.seed) % 1) || sprite('atoll|coral|' + p.variant, 300, 300, c => paintCoral(c, p.variant)), s = p.r / 90;
           g.save(); g.translate(X, Y);
           g.transform(1, 0, Math.sin(time() * 1.4 + p.seed) * (p.variant % 5 === 1 ? 0.035 : 0.008), 1, 0, 0);
           g.drawImage(img, -150 * s, -270 * s, 300 * s, 300 * s);
@@ -848,7 +861,7 @@ const DEF = {
           }
         },
         drawTop: (g, p, X, Y) => {
-          const img = sprite('atoll|bush|' + p.variant, 240, 180, c => paintBush(c, p.variant)), s = p.r / 90;
+          const img = threeImg('bush', p.variant, (time() * 0.12 + p.seed) % 1) || sprite('atoll|bush|' + p.variant, 240, 180, c => paintBush(c, p.variant)), s = p.r / 90;
           g.save(); g.translate(X, Y); g.transform(1, 0, Math.sin(time() * 1.6 + p.seed) * 0.02, 1, 0, 0);
           g.drawImage(img, -120 * s, -160 * s, 240 * s, 180 * s);
           g.restore();
@@ -872,7 +885,7 @@ const DEF = {
       push('atoll_anemone', x, y, {
         ground: true, depth: true, r: rr, h: rr, cr: 0, variant: hs(sd, 9800 + i) * 8 | 0,
         drawBase: (g, p, X, Y) => {
-          const img = sprite('atoll|anemone|' + p.variant, 80, 80, c => paintAnemone(c, p.variant)), s = p.r / 26;
+          const img = threeImg('anemone', p.variant, (time() * 0.16 + p.seed) % 1) || sprite('atoll|anemone|' + p.variant, 80, 80, c => paintAnemone(c, p.variant)), s = p.r / 26;
           const k = 1 + Math.sin(time() * 1.8 + p.seed) * 0.05;
           g.save(); g.translate(X, Y); g.scale(1, k);
           g.drawImage(img, -40 * s, -52 * s, 80 * s, 80 * s);

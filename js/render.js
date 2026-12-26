@@ -6,6 +6,7 @@ RIF · РЕНДЕР: океан, острова, точки интереса (PO
 ============================================================ */
 'use strict';
 function water(){
+if(window.RaftWater&&RaftWater.draw({cam:cam,travel:travel,driftY:(window.Raft&&Raft.driftY)?Raft.driftY():0,W:W,H:H,ZOOM:ZOOM,tm:tm,quality:quality,islands:islands,islR:islR,tiles:(window.Raft&&Raft.tiles)?Raft.tiles():null,TS:(window.Raft&&Raft.TS)||44})){g.clearRect(-W*2,-H*2,W*5,H*5);return;}
 const q=QP[quality]||QP.high,ox=cam.x+travel,wsx=wx=>wx-travel-cam.x+W/2;
 // вода едет вместе с миром и поперёк: oy — камера в «водных» координатах
 const dy=(window.Raft&&Raft.driftY)?Raft.driftY():0,oy=cam.y+dy,wsy=wy=>sy(wy-dy);
