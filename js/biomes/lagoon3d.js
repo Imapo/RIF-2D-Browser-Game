@@ -431,7 +431,7 @@ function renderTerrainThree(isl, px, ext) {
     fan(0, WALL + 10, r * 1.04, r * 0.30, 0, [0.05, 0.20, 0.22], [0.05, 0.20, 0.22], 0, 0.16);
     /* стенка острова: кольцо берега, опущенное на WALL */
     {
-      const pos = [], col = [], nor = [], idx = [], SEG = 200;
+      const pos = [], col = [], nor = [], idx = [], SEG = 420;
       for (let i = 0; i <= SEG; i++) {
         const a = i / SEG * TAU, rr = coast(isl, a);
         const x = Math.cos(a) * rr, z = Math.sin(a) * rr * SQUASH;
@@ -449,7 +449,7 @@ function renderTerrainThree(isl, px, ext) {
     }
     /* сама земля: сетка, цвет песок/трава по шуму, край режется по глубине */
     {
-      const N = Q() === 2 ? 200 : Q() === 1 ? 150 : 100;
+      const N = Q() === 2 ? 340 : Q() === 1 ? 240 : 150;
       const pos = [], col = [], dep = [], idx = [];
       const sand = [0.95, 0.87, 0.65], wet = [0.85, 0.72, 0.50],
             g1 = [0.30, 0.66, 0.34], g2 = [0.18, 0.50, 0.29];
@@ -477,13 +477,13 @@ function renderTerrainThree(isl, px, ext) {
       geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
       geo.setAttribute('aDepth', new THREE.Float32BufferAttribute(dep, 1));
       geo.setIndex(idx); geo.computeVertexNormals();
-      const m = flat(geo, 2);
+      const m = flat(geo, 2, { transparent: true });
       m.material.onBeforeCompile = sh => {
         sh.vertexShader = 'attribute float aDepth;varying float vD;varying vec3 vW;\n' +
           sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvD = aDepth;vW = position;');
         sh.fragmentShader = 'varying float vD;varying vec3 vW;\n' +
           sh.fragmentShader.replace('#include <color_fragment>',
-            '#include <color_fragment>\nif (vD > 1.0) discard;\n' +
+            '#include <color_fragment>\nif (vD > 1.006) discard;\ndiffuseColor.a *= 1.0 - smoothstep(0.996, 1.006, vD);\n' +
             'float sp = fract(sin(dot(floor(vW.xz * 0.35), vec2(12.9898, 78.233))) * 43758.5453);\n' +
             'diffuseColor.rgb *= 0.94 + 0.12 * sp;');
       };
@@ -569,26 +569,11 @@ function pushOut(isl, pl) {
 }
 function me() { try { return typeof ME !== 'undefined' ? ME : null; } catch (e) { return null; } }
 function drawGroundTile(g, p, X, Y) {
+  /* земля острова не перерисовывается: здесь только коллизии объектов */
   const isl = p.isl; if (!isl) return;
   const pl = me(); if (pl) pushOut(isl, pl);
-  const T = terrainOf(isl), cx = X - p.ox, cy = Y - p.oy;
-  const [x0, y0, x1, y1] = snapRect(g, cx + p.tx0, cy + p.ty0, cx + p.tx1, cy + p.ty1);
-  const w = x1 - x0, h = y1 - y0; if (w <= 0 || h <= 0) return;
-  g.drawImage(T.cn, (x0 - cx + T.ext) * T.k, (y0 - cy + T.ext) * T.k, w * T.k, h * T.k, x0, y0, w, h);
-  /* живая рябь лагуны поверх плитки */
-  const L = lagoonOf(isl), t = time();
-  g.save(); g.beginPath(); g.rect(x0, y0, w, h); g.clip(); g.translate(cx, cy);
-  g.beginPath(); g.ellipse(L.x, L.y, L.rx, L.ry, 0, 0, TAU); g.clip();
-  for (let i = 0; i < 26; i++) {
-    const a = hs(isl.seed, 6100 + i) * TAU, d = Math.sqrt(hs(isl.seed, 6200 + i));
-    const x = L.x + Math.cos(a) * L.rx * d, y = L.y + Math.sin(a) * L.ry * d;
-    const ph = Math.pow(Math.max(0, Math.sin(t * (0.7 + hs(isl.seed, 6300 + i)) + i * 2.1)), 6);
-    if (ph < 0.06) continue;
-    g.strokeStyle = 'rgba(255,255,255,' + (ph * 0.55).toFixed(3) + ')'; g.lineWidth = 1.4;
-    g.beginPath(); g.ellipse(x, y, 4 + ph * 9, 1.6 + ph * 3, 0, 0, TAU); g.stroke();
-  }
-  g.restore();
-  if (DEBUG_COLL) drawCollisions(g, isl, cx, cy, x0, y0, w, h);
+  if (DEBUG_COLL) drawCollisions(g, isl, X - p.ox, Y - p.oy,
+    X - p.ox - isl.r * 1.4, Y - p.oy - isl.r * 1.4, isl.r * 2.8, isl.r * 2.8);
 }
 /* отладка: эллипсы коллизий всех пропов острова поверх земли */
 function drawCollisions(g, isl, cx, cy, x0, y0, w, h) {
@@ -719,7 +704,7 @@ const DEF = {
     const scale = (r / 1150) * (r / 1150), area = 14 * scale, items = [];
     const add = (kind, plant, x, y, o) => items.push(Object.assign(
       { kind, plant, ox: x, oy: y, seed: hs(sd, items.length * 2.9 + 7) * 997, cr: 0, sy: 0.6 }, o));
-    const inside = (x, y, d) => depth(isl, x, y) < d && !inLagoon(isl, x, y, r * 0.045);
+    const inside = (x, y, d) => depth(isl, x, y) < d;
     const scatter = (n, salt, d0, d1, fn) => {
       for (let i = 0; i < n; i++) {
         const kk = salt + i * 5, a = hs(sd, kk) * TAU,
@@ -740,25 +725,25 @@ const DEF = {
       }
     });
     /* широколиственные деревья внутри кольца */
-    scatter(Math.round(area * 0.55) + 3, 30200, 0.45, 0.86, (x, y, kk) => {
+    scatter(Math.round(area * 0.55) + 3, 30200, 0.08, 0.86, (x, y, kk) => {
       if (!inside(x, y, 0.86)) return;
       const h = clamp(r * 0.27, 190, 250) * (0.85 + hs(sd, kk + 1) * 0.35);
       add('lagoon_tree', 'tree', x, y, { h, w: h * 0.66, cr: 10, split: 0.42 });
     });
     /* кусты и трава */
-    scatter(Math.round(area * 1.1) + 4, 30600, 0.4, 0.9, (x, y, kk) => {
+    scatter(Math.round(area * 1.1) + 4, 30600, 0.08, 0.9, (x, y, kk) => {
       if (!inside(x, y, 0.9)) return;
       const h = 62 + hs(sd, kk + 1) * 34;
       add('lagoon_bush', 'bush', x, y, { h, w: h * 1.15, cr: h * 0.30, sy: 0.5, split: 0.35 });
     });
-    scatter(Math.round(area * 2.2) + 6, 31000, 0.38, 0.92, (x, y, kk) => {
+    scatter(Math.round(area * 2.2) + 6, 31000, 0.08, 0.92, (x, y, kk) => {
       if (!inside(x, y, 0.92)) return;
       const h = 40 + hs(sd, kk + 1) * 26;
       add('lagoon_grass', 'grass', x, y, { h, w: h * 1.2, cr: 0, split: 0.3 });
     });
     /* камни у берега */
     scatter(Math.round(area * 0.8) + 2, 31400, 0.7, 0.94, (x, y, kk) => {
-      if (depth(isl, x, y) > 0.95 || inLagoon(isl, x, y, 10)) return;
+      if (depth(isl, x, y) > 0.95) return;
       const rr = 12 + hs(sd, kk + 1) * 20;
       add('lagoon_rock', null, x, y, { r: rr, h: rr * 0.7, cr: rr * 1.18, sy: 0.45 });
     });
@@ -786,21 +771,9 @@ const DEF = {
     const isl = ctx.isl, props = ctx.props, push = ctx.push;
     const junk = new Set(['boulder', 'mossStone', 'bush', 'tree', 'pine', 'palmTree', 'deadTree']);
     for (let i = props.length - 1; i >= 0; i--) if (junk.has(props[i].kind)) props.splice(i, 1);
-    const ext = isl.r * 1.4;
-    const x0 = -ext, x1 = ext, y0 = -ext * 0.92, y1 = ext * 0.92;
-    const cols = Math.max(1, Math.ceil((x1 - x0) / 440)), rows = Math.max(1, Math.ceil((y1 - y0) / 280));
-    const tw = (x1 - x0) / cols, th = (y1 - y0) / rows;
-    for (let ry = 0; ry < rows; ry++) for (let cx = 0; cx < cols; cx++) {
-      const tx0 = x0 + cx * tw, ty0 = y0 + ry * th;
-      let dmin = 1e9;
-      for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++)
-        dmin = Math.min(dmin, depth(isl, tx0 + tw * i / 8, ty0 + th * j / 8));
-      if (dmin > 1.08) continue;
-      push('lagoon_ground', tx0 + tw / 2, ty0 + th / 2, {
-        flat: true, ground: true, cr: 0, r: 0, isl,
-        tx0, ty0, tx1: tx0 + tw, ty1: ty0 + th, tw, th, seed: 1, drawBase: drawGroundTile
-      });
-    }
+    push('lagoon_ground', 0, 0, {
+      flat: true, ground: true, cr: 0, r: 0, isl, seed: 1, drawBase: drawGroundTile
+    });
   }
 };
 R.register(DEF);

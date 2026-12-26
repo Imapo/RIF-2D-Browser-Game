@@ -923,7 +923,7 @@ g.translate(o.x, anchorY);
 if (asm < 1) g.globalAlpha = asm;
 const bars = headBars(p);
 const nameY = (p.sw ? -35 : -35) - bars.length * 6;
-if (bars.length) drawBars(g, bars, nameY);
+if (bars.length && o.bars !== false) drawBars(g, bars, nameY);
 if (o.names && o.name) {
   g.font = '600 11px system-ui,sans-serif'; g.textAlign = 'center';
   g.fillStyle = 'rgba(0,20,40,.6)'; g.fillText(o.name, 1, nameY + 1);

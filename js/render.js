@@ -6,7 +6,7 @@ RIF · РЕНДЕР: океан, острова, точки интереса (PO
 ============================================================ */
 'use strict';
 function water(){
-if(window.RaftWater&&RaftWater.draw({cam:cam,travel:travel,driftY:(window.Raft&&Raft.driftY)?Raft.driftY():0,W:W,H:H,ZOOM:ZOOM,tm:tm,quality:quality,islands:islands,islR:islR,tiles:(window.Raft&&Raft.tiles)?Raft.tiles():null,TS:(window.Raft&&Raft.TS)||44})){g.clearRect(-W*2,-H*2,W*5,H*5);return;}
+if(window.RaftWater&&RaftWater.draw({cam:cam,travel:travel,driftY:(window.Raft&&Raft.driftY)?Raft.driftY():0,W:W,H:H,ZOOM:ZOOM,tm:tm,quality:quality,islands:islands,islR:(typeof islR==='function'?islR:null)})){g.clearRect(-W*2,-H*2,W*5,H*5);return;}
 const q=QP[quality]||QP.high,ox=cam.x+travel,wsx=wx=>wx-travel-cam.x+W/2;
 // вода едет вместе с миром и поперёк: oy — камера в «водных» координатах
 const dy=(window.Raft&&Raft.driftY)?Raft.driftY():0,oy=cam.y+dy,wsy=wy=>sy(wy-dy);
@@ -220,15 +220,16 @@ const X=sx(isl.x),Y=sy(isl.y),R=isl.r;
 if(X<-R*2.2-W*.6||X>W*1.6+R*2.2||Y<-R*2.2-H*.6||Y>H*1.6+R*2.2)return;
 const B=window.RaftBiomes&&RaftBiomes.get(isl.bio);
 g.save();g.translate(X,Y);
+const lagoon=isl.bio==='lagoon3d';
 g.fillStyle='rgba(4,34,54,.36)';
 traceIslandPath(g,isl,1.04,10);g.fill();
-const shoal=g.createRadialGradient(0,0,R*.65,0,0,R*1.28);
+if(!lagoon){const shoal=g.createRadialGradient(0,0,R*.65,0,0,R*1.28);
 const sc=(B&&B.shoal)||['rgba(110,206,214,.24)','rgba(52,152,178,.11)','rgba(26,120,153,0)'];
 shoal.addColorStop(0,sc[0]);
 shoal.addColorStop(.72,sc[1]);
 shoal.addColorStop(1,sc[2]);
 g.fillStyle=shoal;
-traceIslandPath(g,isl,1.26,12);g.fill();
+traceIslandPath(g,isl,1.26,12);g.fill();}
 for(let ring=0;ring<3;ring++){
 g.strokeStyle='rgba(232,248,255,'+(ring===0?.44:ring===1?.24:.11)+')';
 g.lineWidth=ring===0?2.2:ring===1?2.8:1.8;
@@ -377,6 +378,55 @@ name:p===ME?(ME.name||'Вы'):(p.name||'Друг'),icon:ICON,
 grabbed:wReady()&&WORLD.isGrabbed&&WORLD.isGrabbed()===p.id})}}
 window.RaftRenderDrawsMobs=true;
 window.RaftRenderDrawsCanopy=true;
+
+/* контур игрока только там, где его перекрыли объекты перед ним.
+   Без getImageData: пока рисуются объекты после игрока, их вызовы
+   дублируются белым в маску, контур пересекается с маской. */
+const _occCv=document.createElement('canvas'),_occMask=document.createElement('canvas'),_occRing=document.createElement('canvas');
+let _occSaved=null;
+function occBegin(){
+const m=g.getTransform(),px=sx(ME.x)*m.a+m.e,py=sy(ME.y)*m.d+m.f;
+const ratio=cv.width/Math.max(1,W),R=95*ratio;
+const box={x:Math.max(0,Math.floor(px-R)),y:Math.max(0,Math.floor(py-R*1.5)),px,py,ratio};
+box.w=Math.min(Math.ceil(R*2),cv.width-box.x);box.h=Math.min(Math.ceil(R*2.3),cv.height-box.y);
+const mask=_occMask;if(mask.width!==cv.width||mask.height!==cv.height){mask.width=cv.width;mask.height=cv.height}
+const mg=mask.getContext('2d');
+mg.setTransform(1,0,0,1,0,0);mg.clearRect(box.x,box.y,box.w,box.h);
+mg.fillStyle='#fff';mg.strokeStyle='#fff';
+const dup=(name)=>{const orig=g[name].bind(g);_occSaved.push([name,g[name]]);
+g[name]=(...a)=>{const r=orig(...a);
+try{mg.setTransform(g.getTransform());mg.globalAlpha=1;
+if(name==='fill'||name==='stroke'){mg.fillStyle='#fff';mg.strokeStyle='#fff'}
+mg[name](...a)}catch(e){}
+return r}};
+_occSaved=[];
+['drawImage','fill','stroke','fillRect'].forEach(dup);
+box.mg=mg;
+return box;
+}
+function occEnd(){if(_occSaved)for(const [n,f] of _occSaved)g[n]=f;_occSaved=null}
+function drawOccludedOutline(box){
+occEnd();
+try{
+const sil=_occCv;sil.width=box.w;sil.height=box.h;
+const sg=sil.getContext('2d');
+sg.setTransform(box.ratio*ZOOM,0,0,box.ratio*ZOOM,box.px-box.x,box.py-box.y);
+PLR.draw(sg,ME,{x:0,y:0,t:tm,names:false,bars:false,deck:false,name:'',icon:ICON,grabbed:false});
+sg.setTransform(1,0,0,1,0,0);
+sg.globalCompositeOperation='source-in';sg.fillStyle='#ffd60a';sg.fillRect(0,0,box.w,box.h);
+const ring=_occRing;ring.width=box.w;ring.height=box.h;
+const rg=ring.getContext('2d'),off=Math.max(1,Math.round(1.2*box.ratio*ZOOM));
+for(let a=0;a<8;a++){const t=a/8*TAU;rg.drawImage(sil,Math.cos(t)*off,Math.sin(t)*off)}
+rg.globalCompositeOperation='destination-out';rg.drawImage(sil,0,0);
+rg.globalCompositeOperation='destination-in';
+rg.shadowColor='rgba(255,255,255,1)';rg.shadowBlur=off*2.2;
+rg.drawImage(_occMask,box.x,box.y,box.w,box.h,0,0,box.w,box.h);
+rg.drawImage(_occMask,box.x,box.y,box.w,box.h,0,0,box.w,box.h);
+g.save();g.setTransform(1,0,0,1,0,0);
+g.shadowColor='rgba(255,214,10,.55)';g.shadowBlur=off*2;g.globalAlpha=.55;
+g.drawImage(ring,box.x,box.y);
+g.restore();
+}catch(e){}}
 function draw(){
 if(!fin(W)||!fin(H)||W<2||H<2){rs();return}
 const sh=shake>0?shake:0;
@@ -407,7 +457,7 @@ window.RaftIslands.collectDepthItems(depthItems);
 }
 for(const p of allP()){
 if(p.eaten)continue;
-depthItems.push({y:p.y,draw:()=>{
+depthItems.push({y:p.y,me:p===ME,draw:()=>{
 if(PLR)PLR.draw(g,p,{x:sx(p.x),y:sy(p.y),t:tm,names:showNames,
 name:p===ME?(ME.name||'Вы'):(p.name||'Друг'),icon:ICON,
 grabbed:wReady()&&WORLD.isGrabbed&&WORLD.isGrabbed()===p.id});
@@ -425,7 +475,10 @@ depthItems.push({y:isl.y+m.ly,draw:()=>def.draw(g,m,sx(isl.x+m.lx),sy(isl.y+m.ly
 }
 }
 depthItems.sort((a,b)=>a.y-b.y);
-for(const it of depthItems)it.draw();
+let occBox=null;
+for(const it of depthItems){it.draw();
+if(it.me&&PLR)occBox=occBegin();}
+if(occBox)drawOccludedOutline(occBox);
 try{if(wReady())WORLD.drawTop(g)}catch(e){}
 drawParts();
 effects();
