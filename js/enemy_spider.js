@@ -219,6 +219,7 @@
     for (const p of list) {
       if (!p || p.dead || p.eaten) continue;
       if (typeof p.x !== 'number' || typeof p.y !== 'number' || !isFinite(p.x) || !isFinite(p.y)) continue;
+      if (typeof ES.canTarget === 'function' && !ES.canTarget(mob, p)) continue;
 
       const dFromIslCenter = dist(ip.x, ip.y, p.x, p.y);
       const onIsl =
@@ -298,7 +299,9 @@
       const found = nearestPlayerOnIsland(mob, isl, def.loseRange);
       const target = found ? found.player : null;
       const dPlayer = found ? found.dist : Infinity;
-      const canReachTarget = !!target && ES.playerSurface(target) !== 'water';
+      const canReachTarget = !!target && (typeof ES.canTarget === 'function'
+        ? ES.canTarget(mob, target)
+        : ES.playerSurface(target) === 'land');
       const inDetect = canReachTarget && dPlayer <= def.detectRange;
       const biteReach = def.biteRange + mob.radius + 9;
 

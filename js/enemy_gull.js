@@ -40,6 +40,10 @@ let gullTimer = rand(GULL.firstDelay[0], GULL.firstDelay[1]);
 let clock = 0;
 let raftClaim = null;
 let raftCooldownUntil = 0;
+let raftVel = { x: 0, y: 0 };
+let prevRaftBase = null;
+let islandVelX = 0;
+let prevTravel = null;
 
 const rng = p => rand(p[0], p[1]);
 const playing = () => typeof mode === 'undefined' || mode === 'play';
@@ -263,19 +267,12 @@ function drawGull(ctx, mob, X, Y) {
   const c = mob.custom || {};
   const alt = typeof c.alt === 'number' ? c.alt : 0;
   drawGullShadow(ctx, mob, X, Y);
-  if (alt < AIR_ALT_THRESHOLD) drawGullBody(ctx, mob, X, Y);
+  drawGullBody(ctx, mob, X, Y);
 }
 
 function drawAirGulls(ctx, sxFn, syFn) {
-  if (!ctx || !Array.isArray(ES.mobs)) return;
-  const toX = typeof sxFn === 'function' ? sxFn : (v) => v;
-  const toY = typeof syFn === 'function' ? syFn : (v) => v;
-  for (const mob of ES.mobs) {
-    if (!mob || mob.dead || mob._predDead || mob.type !== 'gull') continue;
-    const alt = mob.custom && typeof mob.custom.alt === 'number' ? mob.custom.alt : 0;
-    if (alt < AIR_ALT_THRESHOLD) continue;
-    drawGullBody(ctx, mob, toX(mob.x), toY(mob.y));
-  }
+  // Тело чайки рисуется в drawGull вместе с тенью, в одном трансформе.
+  // Отдельная отрисовка здесь расходилась с тенью при зуме.
 }
 
 window.RaftGull = Object.assign(window.RaftGull || {}, {
@@ -323,6 +320,20 @@ ES.registerType('gull', {
   globalUpdate(dt, ctx) {
     if (!ctx.isHost) return;
     clock += dt;
+    const rb = getRaftBase();
+    if (prevRaftBase && dt > 0) {
+      const vx = (rb.x - prevRaftBase.x) / dt;
+      const vy = (rb.y - prevRaftBase.y) / dt;
+      // защита от телепортов/скачков travel
+      raftVel = Math.hypot(vx, vy) > 400 ? { x: 0, y: 0 } : { x: vx, y: vy };
+    }
+    prevRaftBase = rb;
+    const tr = (typeof travel === 'number' && isFinite(travel)) ? travel : null;
+    if (tr !== null && prevTravel !== null && dt > 0) {
+      const tvx = -(tr - prevTravel) / dt;
+      islandVelX = Math.abs(tvx) > 400 ? 0 : tvx;
+    }
+    prevTravel = tr;
     if (raftClaim && !ctx.mobs.some(m => m && m.id === raftClaim && !m.dead)) raftClaim = null;
 
     gullTimer -= dt;
@@ -362,8 +373,12 @@ ES.registerType('gull', {
       const d = dist(mob.x, mob.y, gx, gy);
       mob.angle = stepAngle(mob.angle, Math.atan2(gy - mob.y, gx - mob.x), (c.landing && d < 120 ? 7 : 1.8) * dt);
       const speed = c.landing ? clamp(d * 1.2, 30, 120) : 120;
-      mob.x += Math.cos(mob.angle) * speed * dt;
-      mob.y += Math.sin(mob.angle) * speed * dt;
+      let vx = Math.cos(mob.angle) * speed;
+      let vy = Math.sin(mob.angle) * speed;
+      if (c.goal && c.goal.raft) { vx += raftVel.x; vy += raftVel.y; }
+      else if (c.goal && c.goal.islId != null) { vx += islandVelX; }
+      mob.x += vx * dt;
+      mob.y += vy * dt;
       const wantAlt = c.landing ? GULL.height * clamp((d - 10) / 150, 0, 1) : GULL.height;
       c.alt = (c.alt || 0) + clamp(wantAlt - (c.alt || 0), -60 * dt, 60 * dt);
 
@@ -381,7 +396,7 @@ ES.registerType('gull', {
           if (c.goal && c.goal.raft) releaseRaft(mob, false);
           gullPlan(mob);
         }
-      } else if (mob.stateTimer <= (c.landing ? -8 : 0) || (!c.landing && d < 30)) {
+      } else if ((mob.stateTimer <= (c.landing ? -3 : 0) && !(c.landing && d < 60)) || (!c.landing && d < 30)) {
         if (c.goal && c.goal.raft) releaseRaft(mob, false);
         gullPlan(mob);
       }

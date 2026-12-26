@@ -17,7 +17,8 @@
     chaseSpeed: 108, patrolSpeed: 42, lungeRange: 145, lungeWindup: 0.55, lungeDuration: 0.24,
     lungeSpeed: 295, lungeRadius: Math.round(112 * SCALE), lungeDmg: 24, lungeCd: 2.3,
     throwMinRange: 215, throwMaxRange: 430, throwWindup: 0.75, throwCd: 4.0,
-    throwDmg: 20, throwRadius: Math.round(62 * SCALE), throwSlow: 2.4, zoneLife: 6.2
+    throwDmg: 20, throwRadius: Math.round(62 * SCALE), throwSlow: 2.4, zoneLife: 6.2,
+    splashCount: 14, splashMin: 55, splashMax: 175, splashRadius: 24, splashDmg: 10
   };
 
   const boulders = [];
@@ -25,6 +26,7 @@
   const debris = [];
   const shockwaves = [];
   const slowByPlayer = new Map();
+  const splashHitKeys = new Map();
   let boulderSeq = 0;
 
   function isFiniteNum(v) {
@@ -135,7 +137,6 @@
     const ip = ES.getIslandPos(isl), islRadius = (isl.r || 180) + 115;
     for (const p of getPlayersSafe()) {
       if (!p || p.dead || p.eaten) continue;
-      if (typeof ES.canTarget === 'function' && !ES.canTarget(mob, p)) continue;
       if (!isFiniteNum(p.x) || !isFiniteNum(p.y)) continue;
       const onIsl = dist(ip.x, ip.y, p.x, p.y) <= islRadius || isLandPoint(isl, p.x, p.y, -52);
       if (!onIsl) continue;
@@ -321,18 +322,49 @@
     boulders.push(b);
   }
 
-  function spawnLungeWave(x, y, ownerId, fromNet, islId) {
+  function spawnLungeWave(x, y, ownerId, fromNet, islId, sd) {
     playStalkerSfx('golem_slam', 1.1, x, y, !fromNet);
+    const seed = sd || Math.floor(rand(1, 99999));
     const sw = { x, y, r: 16, maxR: TUNE.lungeRadius * 1.25, alpha: 0.95, life: 0.42, maxLife: 0.42 };
     attachIslandCoords(sw, islId, x, y);
     shockwaves.push(sw);
     if (typeof burstAt === 'function') burstAt(x, y, '#8ad16a', 18, 165, 0.5);
+    const waveHit = new Set();
     if (ES.isHost() && !fromNet) {
       for (const p of getPlayersSafe()) {
         if (!p || p.dead || p.eaten) continue;
-        if (dist(p.x, p.y, x, y) <= TUNE.lungeRadius + (p.r || 10)) ES.hurtPlayer(TUNE.lungeDmg, x, y, '🌿 Выпад мохового паука-стража!', p);
+        if (dist(p.x, p.y, x, y) <= TUNE.lungeRadius + (p.r || 10)) {
+          waveHit.add(p.id != null ? p.id : 'me');
+          ES.hurtPlayer(TUNE.lungeDmg, x, y, '🌿 Выпад мохового паука-стража!', p);
+        }
       }
     }
+    // брызги: случайные направления и дальность, детерминированно по сиду волны
+    for (let i = 0; i < TUNE.splashCount; i++) {
+      const a = hs(seed, i * 3 + 1) * TAU;
+      const d = TUNE.splashMin + (TUNE.splashMax - TUNE.splashMin) * Math.pow(hs(seed, i * 3 + 2), 0.8);
+      const flight = 0.35 + hs(seed, i * 3 + 3) * 0.35;
+      const sp = d / flight;
+      const item = {
+        kind: 'splash', x, y, z: 6,
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vz: 270 * flight,
+        rot: a, vRot: 0, r: rand(3, 5.5) * SCALE,
+        col: i % 3 === 0 ? '#4e3c2b' : (i % 3 === 1 ? '#78bd5d' : '#8ad16a'),
+        life: flight + 0.3, maxLife: flight + 0.3, settled: false, bounces: 0,
+        waveKey: seed, waveHit, fromNet: !!fromNet
+      };
+      attachIslandCoords(item, islId, x, y);
+      debris.push(item);
+    }
+    return seed;
+  }
+
+  function spawnWaveFromMob(mob, islId) {
+    const wx = mob.x + Math.cos(mob.angle) * 42;
+    const wy = mob.y + Math.sin(mob.angle) * 42 + 6;
+    const sd = Math.floor(rand(1, 99999));
+    spawnLungeWave(wx, wy, mob.id, false, islId, sd);
+    ES.pushEvent({ e: 'ms_wave', islId, x: Math.round(wx), y: Math.round(wy), ownerId: mob.id, sd });
   }
 
   function animateMossStalker(mob, dt) {
@@ -470,12 +502,29 @@
         d.z += d.vz * dt; d.rot += d.vRot * dt;
         if (d.z <= 0) {
           d.z = 0; d.bounces++;
+          if (d.kind === 'splash' && d.bounces === 1) {
+            if (typeof burstAt === 'function') burstAt(d.x, d.y, d.col, 5, 60, 0.3);
+            if (isHost && !d.fromNet) {
+              for (const p of getPlayersSafe()) {
+                if (!p || p.dead || p.eaten) continue;
+                const pid = p.id != null ? p.id : 'me';
+                if (d.waveHit && d.waveHit.has(pid)) continue;
+                const key = d.waveKey + ':' + pid;
+                if (splashHitKeys.has(key)) continue;
+                if (dist(p.x, p.y, d.x, d.y) <= TUNE.splashRadius + (p.r || 10)) {
+                  splashHitKeys.set(key, 2);
+                  ES.hurtPlayer(TUNE.splashDmg, d.x, d.y, '🌿 Брызги мохового паука-стража!', p);
+                }
+              }
+            }
+          }
           if (d.kind === 'stone' && d.bounces < 2 && Math.abs(d.vz) > 55) { d.vz = -d.vz * 0.36; d.vx *= 0.58; d.vy *= 0.58; d.vRot *= 0.6; }
           else { d.settled = true; d.vx = 0; d.vy = 0; d.vz = 0; }
         }
       }
     }
     for (let i = craters.length - 1; i >= 0; i--) { craters[i].life -= dt; if (craters[i].life <= 0) craters.splice(i, 1); }
+    for (const [k, v] of splashHitKeys) { if (v - dt <= 0) splashHitKeys.delete(k); else splashHitKeys.set(k, v - dt); }
     for (let i = shockwaves.length - 1; i >= 0; i--) {
       const sw = shockwaves[i]; sw.life -= dt;
       const t = 1 - Math.max(0, sw.life / sw.maxLife);
@@ -517,7 +566,8 @@
         ctx.save(); ctx.globalAlpha = a;
         if (d.z > 1) { ctx.fillStyle = 'rgba(10, 15, 12, 0.28)'; ctx.beginPath(); ctx.ellipse(toX(pos.x + 3), toY(pos.y + 2), d.r * 0.85, d.r * 0.45, 0, 0, TAU); ctx.fill(); }
         ctx.translate(toX(pos.x), toY(pos.y) - d.z); ctx.rotate(d.rot);
-        if (d.kind === 'stone') { polyRock(ctx, d.r, d.r * 0.72, d.sd, 6, 0.32); ctx.fillStyle = d.col; ctx.fill(); ctx.strokeStyle = '#141a18'; ctx.lineWidth = 1.2; ctx.stroke(); }
+        if (d.kind === 'splash') { ctx.fillStyle = d.col; ctx.beginPath(); ctx.ellipse(0, 0, d.r * 1.3, d.r * 0.8, 0, 0, TAU); ctx.fill(); }
+        else if (d.kind === 'stone') { polyRock(ctx, d.r, d.r * 0.72, d.sd, 6, 0.32); ctx.fillStyle = d.col; ctx.fill(); ctx.strokeStyle = '#141a18'; ctx.lineWidth = 1.2; ctx.stroke(); }
         else if (d.kind === 'moss') { ctx.fillStyle = d.col; ctx.beginPath(); ctx.ellipse(0, 0, d.r * 1.15, d.r * 0.62, 0, 0, TAU); ctx.fill(); }
         else { ctx.fillStyle = d.col; ctx.beginPath(); ctx.roundRect(-d.r * 0.7, -d.r * 0.5, d.r * 1.4, d.r, 2); ctx.fill(); }
         ctx.restore();
@@ -612,12 +662,14 @@
           mob.state = 'lunge_dash'; mob.stateTimer = TUNE.lungeDuration; c.lungeCd = TUNE.lungeCd;
           c.dashVx = Math.cos(mob.angle) * TUNE.lungeSpeed; c.dashVy = Math.sin(mob.angle) * TUNE.lungeSpeed;
           if (typeof shake === 'number') shake = Math.max(shake, 8);
-          spawnLungeWave(mob.x, mob.y + 6, mob.id, false, islId);
-          ES.pushEvent({ e: 'ms_wave', islId, x: Math.round(mob.x), y: Math.round(mob.y + 6), ownerId: mob.id });
+          c.wavePending = true;
         }
       } else if (mob.state === 'lunge_dash') {
         ES.moveMob(mob, isl, c.dashVx, c.dashVy, TUNE.lungeSpeed, dt, { turnRate: 0, repelNeighbors: false });
-        if (mob.stateTimer <= 0) { mob.state = 'chase'; mob.stateTimer = 1.5; }
+        if (mob.stateTimer <= 0) {
+          if (c.wavePending) { c.wavePending = false; spawnWaveFromMob(mob, islId); }
+          mob.state = 'chase'; mob.stateTimer = 1.5;
+        }
       } else if (mob.state === 'throw_windup') {
         mob.angle = stepAngle(mob.angle, toPlayer, 1.4 * dt);
         if (mob.stateTimer <= 0) {
@@ -632,7 +684,10 @@
       }
       if (!isBodyOnLand(mob, isl, ip.x + mob.lx, ip.y + mob.ly)) {
         mob.lx = prevLx; mob.ly = prevLy; mob.x = ip.x + prevLx; mob.y = ip.y + prevLy;
-        if (mob.state === 'lunge_dash') { mob.state = 'chase'; mob.stateTimer = 1.0; }
+        if (mob.state === 'lunge_dash') {
+          if (c.wavePending) { c.wavePending = false; spawnWaveFromMob(mob, islId); }
+          mob.state = 'chase'; mob.stateTimer = 1.0;
+        }
         else if (mob.state === 'patrol') { c.patrolAngle = normAngle(c.patrolAngle + Math.PI * 0.75); }
       }
     },
@@ -647,7 +702,7 @@
   const prevApplyEvent = ES.applyEvent;
   ES.applyEvent = function (ev) {
     if (ev && ev._mob) {
-      if (ev.e === 'ms_wave') { spawnLungeWave(ev.x, ev.y, ev.ownerId, true, ev.islId); return true; }
+      if (ev.e === 'ms_wave') { spawnLungeWave(ev.x, ev.y, ev.ownerId, true, ev.islId, ev.sd); return true; }
       if (ev.e === 'ms_boulder') { spawnBoulder({ islId: ev.islId, id: ev.bid, sx: ev.sx, sy: ev.sy, tx: ev.tx, ty: ev.ty, flight: ev.flight || 0.8, z: 18, sd: ev.sd || 77 }, true); return true; }
       if (ev.e === 'ms_boulder_impact') { applyBoulderImpact(ev.bid, ev.x, ev.y, ev.sd || 77, true, ev.islId); return true; }
     }

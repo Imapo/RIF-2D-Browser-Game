@@ -4,16 +4,20 @@ const ES = window.EnemySystem;
 if (!ES || typeof ES.registerType !== 'function') return;
 const { rand, clamp, dist, lerp, stepAngle } = ES.utils;
 const TAU = Math.PI * 2;
+function hs(a, b) { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); }
 const TUNE = {
 hp: 520, armor: 0.2, radius: 28, detectRange: 340, loseRange: 470, slamRange: 88,
 chaseSpeed: 74, patrolSpeed: 34, rageAt: 0.5, rageBoost: 1.34,
 slamWindup: 0.46, slamWindupRage: 0.38, slamHit: 0.22, slamCd: 0.95, slamRadius: 104, slamDmg: 26, slamSlow: 2.2,
 throwWindup: 0.42, throwWindupRage: 0.34, throwRelease: 0.18, throwCd: 2.4, throwCdRage: 1.5,
-throwSpeed: 470, throwFlightMin: 0.4, throwFlightMax: 0.85, throwDmg: 22, throwSlow: 2.8, throwRange: 380
+throwSpeed: 470, throwFlightMin: 0.4, throwFlightMax: 0.85, throwDmg: 22, throwSlow: 2.8, throwRange: 380,
+shardCountSlam: 16, shardCountThrow: 10, shardMin: 55, shardMax: 210, shardRadius: 22, shardDmg: 9, shardSlow: 1.4
 };
 const projectiles = [];
 const shockwaves = [];
 const iceSpikes = [];
+const iceShards = [];
+const shardHitKeys = new Map();
 const slowByPlayer = new Map();
 let fxSeq = 0;
 const seenFxSeq = new Set();
@@ -348,7 +352,22 @@ ctx.fillStyle = barGrad; ctx.fillRect(bx, by, bw * clamp(mob.hp / mob.maxHp, 0, 
 ctx.strokeStyle = rage > 0.5 ? 'rgba(244, 63, 94, 0.7)' : 'rgba(186, 230, 253, 0.45)'; ctx.lineWidth = 1; ctx.strokeRect(bx, by, bw, bh);
 }
 }
-function spawnSlamEffect(x, y, radius, dmg, ownerId, fromNet, islId) {
+function spawnIceShards(x, y, count, minD, maxD, seed, fromNet, islId, mainHit) {
+for (let i = 0; i < count; i++) {
+const a = hs(seed, i * 3 + 1) * TAU;
+const d = minD + (maxD - minD) * Math.pow(hs(seed, i * 3 + 2), 0.8);
+const flight = 0.35 + hs(seed, i * 3 + 3) * 0.35;
+const sp = d / flight;
+const sh = {
+x, y, z: 8, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vz: 270 * flight,
+rot: rand(0, TAU), vrot: rand(-9, 9), len: rand(9, 16), wid: rand(4, 7),
+life: flight + 0.35, settled: false, waveKey: seed, mainHit, fromNet: !!fromNet
+};
+attachIslandCoords(sh, islId, x, y);
+iceShards.push(sh);
+}
+}
+function spawnSlamEffect(x, y, radius, dmg, ownerId, fromNet, islId, sd) {
 const cx = x, cy = y;
 playGolemSfx('golem_slam', 1.15, cx, cy, false);
 const sw = { x: cx, y: cy, r: 10, maxR: radius, alpha: 0.95, life: 0.42, maxLife: 0.42 };
@@ -365,16 +384,19 @@ if (typeof burstAt === 'function') {
 burstAt(cx, cy, '#e0f2fe', 18, 175, 0.55);
 burstAt(cx, cy, '#38bdf8', 12, 145, 0.5);
 }
+const mainHit = new Set();
 if (!fromNet && isHostSafe()) {
 for (const pl of getAllPlayersSafe()) {
 if (!pl || pl.dead || pl.eaten) continue;
 if (dist(pl.x, pl.y, cx, cy) <= radius + (pl.r || 12)) {
 const pid = pl.id != null ? pl.id : 'me';
+mainHit.add(pid);
 slowByPlayer.set(pid, { left: TUNE.slamSlow });
 ES.hurtPlayer(dmg, cx, cy, '🧊 Сокрушительный удар голема!', pl);
 }
 }
 }
+spawnIceShards(cx, cy, TUNE.shardCountSlam, TUNE.shardMin, TUNE.shardMax, sd || Math.floor(rand(1, 99999)), fromNet, islId, mainHit);
 }
 function spawnIceChunk(opts, fromNet) {
 const sx = opts.startX ?? opts.x, sy = opts.startY ?? opts.y;
@@ -387,7 +409,7 @@ vx: (tx - sx) / flightTime, vy: (ty - sy) / flightTime,
 z: opts.z || 34, age: 0, flightTime,
 dmg: fromNet ? 0 : (opts.dmg || TUNE.throwDmg),
 slow: opts.slow || TUNE.throwSlow, radius: opts.radius || 12,
-rot: rand(0, TAU), vrot: rand(-11, 11), ownerId: opts.ownerId, fromNet: !!fromNet
+rot: rand(0, TAU), vrot: rand(-11, 11), ownerId: opts.ownerId, fromNet: !!fromNet, sd: opts.sd || Math.floor(rand(1, 99999))
 };
 attachIslandCoords(proj, opts.islId, sx, sy);
 projectiles.push(proj);
@@ -418,16 +440,19 @@ const sw = { x: p.x, y: p.y, r: 6, maxR: 48, alpha: 0.8, life: 0.3, maxLife: 0.3
 attachIslandCoords(sw, p.islId, p.x, p.y);
 shockwaves.push(sw);
 if (typeof shake === 'number') shake = Math.max(shake, 8);
+const mainHit = new Set();
 if (isHost && !p.fromNet && p.dmg > 0) {
 for (const pl of getAllPlayersSafe()) {
 if (!pl || pl.dead || pl.eaten) continue;
 if (dist(pl.x, pl.y, p.x, p.y) <= 44 + (pl.r || 12)) {
 const pid = pl.id != null ? pl.id : 'me';
+mainHit.add(pid);
 slowByPlayer.set(pid, { left: p.slow });
 ES.hurtPlayer(p.dmg, p.x, p.y, '❄️ Ледяной валун разлетелся!', pl);
 }
 }
 }
+spawnIceShards(p.x, p.y, TUNE.shardCountThrow, 45, 150, p.sd, p.fromNet, p.islId, mainHit);
 projectiles.splice(i, 1);
 }
 }
@@ -446,6 +471,43 @@ const prog = 1 - Math.max(0, sp.life / sp.maxLife);
 sp.h = prog < 0.25 ? lerp(0, sp.maxH, prog / 0.25) : lerp(sp.maxH, 0, (prog - 0.25) / 0.75);
 if (sp.life <= 0) iceSpikes.splice(i, 1);
 }
+for (let i = iceShards.length - 1; i >= 0; i--) {
+const sh = iceShards[i];
+sh.life -= dt;
+if (sh.life <= 0) { iceShards.splice(i, 1); continue; }
+if (!sh.settled) {
+sh.vz -= 540 * dt;
+const isl = resolveIslandSafe(sh.islId, sh.x, sh.y);
+const ip = isl ? ES.getIslandPos(isl) : null;
+if (ip && isFiniteNum(sh.lx) && isFiniteNum(sh.ly)) {
+sh.lx += sh.vx * dt; sh.ly += sh.vy * dt; sh.x = ip.x + sh.lx; sh.y = ip.y + sh.ly;
+} else {
+sh.x += sh.vx * dt; sh.y += sh.vy * dt;
+if (ip) { sh.lx = sh.x - ip.x; sh.ly = sh.y - ip.y; }
+}
+sh.z += sh.vz * dt; sh.rot += sh.vrot * dt;
+if (sh.z <= 0) {
+sh.z = 0; sh.settled = true;
+if (typeof burstAt === 'function') burstAt(sh.x, sh.y, '#bae6fd', 4, 55, 0.3);
+if (isHost && !sh.fromNet) {
+for (const pl of getAllPlayersSafe()) {
+if (!pl || pl.dead || pl.eaten) continue;
+const pid = pl.id != null ? pl.id : 'me';
+if (sh.mainHit && sh.mainHit.has(pid)) continue;
+const key = sh.waveKey + ':' + pid;
+if (shardHitKeys.has(key)) continue;
+if (dist(pl.x, pl.y, sh.x, sh.y) <= TUNE.shardRadius + (pl.r || 12)) {
+shardHitKeys.set(key, 2);
+const cur = slowByPlayer.get(pid);
+slowByPlayer.set(pid, { left: Math.max(cur ? cur.left : 0, TUNE.shardSlow) });
+ES.hurtPlayer(TUNE.shardDmg, sh.x, sh.y, '🧊 Ледяной осколок голема!', pl);
+}
+}
+}
+}
+}
+}
+for (const [k, v] of shardHitKeys) { if (v - dt <= 0) shardHitKeys.delete(k); else shardHitKeys.set(k, v - dt); }
 }
 function drawOverlayEffects(ctx) {
 const toSx = (v) => (typeof sx === 'function' ? sx(v) : v);
@@ -469,6 +531,14 @@ const pos = resolveWorldPos(p);
 ctx.fillStyle = 'rgba(2, 132, 199, 0.35)';
 ctx.beginPath(); ctx.ellipse(toSx(pos.x), toSy(pos.y + 4), p.radius * 1.15, p.radius * 0.72, 0, 0, TAU); ctx.fill();
 drawIceBoulder(ctx, toSx(pos.x), toSy(pos.y - p.z), p.radius, p.rot, 14);
+}
+for (const sh of iceShards) {
+const pos = resolveWorldPos(sh);
+if (sh.z > 1) {
+ctx.fillStyle = 'rgba(2, 132, 199, 0.3)';
+ctx.beginPath(); ctx.ellipse(toSx(pos.x), toSy(pos.y + 3), sh.wid, sh.wid * 0.5, 0, 0, TAU); ctx.fill();
+}
+drawIceShard(ctx, toSx(pos.x), toSy(pos.y - sh.z), sh.rot, sh.len, sh.wid, false);
 }
 });
 }
@@ -594,8 +664,9 @@ if (target) mob.angle = stepAngle(mob.angle, toPlayer, 3.6 * dt);
 if (mob.stateTimer <= 0) {
 mob.state = 'slam_hit'; mob.stateTimer = TUNE.slamHit; mob.attackCd = TUNE.slamCd;
 if (typeof shake === 'number') shake = Math.max(shake, 14);
-spawnSlamEffect(mob.x, mob.y + 4, TUNE.slamRadius, TUNE.slamDmg, mob.id, false, islId);
-emitGolemFx({ e: 'golem_slam', islId, x: Math.round(mob.x), y: Math.round(mob.y + 4), r: TUNE.slamRadius, ownerId: mob.id });
+const slamSd = Math.floor(rand(1, 99999));
+spawnSlamEffect(mob.x, mob.y + 4, TUNE.slamRadius, TUNE.slamDmg, mob.id, false, islId, slamSd);
+emitGolemFx({ e: 'golem_slam', islId, x: Math.round(mob.x), y: Math.round(mob.y + 4), r: TUNE.slamRadius, ownerId: mob.id, sd: slamSd });
 }
 } else if (mob.state === 'slam_hit') {
 if (mob.stateTimer <= 0) { mob.state = 'chase'; mob.stateTimer = 2.0; }
@@ -612,9 +683,10 @@ mob.state = 'throw_release'; mob.stateTimer = TUNE.throwRelease; c.throwFollow =
 c.throwCd = enraged ? TUNE.throwCdRage : TUNE.throwCd;
 const tx = c.aimX, ty = c.aimY, sxp = mob.x + handPose.bodyX, syp = mob.y + handPose.bodyY;
 const flightTime = clamp(dist(sxp, syp, tx, ty) / TUNE.throwSpeed, TUNE.throwFlightMin, TUNE.throwFlightMax);
-spawnIceChunk({ islId, x: sxp, y: syp, startX: sxp, startY: syp, targetX: tx, targetY: ty, z: handPose.z, flightTime, dmg: TUNE.throwDmg, slow: TUNE.throwSlow, ownerId: mob.id }, false);
+const throwSd = Math.floor(rand(1, 99999));
+spawnIceChunk({ islId, x: sxp, y: syp, startX: sxp, startY: syp, targetX: tx, targetY: ty, z: handPose.z, flightTime, dmg: TUNE.throwDmg, slow: TUNE.throwSlow, ownerId: mob.id, sd: throwSd }, false);
 if (typeof burstAt === 'function') burstAt(sxp, syp, '#7dd3fc', 10, 110, 0.4);
-emitGolemFx({ e: 'golem_throw', islId, sx: Math.round(sxp), sy: Math.round(syp), tx: Math.round(tx), ty: Math.round(ty), z: Math.round(handPose.z), flightTime: +flightTime.toFixed(2), ownerId: mob.id });
+emitGolemFx({ e: 'golem_throw', islId, sx: Math.round(sxp), sy: Math.round(syp), tx: Math.round(tx), ty: Math.round(ty), z: Math.round(handPose.z), flightTime: +flightTime.toFixed(2), ownerId: mob.id, sd: throwSd });
 }
 } else if (mob.state === 'throw_release') {
 if (mob.stateTimer <= 0) { mob.state = 'chase'; mob.stateTimer = 2.0; }
@@ -637,7 +709,7 @@ if (typeof _applyEvent === 'function' && !_applyEvent._snowGolemHook) {
 const wrappedEvent = function (ev) {
 if (ev && ev.e === 'golem_slam') {
 if (ev.fseq && rememberSeq(ev.fseq)) return true;
-spawnSlamEffect(ev.x, ev.y, ev.r || TUNE.slamRadius, 0, ev.ownerId, true, ev.islId);
+spawnSlamEffect(ev.x, ev.y, ev.r || TUNE.slamRadius, 0, ev.ownerId, true, ev.islId, ev.sd);
 return true;
 }
 if (ev && ev.e === 'golem_throw') {
@@ -648,7 +720,8 @@ startX: ev.sx, startY: ev.sy,
 targetX: ev.tx, targetY: ev.ty,
 z: ev.z || 24,
 flightTime: ev.flightTime,
-ownerId: ev.ownerId
+ownerId: ev.ownerId,
+sd: ev.sd
 }, true);
 return true;
 }
